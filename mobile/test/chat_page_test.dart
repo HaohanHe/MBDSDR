@@ -737,4 +737,111 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.sessions.length, 1);
   });
+
+  testWidgets(
+    '会话抽屉搜索：输入匹配标题按大小写不敏感过滤，不匹配行隐藏；点命中行仍可切换',
+    (tester) async {
+      final ChatSessionStore store = await _pumpDrawerWithSessions(tester);
+      final Finder field = find.byKey(
+        const ValueKey<String>('chat-session-search-field'),
+      );
+      expect(field, findsOneWidget);
+      expect(find.text('搜索会话…'), findsOneWidget);
+      expect(_drawerTiles(), findsNWidgets(3));
+
+      await tester.enterText(field, 'radio');
+      await tester.pump();
+
+      expect(_drawerTiles(), findsOneWidget);
+      expect(find.text('Radio Plan'), findsOneWidget);
+      expect(find.text('新会话'), findsNothing, reason: '不匹配标题的会话行应隐藏');
+      // 当前会话标题仍留在顶栏，但抽屉里对应行已被过滤掉。
+      expect(find.text('星图观测'), findsOneWidget, reason: '仅顶栏保留当前会话标题');
+
+      // 点命中行：仍按既有路径切换会话并关闭抽屉。
+      await tester.tap(find.text('Radio Plan'));
+      await tester.pumpAndSettle();
+      expect(store.current?.title, 'Radio Plan');
+    },
+  );
+
+  testWidgets('会话抽屉搜索：无匹配显示无匹配文案，清除筛选恢复全部会话', (tester) async {
+    await _pumpDrawerWithSessions(tester);
+    final Finder field = find.byKey(
+      const ValueKey<String>('chat-session-search-field'),
+    );
+
+    await tester.enterText(field, '不存在的会话');
+    await tester.pump();
+
+    expect(_drawerTiles(), findsNothing);
+    expect(find.text('没有匹配的会话'), findsOneWidget);
+    final Finder clearFilters = find.byKey(
+      const ValueKey<String>('chat-session-search-clear-filters'),
+    );
+    expect(clearFilters, findsOneWidget);
+    expect(find.text('清除筛选'), findsOneWidget);
+
+    await tester.tap(clearFilters);
+    await tester.pump();
+
+    expect(_drawerTiles(), findsNWidgets(3));
+    expect(find.text('没有匹配的会话'), findsNothing);
+    expect(find.text('新会话'), findsOneWidget);
+    expect(find.text('Radio Plan'), findsOneWidget);
+  });
+
+  testWidgets('会话抽屉搜索：仅非空时出现后缀清除按钮，清除后恢复全部会话', (tester) async {
+    await _pumpDrawerWithSessions(tester);
+    final Finder field = find.byKey(
+      const ValueKey<String>('chat-session-search-field'),
+    );
+    final Finder clear = find.byKey(
+      const ValueKey<String>('chat-session-search-clear'),
+    );
+    expect(clear, findsNothing, reason: '空查询不显示清除按钮');
+
+    await tester.enterText(field, '星图');
+    await tester.pump();
+    expect(_drawerTiles(), findsOneWidget);
+    expect(clear, findsOneWidget);
+    expect(find.text('星图观测'), findsNWidgets(2), reason: '顶栏 + 抽屉命中行');
+
+    await tester.tap(clear);
+    await tester.pump();
+
+    expect(_drawerTiles(), findsNWidgets(3));
+    expect(find.text('新会话'), findsOneWidget);
+    expect(find.text('Radio Plan'), findsOneWidget);
+    expect(clear, findsNothing);
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+  });
+}
+
+/// 会话抽屉内的会话行（限定在 Drawer 内，排除页面其它列表）。
+Finder _drawerTiles() => find.descendant(
+  of: find.byType(Drawer),
+  matching: find.byType(ListTile),
+);
+
+/// 建 3 个会话（「新会话」/「Radio Plan」/「星图观测」，当前为后者）并打开抽屉。
+Future<ChatSessionStore> _pumpDrawerWithSessions(WidgetTester tester) async {
+  final ChatSessionStore store = ChatSessionStore(kv: _MemKv());
+  await store.load();
+  store.createSession(title: 'Radio Plan');
+  store.createSession(title: '星图观测');
+  await tester.pumpWidget(
+    _wrap(
+      ChatPage(
+        isConfigured: true,
+        store: store,
+        clientFactory: () =>
+            AiClient(apiKey: 'x', transport: _textTransport('ok')),
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.tap(find.byIcon(Icons.menu));
+  await tester.pumpAndSettle();
+  return store;
 }

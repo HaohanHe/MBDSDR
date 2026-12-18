@@ -718,6 +718,8 @@
   "toastLanguageSaved": "Language switched",
   "chatSessionListTooltip": "Session list",
   "chatSessionTitleFallback": "New session",
+  "chatSessionSearchHint": "Search chats…",
+  "chatSessionSearchNoMatch": "No matching chats",
   "chatCompactEmpty": "This session has no history to compact yet",
   "chatCompactBelow": "Context is below the compaction threshold (about {used} / budget {budget} chars); nothing to compact yet",
   "chatCompactReady": "Fold early turns into a placeholder (nothing deleted from storage)",

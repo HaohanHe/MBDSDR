@@ -5773,6 +5773,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/astro/sky_search.dart` | 冲刺线/6fc90c2d（别名表新增 北落师门/南门二/箕宿三/尾宿八/五帝座一/奎宿九/壁宿二/娄宿三/室宿一 的西文名与全拼） | 2026-12-19 07:06 | 本笔 |
 | `mobile/test/sky_search_test.dart` | 冲刺线/6fc90c2d（新增传统亮星全拼与西文名匹配 1 项测试（共 6 项）） | 2026-12-19 07:06 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加星图搜索别名扩充协调行） | 2026-12-19 07:06 | 本笔 |
+| `mobile/lib/pages/chat_page.dart` | 冲刺线/6fc90c2d（聊天会话抽屉加搜索框（chat-session-search-field/clear），按标题忽略大小写过滤，无匹配会话空态+清除筛选） | 2026-12-19 07:40 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增聊天会话搜索 2 个三语键（zh，794→796）） | 2026-12-19 07:40 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（新增聊天会话搜索 2 个三语键（en）） | 2026-12-19 07:40 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（新增聊天会话搜索 2 个三语键（ja）） | 2026-12-19 07:41 | 本笔 |
+| `mobile/test/chat_page_test.dart` | 冲刺线/6fc90c2d（新增会话搜索匹配/无匹配清除/清除按钮 3 项测试） | 2026-12-19 07:41 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加聊天会话搜索批协调行） | 2026-12-19 07:41 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

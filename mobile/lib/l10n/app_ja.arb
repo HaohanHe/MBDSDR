@@ -718,6 +718,8 @@
   "toastLanguageSaved": "言語を切り替えました",
   "chatSessionListTooltip": "会話リスト",
   "chatSessionTitleFallback": "新しい会話",
+  "chatSessionSearchHint": "チャットを検索…",
+  "chatSessionSearchNoMatch": "一致するチャットはありません",
   "chatCompactEmpty": "この会話にはまだ圧縮できる履歴がありません",
   "chatCompactBelow": "コンテキストは圧縮しきい値未満（約 {used} / 予算 {budget} 文字）で、まだ圧縮は不要です",
   "chatCompactReady": "序盤のやり取りをプレースホルダーに折りたたみます（保存された原文は削除されません）",

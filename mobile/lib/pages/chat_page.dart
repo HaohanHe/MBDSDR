@@ -146,10 +146,14 @@ class ChatPage extends StatefulWidget {
 
 class _ChatPageState extends State<ChatPage> {
   final TextEditingController _controller = TextEditingController();
+  final TextEditingController _sessionSearchCtrl = TextEditingController();
   final FocusNode _inputFocus = FocusNode();
   final ScrollController _scrollController = ScrollController();
   final List<_UiMessage> _messages = <_UiMessage>[];
   final List<ChatMessage> _history = <ChatMessage>[];
+
+  /// 会话抽屉搜索词（空 = 不过滤，行为与既有完全一致）。
+  String _sessionSearchQuery = '';
 
   StreamSubscription<ChatStreamEvent>? _sub;
   bool _busy = false;
@@ -200,6 +204,7 @@ class _ChatPageState extends State<ChatPage> {
   void dispose() {
     _sub?.cancel();
     _controller.dispose();
+    _sessionSearchCtrl.dispose();
     _inputFocus.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -902,11 +907,29 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /// 会话抽屉：顶部「新建会话」，下列全部会话（含未完成角标 + 删除）。
+  void _onSessionSearchChanged(String value) {
+    setState(() => _sessionSearchQuery = value);
+  }
+
+  void _clearSessionSearch() {
+    _sessionSearchCtrl.clear();
+    setState(() => _sessionSearchQuery = '');
+  }
+
+  /// 会话抽屉：顶部「新建会话」+ 搜索框，下列全部会话（含未完成角标 + 删除）。
+  /// 搜索词非空时按标题大小写不敏感过滤；空查询保持既有全量列表不变。
   Widget _buildSessionDrawer() {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
     final ChatSessionStore store = _store!;
-    final List<SessionInfo> sessions = store.sessions;
+    final List<SessionInfo> allSessions = store.sessions;
+    final String query = _sessionSearchQuery.trim().toLowerCase();
+    final List<SessionInfo> sessions = query.isEmpty
+        ? allSessions
+        : allSessions
+              .where(
+                (SessionInfo s) => s.title.toLowerCase().contains(query),
+              )
+              .toList(growable: false);
     return Drawer(
       backgroundColor: AppTokens.bgMain,
       child: SafeArea(
@@ -923,74 +946,137 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppTokens.spacingM,
+                0,
+                AppTokens.spacingM,
+                AppTokens.spacingS,
+              ),
+              child: TextField(
+                key: const ValueKey<String>('chat-session-search-field'),
+                controller: _sessionSearchCtrl,
+                style: AppTokens.body,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: l10n.chatSessionSearchHint,
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _sessionSearchQuery.isEmpty
+                      ? null
+                      : IconButton(
+                          key: const ValueKey<String>(
+                            'chat-session-search-clear',
+                          ),
+                          tooltip: l10n.spectrumClear,
+                          icon: const Icon(Icons.close),
+                          onPressed: _clearSessionSearch,
+                        ),
+                ),
+                onChanged: _onSessionSearchChanged,
+              ),
+            ),
             const Divider(height: 1, color: AppTokens.divider),
             Expanded(
-              child: ListView.builder(
-                itemCount: sessions.length,
-                itemBuilder: (BuildContext context, int i) {
-                  final SessionInfo s = sessions[i];
-                  final bool selected = s.id == store.currentId;
-                  return ListTile(
-                    minTileHeight: AppTokens.touchMin,
-                    selected: selected,
-                    selectedTileColor: AppTokens.selectedFill,
-                    leading: Icon(
-                      Icons.chat_bubble_outline,
-                      size: AppTokens.iconSizeInlineLg,
-                      color: selected
-                          ? AppTokens.selectedText
-                          : AppTokens.textAt(AppTokens.textAlphaTertiary),
-                    ),
-                    title: Text(
-                      s.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTokens.body.copyWith(
-                        color: selected
-                            ? AppTokens.selectedText
-                            : AppTokens.textPrimary,
+              child: allSessions.isNotEmpty && sessions.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AppTokens.spacingL,
+                        horizontal: AppTokens.spacingM,
                       ),
-                    ),
-                    subtitle: s.incomplete
-                        ? Text(
-                            l10n.chatSessionIncomplete,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            l10n.chatSessionSearchNoMatch,
+                            textAlign: TextAlign.center,
                             style: AppTokens.auxiliary.copyWith(
-                              fontSize: AppTokens.annotationFontSize,
-                              color: AppTokens.warning,
+                              color: AppTokens.textSecondary,
                             ),
-                          )
-                        : null,
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        // 重命名入口：IconButton 默认 48x48，≥ AppTokens.touchMin(44)。
-                        IconButton(
-                          icon: const Icon(Icons.drive_file_rename_outline),
-                          tooltip: l10n.chatRenameTooltip,
-                          color: AppTokens.textAt(AppTokens.textAlphaTertiary),
-                          onPressed: _busy
+                          ),
+                          const SizedBox(height: AppTokens.spacingS),
+                          TextButton(
+                            key: const ValueKey<String>(
+                              'chat-session-search-clear-filters',
+                            ),
+                            onPressed: _clearSessionSearch,
+                            child: Text(l10n.skyPassesClearFilters),
+                          ),
+                        ],
+                      ),
+                    )
+                  : ListView.builder(
+                      itemCount: sessions.length,
+                      itemBuilder: (BuildContext context, int i) {
+                        final SessionInfo s = sessions[i];
+                        final bool selected = s.id == store.currentId;
+                        return ListTile(
+                          minTileHeight: AppTokens.touchMin,
+                          selected: selected,
+                          selectedTileColor: AppTokens.selectedFill,
+                          leading: Icon(
+                            Icons.chat_bubble_outline,
+                            size: AppTokens.iconSizeInlineLg,
+                            color: selected
+                                ? AppTokens.selectedText
+                                : AppTokens.textAt(AppTokens.textAlphaTertiary),
+                          ),
+                          title: Text(
+                            s.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTokens.body.copyWith(
+                              color: selected
+                                  ? AppTokens.selectedText
+                                  : AppTokens.textPrimary,
+                            ),
+                          ),
+                          subtitle: s.incomplete
+                              ? Text(
+                                  l10n.chatSessionIncomplete,
+                                  style: AppTokens.auxiliary.copyWith(
+                                    fontSize: AppTokens.annotationFontSize,
+                                    color: AppTokens.warning,
+                                  ),
+                                )
+                              : null,
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              // 重命名入口：IconButton 默认 48x48，≥ AppTokens.touchMin(44)。
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.drive_file_rename_outline,
+                                ),
+                                tooltip: l10n.chatRenameTooltip,
+                                color: AppTokens.textAt(
+                                  AppTokens.textAlphaTertiary,
+                                ),
+                                onPressed: _busy
+                                    ? null
+                                    : () => _renameSession(context, s.id),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.delete_outline),
+                                tooltip: l10n.chatDeleteTooltip,
+                                color: AppTokens.textAt(
+                                  AppTokens.textAlphaTertiary,
+                                ),
+                                onPressed: _busy
+                                    ? null
+                                    : () => _confirmDeleteSession(s.id),
+                              ),
+                            ],
+                          ),
+                          onTap: _busy
                               ? null
-                              : () => _renameSession(context, s.id),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline),
-                          tooltip: l10n.chatDeleteTooltip,
-                          color: AppTokens.textAt(AppTokens.textAlphaTertiary),
-                          onPressed: _busy
-                              ? null
-                              : () => _confirmDeleteSession(s.id),
-                        ),
-                      ],
+                              : () {
+                                  Navigator.of(context).pop();
+                                  _switchSession(s.id);
+                                },
+                        );
+                      },
                     ),
-                    onTap: _busy
-                        ? null
-                        : () {
-                            Navigator.of(context).pop();
-                            _switchSession(s.id);
-                          },
-                  );
-                },
-              ),
             ),
           ],
         ),
