@@ -1407,5 +1407,7 @@
   "chatSendTooltip": "送信",
   "settingsJumpToSection": "セクションへ移動…",
   "settingsSearchHint": "設定を検索…",
-  "settingsSearchNoMatch": "一致する設定はありません"
+  "settingsSearchNoMatch": "一致する設定はありません",
+  "helpSearchHint": "ヘルプを検索…",
+  "helpSearchNoMatch": "一致するヘルプはありません"
 }

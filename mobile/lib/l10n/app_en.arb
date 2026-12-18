@@ -1407,5 +1407,7 @@
   "chatSendTooltip": "Send",
   "settingsJumpToSection": "Jump to section…",
   "settingsSearchHint": "Search settings…",
-  "settingsSearchNoMatch": "No matching settings"
+  "settingsSearchNoMatch": "No matching settings",
+  "helpSearchHint": "Search help…",
+  "helpSearchNoMatch": "No matching help topics"
 }

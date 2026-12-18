@@ -87,6 +87,10 @@ class HelpStrings {
     required this.descTle,
     required this.descGateway,
     required this.descFov,
+    required this.searchHint,
+    required this.searchNoMatch,
+    required this.clearSearchTooltip,
+    required this.clearFilters,
   });
 
   final String title;
@@ -160,6 +164,10 @@ class HelpStrings {
   final String descTle;
   final String descGateway;
   final String descFov;
+  final String searchHint;
+  final String searchNoMatch;
+  final String clearSearchTooltip;
+  final String clearFilters;
 
   static const HelpStrings zh = HelpStrings(
     title: '帮助',
@@ -248,6 +256,10 @@ class HelpStrings {
     descTle: '卫星轨道根数，过境预测的输入；随轨道摄动逐渐失准。',
     descGateway: '桌面上的多设备服务：手机用配对码绑定角色后，只读名册/全景/过境；本机不发调谐、录音或改站址。',
     descFov: '视场角，镜头/目镜一次能看到的天空范围。相机帧会上报按 EXIF 焦距换算的近似值，未做畸变标定，不能当精确测量用。',
+    searchHint: '搜索帮助内容…',
+    searchNoMatch: '没有匹配的帮助内容',
+    clearSearchTooltip: '清除',
+    clearFilters: '清除筛选',
   );
 
   static HelpStrings of(AppLocalizations? l10n) {
@@ -324,6 +336,10 @@ class HelpStrings {
       descTle: l10n.helpDescTle,
       descGateway: l10n.helpDescGateway,
       descFov: l10n.helpDescFov,
+      searchHint: l10n.helpSearchHint,
+      searchNoMatch: l10n.helpSearchNoMatch,
+      clearSearchTooltip: l10n.spectrumClear,
+      clearFilters: l10n.skyPassesClearFilters,
     );
   }
 }
@@ -338,10 +354,27 @@ class HelpPage extends StatefulWidget {
   State<HelpPage> createState() => _HelpPageState();
 }
 
+/// 分区数据：标题 + 条目组件；搜索时按条目文本过滤，标题命中则整段保留。
+class _HelpBlock {
+  const _HelpBlock(this.section, this.title, this.children);
+
+  final _HelpSection section;
+  final String title;
+  final List<Widget> children;
+}
+
 class _HelpPageState extends State<HelpPage> {
   /// 展开中的分区集合。状态放页级：ListView 懒销毁离屏卡片后，滚回来仍保持
   /// 用户的展开选择（卡片自身 State 会随离屏销毁而丢）。
   final Set<_HelpSection> _expanded = <_HelpSection>{_HelpSection.quickStart};
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   void _toggle(_HelpSection section) {
     setState(() {
@@ -349,10 +382,156 @@ class _HelpPageState extends State<HelpPage> {
     });
   }
 
+  void _onSearchChanged(String value) {
+    setState(() => _searchQuery = value);
+  }
+
+  void _clearSearch() {
+    _searchCtrl.clear();
+    setState(() => _searchQuery = '');
+  }
+
+  /// 条目可搜索文本：取现有条目组件展示的文案（大小写不敏感匹配）。
+  static String _entryText(Widget w) {
+    if (w is _Step) return w.text;
+    if (w is _Row) return '${w.term} ${w.desc}';
+    if (w is _Faq) return '${w.q} ${w.a}';
+    return '';
+  }
+
+  bool _entryMatches(Widget w, String query) =>
+      _entryText(w).toLowerCase().contains(query);
+
+  /// 搜索框：空查询不改变页面既有内容；非空时后缀出现清除按钮。
+  Widget _searchField(HelpStrings t) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppTokens.spacingM),
+      child: TextField(
+        key: const ValueKey<String>('help-search-field'),
+        controller: _searchCtrl,
+        style: AppTokens.body,
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          hintText: t.searchHint,
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: _searchQuery.isEmpty
+              ? null
+              : IconButton(
+                  key: const ValueKey<String>('help-search-clear'),
+                  tooltip: t.clearSearchTooltip,
+                  icon: const Icon(Icons.close),
+                  onPressed: _clearSearch,
+                ),
+        ),
+        onChanged: _onSearchChanged,
+      ),
+    );
+  }
+
+  /// 查询非空且无任何条目命中时的空态：说明文案 + 一键清除筛选。
+  Widget _searchNoMatch(HelpStrings t) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppTokens.spacingL),
+      child: Column(
+        children: <Widget>[
+          const Icon(
+            Icons.search_off_outlined,
+            size: AppTokens.iconSizeEmpty,
+            color: AppTokens.textSecondary,
+          ),
+          const SizedBox(height: AppTokens.spacingM),
+          Text(
+            t.searchNoMatch,
+            style: AppTokens.body,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppTokens.spacingS),
+          TextButton(
+            key: const ValueKey<String>('help-search-clear-filters'),
+            onPressed: _clearSearch,
+            child: Text(t.clearFilters),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<_HelpBlock> _blocks(HelpStrings t) => <_HelpBlock>[
+    _HelpBlock(_HelpSection.quickStart, t.secQuickStart, <Widget>[
+      _Step(index: '1', text: t.step1),
+      _Step(index: '2', text: t.step2),
+      _Step(index: '3', text: t.step3),
+      _Step(index: '4', text: t.step4),
+    ]),
+    _HelpBlock(_HelpSection.pages, t.secPages, <Widget>[
+      _Row(term: t.termSpectrum, desc: t.descSpectrum),
+      _Row(term: t.termSky, desc: t.descSky),
+      _Row(term: t.termRemoteSky, desc: t.descRemoteSky),
+      _Row(term: t.termAi, desc: t.descAi),
+      _Row(term: t.termRecordings, desc: t.descRecordings),
+      _Row(term: t.termActivity, desc: t.descActivity),
+      _Row(term: t.termSettings, desc: t.descSettings),
+      _Row(term: t.termGateway, desc: t.descGatewayPage),
+    ]),
+    _HelpBlock(_HelpSection.demod, t.secDemod, <Widget>[
+      _Row(term: 'NFM', desc: t.descNfm),
+      _Row(term: 'WFM', desc: t.descWfm),
+      _Row(term: 'AM', desc: t.descAm),
+      _Row(term: 'CW / LSB / USB', desc: t.descSsb),
+    ]),
+    _HelpBlock(_HelpSection.proactive, t.secProactive, <Widget>[
+      _Row(term: t.termProactiveSees, desc: t.descProactiveSees),
+      _Row(term: t.termProactiveDoes, desc: t.descProactiveDoes),
+      _Row(term: t.termProactiveWho, desc: t.descProactiveWho),
+      _Row(term: t.termProactiveOff, desc: t.descProactiveOff),
+      _Row(term: t.termProactiveOffline, desc: t.descProactiveOffline),
+      _Faq(q: t.faqQProactiveAuto, a: t.faqAProactiveAuto),
+      _Faq(q: t.faqQProactiveNotify, a: t.faqAProactiveNotify),
+    ]),
+    _HelpBlock(_HelpSection.faq, t.secFaq, <Widget>[
+      _Faq(q: t.faqQConnect, a: t.faqAConnect),
+      _Faq(q: t.faqQNoAudio, a: t.faqANoAudio),
+      _Faq(q: t.faqQAiUnavailable, a: t.faqAAiUnavailable),
+      _Faq(q: t.faqQSkyNoSats, a: t.faqASkyNoSats),
+      _Faq(q: t.faqQPassAlert, a: t.faqAPassAlert),
+      _Faq(q: t.faqQPhoto, a: t.faqAPhoto),
+    ]),
+    _HelpBlock(_HelpSection.glossary, t.secGlossary, <Widget>[
+      _Row(term: 'IQ', desc: t.descIq),
+      _Row(term: t.termSampleRate, desc: t.descSampleRate),
+      _Row(term: t.termBandwidth, desc: t.descBandwidth),
+      _Row(term: t.termSquelch, desc: t.descSquelch),
+      _Row(term: 'VFO', desc: t.descVfo),
+      _Row(term: t.termDoppler, desc: t.descDoppler),
+      _Row(term: 'TLE', desc: t.descTle),
+      _Row(term: t.termDeviceGateway, desc: t.descGateway),
+      _Row(term: 'FOV', desc: t.descFov),
+    ]),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final AppLocalizations? l10n = AppLocalizations.of(context);
     final HelpStrings t = HelpStrings.of(l10n);
+    final bool searching = _searchQuery.trim().isNotEmpty;
+    final String query = _searchQuery.trim().toLowerCase();
+    final List<Widget> sections = <Widget>[];
+    for (final _HelpBlock b in _blocks(t)) {
+      final bool titleHit = searching && b.title.toLowerCase().contains(query);
+      final List<Widget> entries = !searching || titleHit
+          ? b.children
+          : b.children.where((Widget w) => _entryMatches(w, query)).toList();
+      if (searching && entries.isEmpty) continue;
+      sections.add(
+        _Section(
+          title: b.title,
+          // 搜索时命中的分区强制展开，但不改写用户的 _expanded 选择。
+          expanded: searching || _expanded.contains(b.section),
+          onToggle: searching ? () {} : () => _toggle(b.section),
+          children: entries,
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: AppTokens.bgMain,
       appBar: AppBar(
@@ -362,86 +541,9 @@ class _HelpPageState extends State<HelpPage> {
       body: ListView(
         padding: const EdgeInsets.all(AppTokens.spacingL),
         children: <Widget>[
-          _Section(
-            title: t.secQuickStart,
-            expanded: _expanded.contains(_HelpSection.quickStart),
-            onToggle: () => _toggle(_HelpSection.quickStart),
-            children: <Widget>[
-              _Step(index: '1', text: t.step1),
-              _Step(index: '2', text: t.step2),
-              _Step(index: '3', text: t.step3),
-              _Step(index: '4', text: t.step4),
-            ],
-          ),
-          _Section(
-            title: t.secPages,
-            expanded: _expanded.contains(_HelpSection.pages),
-            onToggle: () => _toggle(_HelpSection.pages),
-            children: <Widget>[
-              _Row(term: t.termSpectrum, desc: t.descSpectrum),
-              _Row(term: t.termSky, desc: t.descSky),
-              _Row(term: t.termRemoteSky, desc: t.descRemoteSky),
-              _Row(term: t.termAi, desc: t.descAi),
-              _Row(term: t.termRecordings, desc: t.descRecordings),
-              _Row(term: t.termActivity, desc: t.descActivity),
-              _Row(term: t.termSettings, desc: t.descSettings),
-              _Row(term: t.termGateway, desc: t.descGatewayPage),
-            ],
-          ),
-          _Section(
-            title: t.secDemod,
-            expanded: _expanded.contains(_HelpSection.demod),
-            onToggle: () => _toggle(_HelpSection.demod),
-            children: <Widget>[
-              _Row(term: 'NFM', desc: t.descNfm),
-              _Row(term: 'WFM', desc: t.descWfm),
-              _Row(term: 'AM', desc: t.descAm),
-              _Row(term: 'CW / LSB / USB', desc: t.descSsb),
-            ],
-          ),
-          _Section(
-            title: t.secProactive,
-            expanded: _expanded.contains(_HelpSection.proactive),
-            onToggle: () => _toggle(_HelpSection.proactive),
-            children: <Widget>[
-              _Row(term: t.termProactiveSees, desc: t.descProactiveSees),
-              _Row(term: t.termProactiveDoes, desc: t.descProactiveDoes),
-              _Row(term: t.termProactiveWho, desc: t.descProactiveWho),
-              _Row(term: t.termProactiveOff, desc: t.descProactiveOff),
-              _Row(term: t.termProactiveOffline, desc: t.descProactiveOffline),
-              _Faq(q: t.faqQProactiveAuto, a: t.faqAProactiveAuto),
-              _Faq(q: t.faqQProactiveNotify, a: t.faqAProactiveNotify),
-            ],
-          ),
-          _Section(
-            title: t.secFaq,
-            expanded: _expanded.contains(_HelpSection.faq),
-            onToggle: () => _toggle(_HelpSection.faq),
-            children: <Widget>[
-              _Faq(q: t.faqQConnect, a: t.faqAConnect),
-              _Faq(q: t.faqQNoAudio, a: t.faqANoAudio),
-              _Faq(q: t.faqQAiUnavailable, a: t.faqAAiUnavailable),
-              _Faq(q: t.faqQSkyNoSats, a: t.faqASkyNoSats),
-              _Faq(q: t.faqQPassAlert, a: t.faqAPassAlert),
-              _Faq(q: t.faqQPhoto, a: t.faqAPhoto),
-            ],
-          ),
-          _Section(
-            title: t.secGlossary,
-            expanded: _expanded.contains(_HelpSection.glossary),
-            onToggle: () => _toggle(_HelpSection.glossary),
-            children: <Widget>[
-              _Row(term: 'IQ', desc: t.descIq),
-              _Row(term: t.termSampleRate, desc: t.descSampleRate),
-              _Row(term: t.termBandwidth, desc: t.descBandwidth),
-              _Row(term: t.termSquelch, desc: t.descSquelch),
-              _Row(term: 'VFO', desc: t.descVfo),
-              _Row(term: t.termDoppler, desc: t.descDoppler),
-              _Row(term: 'TLE', desc: t.descTle),
-              _Row(term: t.termDeviceGateway, desc: t.descGateway),
-              _Row(term: 'FOV', desc: t.descFov),
-            ],
-          ),
+          _searchField(t),
+          if (searching && sections.isEmpty) _searchNoMatch(t),
+          ...sections,
         ],
       ),
     );
