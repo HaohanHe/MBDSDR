@@ -338,13 +338,20 @@ class TestNewOrphanWiring:
     def test_device_plugged(self, mw):
         spy = _StatusSpy(mw)
         refreshed = []
+        # 热插拔走异步枚举（refresh_devices_async，不阻塞 GUI）；同步入口
+        # refresh_devices 也要桩上，兼容无异步入口的替身面板。
         orig = mw.device_panel.refresh_devices
+        orig_async = getattr(mw.device_panel, "refresh_devices_async", None)
         mw.device_panel.refresh_devices = lambda: refreshed.append(1)
+        if orig_async is not None:
+            mw.device_panel.refresh_devices_async = lambda: refreshed.append(1)
         try:
             mw.device_panel.device_plugged.emit("新 RTL-SDR")
             assert any("新设备" in m for m in spy.messages)
-            assert refreshed, "热插入应触发 refresh_devices"
+            assert refreshed, "热插入应触发设备列表刷新"
         finally:
             spy.release()
             mw.device_panel.refresh_devices = orig
+            if orig_async is not None:
+                mw.device_panel.refresh_devices_async = orig_async
 
