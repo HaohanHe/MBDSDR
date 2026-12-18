@@ -43,8 +43,9 @@ from PySide6.QtGui import (  # noqa: E402
     QBrush, QColor, QFont, QPainter, QPen, QPolygonF,
 )
 from PySide6.QtWidgets import (  # noqa: E402
-    QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMenu, QSizePolicy,
-    QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
+    QSizePolicy, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QWidget,
 )
 
 from mbdsdr_ai.adsb_map import AircraftTracker  # noqa: E402
@@ -105,6 +106,8 @@ ADSB_TABLE_NO_KERNEL_TEXT = (
     "ADS-B 解码内核不可用\n"
     "mbdsdr_ai.adsb_lite 未加载，收到 1090 MHz 报文也无法解出飞机"
 )
+#: 有飞机但搜索词一条都匹配不上：与「暂无飞机」分开说，避免让人以为链路断了。
+ADSB_TABLE_NO_MATCH_TEXT = "没有匹配「{query}」的飞机。清空搜索框可恢复全部。"
 
 # 飞机超时 30 秒未更新即移除。
 AIRCRAFT_TTL_SEC = 30.0
@@ -316,6 +319,10 @@ class AdsbPanel(QWidget):
         self._rx_center_hz: Optional[float] = None
         self._rx_demod: Optional[str] = None
         self._gate_reason: Optional[str] = None
+        # 最近一次 _refresh_table 的飞机快照：搜索框过滤直接重渲染它，
+        # 不用等新报文；_rendered_count 记录当前过滤后实际渲染的行数。
+        self._last_aircraft: list = []
+        self._rendered_count = 0
         self._build_ui()
 
     # ------------------------------------------------------------------ #
@@ -329,6 +336,18 @@ class AdsbPanel(QWidget):
         # 墨色，画在深色面板上就是深灰压深灰；留白用布局边距做，颜色交给主题。
         self.header.setContentsMargins(4, 2, 4, 2)
         layout.addWidget(self.header)
+
+        # 搜索框：只过滤下方表格的可见行，不碰解码/跟踪/地图。
+        self.search_edit = QLineEdit()
+        self.search_edit.setPlaceholderText("搜索呼号 / ICAO 十六进制…")
+        self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.setAccessibleName("搜索 ADS-B 飞机")
+        self.search_edit.setToolTip(
+            "只过滤下方飞机表格的可见行（呼号 / ICAO 十六进制等列内容，"
+            "不区分大小写）；不影响解码、跟踪与地图图层。"
+            "清空搜索框可恢复全部飞机。")
+        self.search_edit.textChanged.connect(self._on_search_changed)
+        layout.addWidget(self.search_edit)
 
         splitter = QSplitter(Qt.Vertical)
         layout.addWidget(splitter, 1)
@@ -497,12 +516,61 @@ class AdsbPanel(QWidget):
             text += "\n地图暂不画点 —— " + NO_STATION_TEXT.replace("\n", "，")
         return text
 
+    def _search_query(self) -> str:
+        """规范化后的当前搜索词（空串 = 不过滤）。"""
+        edit = getattr(self, "search_edit", None)
+        return edit.text().strip().casefold() if edit is not None else ""
+
+    def _on_search_changed(self, _text: str = "") -> None:
+        """搜索词变化：用最近一次飞机快照重渲染表格，不等新报文。"""
+        self._render_rows()
+        self._refresh_header()
+
+    @staticmethod
+    def _row_values(a, now: float) -> list:
+        """单架飞机对应表格各列的显示值（与 COLUMNS 逐列对应）。"""
+        return [
+            a.icao_hex,
+            a.callsign or "--",
+            "--" if a.lat is None else f"{a.lat:.4f}",
+            "--" if a.lon is None else f"{a.lon:.4f}",
+            "--" if a.altitude_ft is None else f"{a.altitude_ft}",
+            "--" if a.groundspeed_kt is None else f"{a.groundspeed_kt:.0f}",
+            "--" if a.track_deg is None else f"{a.track_deg:.0f}",
+            f"{now - a.last_seen:.0f}s 前",
+        ]
+
+    @staticmethod
+    def _row_matches(a, vals: list, query: str) -> bool:
+        """不区分大小写匹配可见单元格文本及原始字段（呼号/ICAO 等）。"""
+        for v in vals:
+            if query in str(v).casefold():
+                return True
+        for attr in ("callsign", "icao_hex", "flight",
+                     "registration", "squawk"):
+            raw = getattr(a, attr, None)
+            if raw and query in str(raw).casefold():
+                return True
+        return False
+
     def _sync_empty_state(self) -> None:
-        """有飞机行就隐藏空态说明；没有就按当前状态刷新文案再显示。"""
-        empty = len(self._tracker) == 0
-        if empty:
+        """按 tracker 与当前过滤结果刷新表格空态说明。
+
+        0 架（真没数据）沿用原有按连接/门控状态取文案的空态；
+        有飞机但过滤后 0 行时，明确说「没有匹配」而不是「暂无飞机」；
+        有可见行则隐藏空态说明。
+        """
+        total = len(self._tracker)
+        if total == 0:
             self.empty_state.setText(self._empty_table_text())
-        self.empty_state.setVisible(empty)
+            self.empty_state.setVisible(True)
+            return
+        if self._search_query() and self._rendered_count == 0:
+            self.empty_state.setText(ADSB_TABLE_NO_MATCH_TEXT.format(
+                query=self.search_edit.text().strip()))
+            self.empty_state.setVisible(True)
+            return
+        self.empty_state.setVisible(False)
 
     def _refresh_header(self) -> None:
         n = len(self._tracker)
@@ -513,8 +581,11 @@ class AdsbPanel(QWidget):
             hidden = max(0, n - MAX_RENDERED_AIRCRAFT)
             tail = (f"；列表只显示最近 {MAX_RENDERED_AIRCRAFT} 架，"
                     f"另 {hidden} 架未显示") if hidden else ""
+            filter_tail = (f" · 显示 {self._rendered_count} / {n}"
+                           if self._search_query() else "")
             self.header.setText(
-                f"在视飞机 {n} 架{suffix}{tail}{self._last_update_text()}")
+                f"在视飞机 {n} 架{suffix}{tail}{self._last_update_text()}"
+                f"{filter_tail}")
         elif not self._sdr_connected:
             self.header.setText("未连接（等待 1090MHz 数据）")
         elif (self._tuner_max_hz is not None
@@ -529,25 +600,33 @@ class AdsbPanel(QWidget):
             self.header.setText(ADSB_WAIT_TEXT)
         self._sync_empty_state()
 
-    def _refresh_table(self) -> None:
-        acs = self._tracker.all()
-        shown = acs[:MAX_RENDERED_AIRCRAFT]
-        self.table.setRowCount(len(shown))
+    def _render_rows(self) -> None:
+        """按搜索词把最近快照渲染进表格；空搜索词时与原有渲染一致。"""
+        acs = self._last_aircraft
+        query = self._search_query()
         now = time.time()
-        for row, a in enumerate(shown):
-            vals = [
-                a.icao_hex,
-                a.callsign or "--",
-                "--" if a.lat is None else f"{a.lat:.4f}",
-                "--" if a.lon is None else f"{a.lon:.4f}",
-                "--" if a.altitude_ft is None else f"{a.altitude_ft}",
-                "--" if a.groundspeed_kt is None else f"{a.groundspeed_kt:.0f}",
-                "--" if a.track_deg is None else f"{a.track_deg:.0f}",
-                f"{now - a.last_seen:.0f}s 前",
-            ]
+        if query:
+            rows = []
+            for a in acs:
+                vals = self._row_values(a, now)
+                if self._row_matches(a, vals, query):
+                    rows.append(vals)
+                    if len(rows) >= MAX_RENDERED_AIRCRAFT:
+                        break
+        else:
+            # 不搜索时保持既有口径与性能：先切片再构造行值。
+            rows = [self._row_values(a, now)
+                    for a in acs[:MAX_RENDERED_AIRCRAFT]]
+        self.table.setRowCount(len(rows))
+        for row, vals in enumerate(rows):
             for col, v in enumerate(vals):
                 self.table.setItem(row, col, QTableWidgetItem(str(v)))
+        self._rendered_count = len(rows)
         self._sync_empty_state()
+
+    def _refresh_table(self) -> None:
+        self._last_aircraft = list(self._tracker.all())
+        self._render_rows()
 
     def _on_row_selected(self) -> None:
         rows = self.table.selectionModel().selectedRows()
