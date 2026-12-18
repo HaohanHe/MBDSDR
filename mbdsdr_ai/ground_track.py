@@ -17,6 +17,7 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
@@ -33,6 +34,8 @@ from .orbit import (
 # 覆盖圈「最小仰角」就是全仓唯一可见门，不在本地再写一份 5.0。
 # 改 sat_passes.VISIBLE_MIN_ALT_DEG 后，覆盖圈/地图/面板一起变。
 from .sat_passes import VISIBLE_MIN_ALT_DEG
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_TRACK_MINUTES = 90.0
 DEFAULT_TRACK_STEP_S = 30.0
@@ -309,7 +312,9 @@ def satellite_situation(name_or_catnr: Union[str, int],
     try:
         from .new_spacetime_tle import tle_freshness
         fresh = tle_freshness(tle[0])
-    except Exception:  # pragma: no cover - 新鲜度算不出不拖累态势
+    except Exception as exc:  # pragma: no cover - 新鲜度算不出不拖累态势
+        # 新鲜度缺失 → status=none（如实「不知道」），不是「TLE 新鲜」
+        logger.debug("ground_track TLE 新鲜度计算失败（按 none 处理）: %s", exc)
         fresh = {"status": "none", "epoch_utc": None, "age_days": None}
     return {
         "name": str(name_or_catnr),

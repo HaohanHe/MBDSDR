@@ -26,6 +26,8 @@ for _p in (_ROOT, os.path.join(_ROOT, "desktop")):
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
+_log = logging.getLogger(__name__)
+
 
 @pytest.fixture(scope="module")
 def qapp():
@@ -169,8 +171,8 @@ def main_window(qapp, isolated_profile):
     yield w
     try:
         w._disconnect()
-    except Exception:  # noqa: BLE001 - 收尾失败不掩盖判据
-        pass
+    except Exception as exc:  # noqa: BLE001 - 收尾失败不掩盖判据
+        _log.debug("夹具收尾拆连接失败（不影响断言结论）: %s", exc)
     w.close()
 
 

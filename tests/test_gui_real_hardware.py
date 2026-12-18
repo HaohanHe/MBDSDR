@@ -11,6 +11,7 @@
 运行（插好 RTL-SDR）：
     QT_QPA_PLATFORM=offscreen python -m pytest tests/test_gui_real_hardware.py -s
 """
+import logging
 import os
 import sys
 import time
@@ -18,6 +19,8 @@ import time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
@@ -30,13 +33,14 @@ def _find_rtl():
         from mbdsdr_ai.windows_setup import setup_rtlsdr_windows
         try:
             setup_rtlsdr_windows()
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("Windows RTL 驱动铺垫失败，继续枚举: %s", exc)
         from mbdsdr_ai.sdr_backend import enumerate_all_sdr_devices
         for d in enumerate_all_sdr_devices():
             if d.get("driver") == "rtlsdr" and d.get("source") == "rtl_native":
                 return d
-    except Exception:
+    except Exception as exc:
+        _log.debug("无原生 RTL 设备（无硬件/无驱动），按跳过处理: %s", exc)
         return None
     return None
 
@@ -99,7 +103,7 @@ def test_mainwindow_real_hardware_loop(qapp):
         try:
             backend.stop_audio()
             backend.disconnect()
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("收尾停音频/断开后端失败，继续: %s", exc)
         w.close()
         qapp.processEvents()

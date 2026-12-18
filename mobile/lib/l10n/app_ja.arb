@@ -19,8 +19,10 @@
   "remoteSkyOfflineStale": "オフライン · 前回の結果 {time}",
   "remoteSkyPassesOffline": "パス オフライン · 前回の結果 {time}",
   "remoteSkyConditionsOffline": "観測条件オフライン · 前回の結果 {time}",
+  "remoteSkyConditionsNotFetched": "観測条件オフライン：まだ取得できていません（雲量不明ではありません）",
   "remoteSkyPassAlertTitle": "パスのリマインダー",
   "remoteSkyPassDownlink": "ダウンリンク {mhz} MHz",
+  "remoteSkyPassDownlinks": "ダウンリンク {count} 件（未選択）",
   "remoteSkyPassAlertBody": "{name} は {minutes} 分後にパスします",
   "remoteSkyPassAlertScheduled": "パスのリマインダーを {time} に予約済み",
   "remoteSkyPassAlertUnavailable": "システム通知は利用できません · アプリ内カウントダウンのみ",
@@ -31,11 +33,22 @@
   "remoteSkySunAlt": "太陽高度",
   "remoteSkyIndex": "星空指数",
   "remoteSkyNextPass": "次のパス",
+  "remoteSkyPassNow": "パス通過中",
   "remoteSkyPassInProgress": "パス中",
   "remoteSkyPassMinutes": "{minutes} 分後",
   "remoteSkyPassMaxAlt": "最大 {alt}°",
   "remoteSkyNoPasses": "今後 24 時間にパスなし",
   "remoteSkyPassesUnknown": "不明（デスクトップ側から未提供）",
+  "remoteSkyNoPassesWithin": "今後 {hours} 時間にパスなし",
+  "@remoteSkyNoPassesWithin": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteSkyPassesNotFetched": "取得できず（パスはオフライン・後で自動再試行）",
+  "remoteSkyPassesAllEnded": "表示されたパスはすべて終了（更新待ち）",
   "statusConnected": "rtl_tcp 接続済み",
   "statusConnecting": "接続中…",
   "statusReconnecting": "接続が切れました。自動再接続中",
@@ -257,6 +270,7 @@
   "settingsGatewayGnssFix": "オンライン・fix 有効",
   "settingsGatewayGnssWaitingFix": "オンライン・fix 待機中",
   "settingsGatewayGnssFixUnknown": "オンライン・fix —",
+  "settingsGatewayGnssPortOpenNoData": "ポートは開いているがデータなし",
   "settingsGatewaySdrDevice": "デバイス {device}",
   "@settingsGatewaySdrDevice": {
     "placeholders": {
@@ -265,6 +279,39 @@
       }
     }
   },
+  "settingsGatewaySdrDataAge": "前回データから {seconds} 秒",
+  "@settingsGatewaySdrDataAge": {
+    "placeholders": {
+      "seconds": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssFixAge": "前回測位から {seconds} 秒",
+  "@settingsGatewayGnssFixAge": {
+    "placeholders": {
+      "seconds": {"type": "String"}
+    }
+  },
+  "settingsGatewayAgeNegative": "経過時間が負（時計の巻き戻し）",
+  "settingsGatewaySdrDataAgeMinutes": "前回データから {minutes} 分",
+  "@settingsGatewaySdrDataAgeMinutes": {
+    "placeholders": {
+      "minutes": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssFixAgeMinutes": "前回測位から {minutes} 分",
+  "@settingsGatewayGnssFixAgeMinutes": {
+    "placeholders": {
+      "minutes": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssAntennaOpen": "アンテナ開放（給電線を確認）",
+  "settingsGatewayGnssAntennaShort": "アンテナ短絡（給電線を確認）",
+  "settingsGatewayGnssAntennaOk": "アンテナ正常",
+  "settingsGatewayTimeSourcePps": "時刻基準 GNSS-PPS",
+  "settingsGatewayTimeSourceNmea": "時刻基準 GNSS-NMEA",
+  "settingsGatewayTimeSourceNtp": "時刻基準 NTP",
+  "settingsGatewayTimeSourceNone": "時刻基準：本体時計（未同期）",
+  "settingsGatewayTimeSourceUnknown": "時刻基準 —",
   "settingsGatewayGnssPort": "ポート {port}",
   "@settingsGatewayGnssPort": {
     "placeholders": {
@@ -300,6 +347,18 @@
       }
     }
   },
+  "settingsGatewaySdrReconnectStopped": "再接続は停止（{reason}）",
+  "@settingsGatewaySdrReconnectStopped": {
+    "placeholders": {
+      "reason": {"type": "String"}
+    }
+  },
+  "settingsGatewaySdrLastError": "直近のエラー {error}",
+  "@settingsGatewaySdrLastError": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
   "settingsGatewayUpdated": "更新 {time}",
   "@settingsGatewayUpdated": {
     "placeholders": {
@@ -324,6 +383,10 @@
       }
     }
   },
+  "settingsGatewayStationSourceGnss": "GNSS 測位",
+  "settingsGatewayStationSourceGnssNoFix": "GNSS 未測位",
+  "settingsGatewayStationSourceManual": "手動入力",
+  "settingsGatewayStationSourceUnknown": "出典不明",
   "settingsGatewayReason": "理由 {reason}",
   "@settingsGatewayReason": {
     "placeholders": {
@@ -367,6 +430,21 @@
       }
     }
   },
+  "settingsGatewayPassesWindow": "今後 {hours} 時間",
+  "@settingsGatewayPassesWindow": {
+    "placeholders": {
+      "hours": {"type": "String"}
+    }
+  },
+  "settingsGatewayPassesMinAlt": "最低仰角 ≥{alt}°",
+  "@settingsGatewayPassesMinAlt": {
+    "placeholders": {
+      "alt": {"type": "String"}
+    }
+  },
+  "settingsGatewayPassesTleMinutes": "TLE は {minutes} 分前",
+  "settingsGatewayPassesTleHours": "TLE は {hours} 時間前",
+  "settingsGatewayPassesTleFuture": "TLE の元期が未来（時計を確認）",
   "settingsGatewaySpectrum": "スペクトルスナップショットを取得",
   "settingsGatewaySpectrumModeSnapshot": "読み取り専用・非リアルタイム",
   "settingsGatewaySpectrumModeRealtime": "リアルタイム",
@@ -1026,6 +1104,7 @@
   "usbGnssPermissionDenied": "USB GNSS の許可が拒否されました · システム設定で許可して戻るか、再接続してください",
   "usbGnssFix": "USB GNSS 測位済み",
   "usbGnssConnectedWaitingFix": "USB GNSS 接続済み · 測位待ち",
+  "usbGnssConnectedNoData": "USB GNSS 接続済み · ポートは開いているがデータなし",
   "usbGnssReadFailedReconnecting": "USB GNSS 読み取り失敗 · 再接続中",
   "usbGnssReconnecting": "USB GNSS 再接続中",
   "usbGnssStopping": "USB GNSS シリアルポートを解放中",

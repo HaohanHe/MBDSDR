@@ -8,6 +8,7 @@
 4. 没有任何写硬件端点；`/bridge/*` 这类写路径在本网关 404。
 """
 import json
+import math
 import os
 import sys
 import time
@@ -515,7 +516,10 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
     assert data["station"] == {"lat_deg": 40.0, "lon_deg": -100.0,
                                "alt_m": 0.0}
     passes = data["passes"]
-    assert data["count"] == len(passes)
+    # count = 窗口内过境总数（截断前），returned = 这次真正带回来的条数。
+    # 拿截断后的长度当 count 会把后面的过境吞掉（客户端会以为今晚只有 3 次）。
+    assert data["returned"] == len(passes)
+    assert data["count"] >= len(passes)
     # 24h 内 ISS 在该站至少有一次 >=10° 过境。
     assert len(passes) >= 1
     rises = [p["rise_unix"] for p in passes]
@@ -523,7 +527,8 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
     keys = {"name", "rise_utc", "set_utc", "peak_utc", "rise_unix",
             "set_unix", "peak_unix", "max_alt_deg", "rise_az_deg",
             "set_az_deg", "duration_s", "sunlit",
-            "downlink_hz", "downlink_mode", "downlink_note", "track"}
+            "downlink_hz", "downlink_mode", "downlink_note", "downlink_count",
+            "downlink_options", "track", "tle_epoch_utc"}
     for p in passes:
         assert set(p) == keys
         assert p["name"] == "ISS (ZARYA)"
@@ -532,9 +537,18 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
         assert 0.0 <= p["rise_az_deg"] < 360.0
         assert 0.0 <= p["set_az_deg"] < 360.0
         assert p["duration_s"] > 0.0
-        # ISS 的公开下行 145.8 MHz（NFM），来自 sat_links 目录，不写死在网关里。
-        assert p["downlink_hz"] == 145_800_000.0
-        assert p["downlink_mode"] == "nfm"
+        # ISS 在 sat_links 里有三条公开下行（nfm 145.800 / packet 145.825 /
+        # sstv 145.800）：网关不替用户挑一条，频点与模式都给 null，只报条数
+        # 与候选。以前悄悄取第一条，等于替人拍板一条可能不对的链路。
+        assert p["downlink_hz"] is None
+        assert p["downlink_mode"] is None
+        assert p["downlink_count"] == 3
+        assert "3 条公开下行" in p["downlink_note"]
+        assert "packet" in p["downlink_note"]
+        # 候选清单：光有「3 条」说不出是哪三条，客户端要靠 options 列出来。
+        modes = [o["mode"] for o in p["downlink_options"]]
+        assert modes == ["nfm", "packet", "sstv"]
+        assert p["downlink_options"][1]["freq_hz"] == 145_825_000.0
         # 连续指向轨：本地 4dd03592 起按角步长自适应采样，过顶加密并封顶
         # 64 点；不再是固定 24 点，但仍须保持 AOS/LOS 与完整物理字段。
         track = p["track"]
@@ -548,11 +562,100 @@ def test_tle_passes_provider_serializes_real_passes(tmp_path):
             assert -90.0 <= s["el"] <= 90.0
             assert s["range_km"] > 0.0
             assert -15.0 < s["range_rate_km_s"] < 15.0
-            assert -5_000.0 < s["doppler_hz"] < 5_000.0
+            # 没有选定链路就没有多普勒：不给一个按猜测频点算出的数。
+            assert "doppler_hz" not in s
         assert max(s["el"] for s in track) >= 9.0
-        # AOS 接近 → 正多普勒；LOS 远离 → 负多普勒（145.8 MHz 的 ISS）。
-        assert track[0]["doppler_hz"] > 0.0
-        assert track[-1]["doppler_hz"] < 0.0
+        # TLE 历元逐条给出（来自各自 TLE 第 1 行），并汇总出「最旧的那条」：
+        # 预报精度按最旧 TLE 算，不能只看最新一条。
+        assert p["tle_epoch_utc"].endswith("+00:00")
+    assert data["tle_epoch_oldest_utc"] is not None
+    assert data["tle_epoch_oldest_utc"].endswith("+00:00")
+    # 测试 TLE 是历史历元：龄必须是有限正数，不是 0 也不是 None。
+    assert isinstance(data["tle_age_hours"], float)
+    assert math.isfinite(data["tle_age_hours"])
+    assert data["tle_age_hours"] > 0.0
+
+
+def test_pass_downlink_single_link_is_reported():
+    """唯一一条公开下行：频点/模式照实给，条数=1。"""
+    from mbdsdr_ai.device_gateway import _pass_downlink
+
+    d = _pass_downlink("NOAA 19")
+    assert d["downlink_count"] == 1
+    assert d["downlink_hz"] == 137_100_000.0
+    assert d["downlink_mode"] == "apt"
+    assert d["downlink_options"] == [{"mode": "apt", "freq_hz": 137_100_000.0}]
+
+
+def test_pass_downlink_multiple_links_are_not_silently_picked():
+    """多下行卫星不取第一条：频点/模式 null，只报条数与候选。"""
+    from mbdsdr_ai.device_gateway import _pass_downlink
+
+    iss = _pass_downlink("ISS (ZARYA)")
+    assert iss["downlink_hz"] is None and iss["downlink_mode"] is None
+    assert iss["downlink_count"] == 3
+    assert "nfm" in iss["downlink_note"] and "packet" in iss["downlink_note"]
+
+    qo100 = _pass_downlink("QO-100")
+    assert qo100["downlink_hz"] is None and qo100["downlink_count"] == 2
+    assert "usb" in qo100["downlink_note"]
+
+
+def test_pass_downlink_unknown_satellite_reports_zero():
+    """目录里没有这颗星：三项 null + 条数 0，不猜最近频点。"""
+    from mbdsdr_ai.device_gateway import _pass_downlink
+
+    d = _pass_downlink("NOT IN CATALOG 12345")
+    assert d == {"downlink_hz": None, "downlink_mode": None,
+                 "downlink_note": None, "downlink_count": 0,
+                 "downlink_options": []}
+
+
+def test_track_doppler_only_when_downlink_is_unambiguous(tmp_path, monkeypatch):
+    """唯一链路时网关把频点交给轨迹采样算多普勒；正负号跟着 AOS/LOS 走。
+
+    这条钉的是接线（`downlink_hz` → `sample_pass_track(freq_hz=…)`），
+    所以把目录查询换成受控的单链路返回，而不是拿 ISS 的多链路去凑。
+    """
+    from mbdsdr_ai import device_gateway
+
+    monkeypatch.setattr(device_gateway, "_pass_downlink", lambda name: {
+        "downlink_hz": 145_800_000.0, "downlink_mode": "nfm",
+        "downlink_note": None, "downlink_count": 1,
+    })
+    path = tmp_path / "tle.txt"
+    path.write_text("\n".join(_ISS_TLE), encoding="utf-8")
+    data = device_gateway._compute_passes_payload(
+        str(path), lat=40.0, lon=-100.0, alt_m=0.0,
+        hours_v=24.0, min_alt_v=10.0, max_items=1)
+    track = data["passes"][0]["track"]
+    assert 2 <= len(track) <= 64
+    for s in track:
+        assert -5_000.0 < s["doppler_hz"] < 5_000.0
+    # AOS 接近 → 正多普勒；LOS 远离 → 负多普勒（145.8 MHz 的 ISS）。
+    assert track[0]["doppler_hz"] > 0.0
+    assert track[-1]["doppler_hz"] < 0.0
+
+
+def test_passes_count_is_total_before_truncation(tmp_path):
+    """count 是窗口内总数，returned 是截断后的条数：两者不得混为一谈。"""
+    path = tmp_path / "tle.txt"
+    path.write_text("\n".join(_ISS_TLE), encoding="utf-8")
+    provider = build_tle_passes_provider(
+        str(path), lat=40.0, lon=-100.0, hours=48.0, min_alt=10.0)
+    full = provider()
+    assert full["count"] >= 2, "前提：48 小时内 ISS 至少两次过境"
+    assert full["returned"] == len(full["passes"])
+
+    from mbdsdr_ai.device_gateway import _compute_passes_payload
+
+    truncated = _compute_passes_payload(
+        str(path), lat=40.0, lon=-100.0, alt_m=0.0,
+        hours_v=48.0, min_alt_v=10.0, max_items=1)
+    assert len(truncated["passes"]) == 1
+    assert truncated["returned"] == 1
+    assert truncated["count"] == full["count"], "截断不得改变总数"
+    assert truncated["count"] > truncated["returned"]
 
 
 def test_tle_passes_provider_rejects_bad_args_and_empty_file(tmp_path):
@@ -569,6 +672,20 @@ def test_tle_passes_provider_rejects_bad_args_and_empty_file(tmp_path):
         str(tmp_path / "missing.txt"), lat=1, lon=2)
     with pytest.raises(FileNotFoundError):
         missing()
+
+
+def test_passes_tle_epoch_unknown_stays_null(tmp_path, monkeypatch):
+    """历元解析不出时三个字段都给 null：不拿「现在」冒充 TLE 历元。"""
+    path = tmp_path / "tle.txt"
+    path.write_text("\n".join(_ISS_TLE), encoding="utf-8")
+    import mbdsdr_ai.device_gateway as dg
+
+    monkeypatch.setattr(dg, "parse_tle_epoch", lambda line1: None)
+    data = dg.build_tle_passes_provider(str(path), lat=40.0, lon=-100.0)()
+    assert data["passes"], "前提：历元未知不影响照常预报过境"
+    assert all(p["tle_epoch_utc"] is None for p in data["passes"])
+    assert data["tle_epoch_oldest_utc"] is None
+    assert data["tle_age_hours"] is None
 
 
 def test_station_passes_provider_reorders_station_each_call(tmp_path):
@@ -1287,7 +1404,9 @@ def test_status_provider_builder_marks_missing_and_errors():
             "dongle_probed": False,
         })()
     assert full["station"] == {
-        "lat_deg": 45.0, "lon_deg": 120.0, "alt_m": 10.0}
+        "lat_deg": 45.0, "lon_deg": 120.0, "alt_m": 10.0,
+        # 未声明来源就是 none：不能默认为 gnss。
+        "source_kind": "none"}
     assert full["missing"] == ["sdr.live", "gnss"]
     assert full["sdr"]["rtl_tcp"]["port"] == 1234
 
@@ -1312,6 +1431,8 @@ def test_status_provider_projects_live_hardware_without_coordinates():
             "stalled": True,
             "last_read_reason": "读超时",
             "last_update_utc": "2026-11-26T06:00:00Z",
+            # 读停顿的时效：客户端没有「拿墙钟减」这道运算，秒数要一并转述。
+            "data_age_s": 6.0,
             "reconnect": {"enabled": True, "attempts": 2},
             "reason": "设备读停顿",
         },
@@ -1325,6 +1446,8 @@ def test_status_provider_projects_live_hardware_without_coordinates():
             "hdop": 0.8,
             "antenna": "ok",
             "last_update_utc": "2026-11-26T06:00:01Z",
+            "fix_age_s": 1.5,
+            "port_error": "串口 COM6 已打开，但 5 s 内没有收到任何数据",
             "reason": "GNSS 已连接且定位有效",
         },
     }
@@ -1333,9 +1456,13 @@ def test_status_provider_projects_live_hardware_without_coordinates():
         runtime_sources_provider=lambda: snapshot)()
     assert status["sdr"]["connected"] is True
     assert status["sdr"]["stalled"] is True
+    assert status["sdr"]["data_age_s"] == 6.0
     assert status["sdr"]["reconnect"]["attempts"] == 2
     assert status["gnss"]["connected"] is True
     assert status["gnss"]["fix"] is True
+    assert status["gnss"]["fix_age_s"] == 1.5
+    assert status["gnss"]["port_error"] == (
+        "串口 COM6 已打开，但 5 s 内没有收到任何数据")
     assert status["gnss"]["port"] == "COM10"
     assert status["gnss"]["satellites"] == 8
     assert "lat_deg" not in status["gnss"]

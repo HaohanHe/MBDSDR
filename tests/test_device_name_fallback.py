@@ -11,9 +11,12 @@
 本文件即红——``_connect_backend`` 抛异常、三个调用计数全为 0、
 设备槽里找不到「设备名称不可读」。
 """
+import logging
 import os
 import sys
 from types import SimpleNamespace
+
+_log = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -107,8 +110,8 @@ def window(isolated_profile, qtapp):
     yield w
     try:
         w._teardown_connection()
-    except Exception:
-        pass
+    except Exception as exc:
+        _log.debug("夹具收尾拆连接失败（不影响设备名回退断言）: %s", exc)
 
 
 def _instrument(w):

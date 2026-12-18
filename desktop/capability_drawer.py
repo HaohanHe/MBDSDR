@@ -17,6 +17,7 @@
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Optional
 
 from PySide6.QtCore import Qt, Signal
@@ -24,6 +25,8 @@ from PySide6.QtWidgets import (
     QFrame, QGridLayout, QLabel, QScrollArea, QSizePolicy, QToolButton,
     QVBoxLayout, QWidget,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class CapabilityDrawer(QWidget):
@@ -95,7 +98,9 @@ class CapabilityDrawer(QWidget):
         if tr is not None:
             try:
                 tools = tr.list_tools(include_unavailable=True)
-            except Exception:
+            except Exception as exc:
+                # 列出工具失败不等于「没有工具」：卡片上仍写分类行，日志留真相。
+                logger.debug("工具注册表 list_tools 失败，能力位按 0 个工具呈现: %s", exc)
                 tools = []
             cats = {}
             for t in tools:
@@ -114,12 +119,14 @@ class CapabilityDrawer(QWidget):
                 try:
                     from mbdsdr_ai.hooks import EventType
                     kinds = len(list(EventType))
-                except Exception:
+                except Exception as exc:
+                    logger.debug("Hooks EventType 不可枚举，事件类数记 0: %s", exc)
                     kinds = 0
                 rows.append(("Hooks 事件总线",
                              "%d 条钩子 · %d 类事件 · 最近 %d 条"
                              % (len(hooks), kinds, len(hist))))
-            except Exception:
+            except Exception as exc:
+                logger.debug("Hooks 统计读取失败，卡片显示「统计不可用」: %s", exc)
                 rows.append(("Hooks 事件钩子", "已装载，统计不可用"))
         orch = getattr(agent, "orchestrator", None)
         if orch is not None:
@@ -129,7 +136,8 @@ class CapabilityDrawer(QWidget):
                 par = st.get("max_parallel", 0)
                 rows.append(("智能编排",
                              "%s 个任务 · 并发上限 %s" % (total, par)))
-            except Exception:
+            except Exception as exc:
+                logger.debug("编排器统计读取失败，卡片只写「已装载」: %s", exc)
                 rows.append(("智能编排", "已装载"))
 
         # 本地能力协商（无 API Key 时的真实工具路由）+ 只读知识源
@@ -147,7 +155,8 @@ class CapabilityDrawer(QWidget):
                              "亮星 %s 条 · 星座 %s 条 · 仓库数据"
                              % (st.get("star_culture"),
                                 st.get("constellation_culture"))))
-            except Exception:
+            except Exception as exc:
+                logger.debug("本地桥状态读取失败，卡片显示「状态读取失败」: %s", exc)
                 rows.append(("本地能力协商", "状态读取失败"))
 
         for attr, title in (("plugin_manager", "插件系统"),
@@ -205,7 +214,8 @@ class CapabilityDrawer(QWidget):
                     lines.append("事件 %s · %s" %
                                  (e.get("event_type", ""),
                                   (e.get("data") or {}).get("tool", "")))
-            except Exception:
+            except Exception as exc:
+                logger.debug("任务/事件明细读取失败，明细条落「暂无」: %s", exc)
                 lines = []
         self._live_note.setText(
             "任务与事件（真实记录）<br>" + "<br>".join(lines)

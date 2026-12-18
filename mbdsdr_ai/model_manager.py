@@ -16,6 +16,7 @@ MBDSDR AI 内核 - 模型管理器
 
 import ipaddress
 import json
+import logging
 import time
 import requests
 from dataclasses import dataclass
@@ -23,6 +24,8 @@ from typing import List, Dict, Any, Optional, Tuple
 from urllib.parse import urlsplit
 
 from .error_catalog import user_message, retryable
+
+logger = logging.getLogger(__name__)
 
 
 def is_local_endpoint(base_url: str) -> bool:
@@ -601,7 +604,9 @@ class ModelManager:
             try:
                 fixed = args_str.replace("'", '"').replace("True", "true").replace("False", "false")
                 return json.loads(fixed)
-            except Exception:
+            except Exception as exc:
+                # 连「修一遍」也解析不了 → 原样回传（_parse_error 已标，调用方可判）
+                logger.debug("model_manager 工具参数二次解析失败（原样回传）: %s", exc)
                 return {"_raw": args_str, "_parse_error": True}
 
     # ── 弱模型文本工具调用兜底解析 ────────────────────────
@@ -617,14 +622,18 @@ class ModelManager:
         """把一段 JSON 文本转成标准 tool_call 列表；只接受引用真实工具名的。"""
         try:
             data = json.loads(raw)
-        except Exception:
+        except Exception as exc:
             # 容错：单引号/尾逗号/Python 布尔
+            logger.debug("model_manager 弱模型 JSON 直解失败，试容错修复: %s", exc)
             try:
                 fixed = raw.strip().replace("'", '"').replace("True", "true") \
                     .replace("False", "false").replace("None", "null")
                 fixed = __import__("re").sub(r",\s*([}\]])", r"\1", fixed)
                 data = json.loads(fixed)
-            except Exception:
+            except Exception as exc2:
+                # 修复也失败 → 返回空列表（等于「这段文本里没有可用工具调用」），必须留痕
+                logger.debug("model_manager 弱模型 JSON 容错修复仍失败（按无调用处理）: %s",
+                             exc2)
                 return []
 
         candidates = data if isinstance(data, list) else [data]

@@ -139,7 +139,9 @@ class _FakeGateway {
       '"noise_floor_db":-70.0,"age_s":0.4,"stale":false}';
 
   static const String _passesJson =
-      '{"schema":"mbdsdr.sat-passes/1","count":2,"passes":['
+      '{"schema":"mbdsdr.sat-passes/1","count":5,"returned":2,'
+      '"hours":24.0,"min_alt_deg":10.0,'
+      '"tle_age_hours":2.5,"passes":['
       '{"name":"NOAA 19","rise_utc":"2026-11-24T12:34:00Z",'
       '"set_utc":"2026-11-24T12:45:00Z","max_alt_deg":48.2,"duration_s":660},'
       '{"name":"ISS","rise_utc":"2026-11-24T13:02:00Z",'
@@ -158,6 +160,7 @@ class _FakeGateway {
       '"at_utc":"2026-11-24T12:34:56Z",'
       '"station":null,'
       '"sdr":{"connected":true,"device":"RTL-SDR","stalled":true,'
+      '"data_age_s":6.0,'
       '"last_read_reason":"reader timeout","last_update_utc":"2026-11-24T12:34:56Z",'
       '"reconnect":{"enabled":true,"attempts":2,"max_attempts":5,'
       '"next_retry_in_s":0.0,"last_error":"reader timeout",'
@@ -165,8 +168,9 @@ class _FakeGateway {
       '"reason":"reader timeout","rtl_tcp":{"host":"192.168.1.20","port":1234},'
       '"lease_active":true,"lease":{"name":"头显","role":"headset"}},'
       '"gnss":{"connected":true,"port":"/dev/ttyUSB0","fix":true,'
+      '"fix_age_s":1.5,"time_source":"pps",'
       '"satellites":11,"hdop":0.82,"antenna":"external",'
-      '"last_update_utc":"2026-11-24T12:34:55Z","time_source":"gnss",'
+      '"last_update_utc":"2026-11-24T12:34:55Z",'
       '"precision":1.5,"site_source":"desktop","reason":""},'
       '"missing":["station"]}';
   static const String jsonEncoder =
@@ -187,14 +191,19 @@ class _FakeGateway {
       '"devices":[{"id":"d3","role":"lens","name":"手机C"}]}';
 }
 
+// 老网关不给 station.source_kind：站址照显示，来源必须写「来源未知」，
+// 不能被读成 GNSS 定位。
 const String _legacyStatusSummary =
-    '站址 10.00, 20.00 · SDR — · 设备 — · rtl_tcp 127.0.0.1:1234 · '
+    '站址 10.00, 20.00 · 来源未知 · SDR — · 设备 — · rtl_tcp 127.0.0.1:1234 · '
     '更新 — · 租约：空闲 · 原因 仅配置了 rtl_tcp 地址与租约状态，未探测 dongle · '
     'GNSS — · 缺项 —';
 const String _liveStatusSummary =
-    '站址 — · SDR 在线·读停顿 · 设备 RTL-SDR · rtl_tcp 192.168.1.20:1234 · '
-    '自动重连 2/5 · 更新 12:34:56Z · 租约：头显 占用 · 原因 reader timeout · '
+    '站址 — · SDR 在线·读停顿 · 设备 RTL-SDR · 距上次数据 6 s · '
+    'rtl_tcp 192.168.1.20:1234 · '
+    '自动重连 2/5 · 最近错误 reader timeout · 更新 12:34:56Z · 租约：头显 占用 · '
+    '原因 reader timeout · '
     'GNSS 在线·fix 有效 · 端口 /dev/ttyUSB0 · 卫星 11 · HDOP 0.82 · '
+    '时基 GNSS-PPS · 距上次定位 1.5 s · '
     '更新 12:34:55Z · 缺项 station';
 
 Widget _wrap(Widget home) => MaterialApp(
@@ -229,6 +238,27 @@ void main() {
   _registerDiscoveryTest();
   _registerNfcTests();
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('TLE 龄文案', () {
+    final AppLocalizations zh = lookupAppLocalizations(const Locale('zh'));
+
+    test('老网关没给 / 类型不对 / 非有限值 都不写年龄', () {
+      expect(formatTleAge(null, zh), isNull);
+      expect(formatTleAge('2.5', zh), isNull);
+      expect(formatTleAge(double.nan, zh), isNull);
+    });
+
+    test('不足一小时按分钟，满一小时按小时', () {
+      expect(formatTleAge(0.5, zh), 'TLE 距今 30 分钟');
+      expect(formatTleAge(0.999, zh), 'TLE 距今 1.0 小时');
+      expect(formatTleAge(2.44, zh), 'TLE 距今 2.4 小时');
+    });
+
+    test('负龄不夹成 0，明说历元在未来', () {
+      expect(formatTleAge(-0.5, zh), contains('在未来'));
+      expect(formatTleAge(-0.5, zh), isNot(contains('距今')));
+    });
+  });
 
   test('状态客户端拒绝缺少信封字段的半截回执', () async {
     final DeviceGatewayClient client = DeviceGatewayClient(
@@ -449,6 +479,337 @@ void main() {
 
     expect(text, startsWith('SDR —'));
     expect(text, isNot(contains('SDR 在线')));
+  });
+
+  test('SDR 读停顿带「距上次数据」秒数，缺测/时钟回拨不编', () {
+    String summarize(Object? dataAge) => formatDeviceGatewayStatusSummary(
+      <String, dynamic>{
+        'sdr': <String, dynamic>{
+          'connected': true,
+          'stalled': true,
+          'device': 'RTL-SDR',
+          'data_age_s': ?dataAge,
+        },
+        'gnss': <String, dynamic>{'connected': true, 'fix': true},
+        'missing': <Object?>[],
+      },
+      lookupAppLocalizations(const Locale('zh')),
+    );
+
+    // 6 秒不写成 6.0 秒；小数秒保留真实精度。
+    expect(summarize(6.0), contains('距上次数据 6 s'));
+    expect(summarize(6.0), isNot(contains('距上次数据 6.0 s')));
+    expect(summarize(0.25), contains('距上次数据 0.25 s'));
+    // ≥60 s 换分钟，向下取整（与桌面/头显同一口径，119 s 仍是 1 分钟）。
+    expect(summarize(60.0), contains('距上次数据 1 分钟'));
+    expect(summarize(119.9), contains('距上次数据 1 分钟'));
+    expect(summarize(600.0), contains('距上次数据 10 分钟'));
+    // 负数（权威端时钟回拨）与缺测都不猜秒数，但也不许把「读停顿」写没：
+    // 桌面/头显都会写明「时钟回拨」，手机端同样要看见这个异常。
+    expect(summarize(-0.5), isNot(contains('距上次数据')));
+    expect(summarize(-0.5), contains('在线·读停顿'));
+    expect(summarize(-0.5), contains('时钟回拨'));
+    expect(summarize(null), isNot(contains('距上次数据')));
+    expect(summarize('6'), isNot(contains('距上次数据')));
+  });
+
+  test('GNSS 已定位带「距上次定位」秒数，缺测/时钟回拨不编', () {
+    String summarize(Object? fixAge) => formatDeviceGatewayStatusSummary(
+      <String, dynamic>{
+        'sdr': <String, dynamic>{'connected': true, 'stalled': false},
+        'gnss': <String, dynamic>{
+          'connected': true,
+          'fix': true,
+          'port': 'COM10',
+          'satellites': 8,
+          'hdop': 0.8,
+          'fix_age_s': ?fixAge,
+          'last_update_utc': '2026-11-24T12:34:55Z',
+        },
+        'missing': <Object?>[],
+      },
+      lookupAppLocalizations(const Locale('zh')),
+    );
+
+    expect(summarize(12.0), contains('距上次定位 12 s'));
+    expect(summarize(0.25), contains('距上次定位 0.25 s'));
+    // ≥60 s 换分钟：1800 s 写成「30 分钟」，不再让用户自己做除法。
+    expect(summarize(60.0), contains('距上次定位 1 分钟'));
+    expect(summarize(1800.0), contains('距上次定位 30 分钟'));
+    // 负数（GNSS/本机时钟回拨）与缺测都不猜秒数，但「已定位」本身照实显示，
+    // 且「时钟回拨」必须写出来（跨端同口径）。
+    expect(summarize(-1.0), isNot(contains('距上次定位')));
+    expect(summarize(-1.0), contains('在线·fix 有效'));
+    expect(summarize(-1.0), contains('时钟回拨'));
+    expect(summarize(null), isNot(contains('距上次定位')));
+    expect(summarize('12'), isNot(contains('距上次定位')));
+  });
+
+  test('GNSS 卫星数/HDOP 只写可信读数：小数、负数、非正值一律「—」', () {
+    String summarize({Object? satellites = 8, Object? hdop = 0.8}) =>
+        formatDeviceGatewayStatusSummary(
+          <String, dynamic>{
+            'sdr': <String, dynamic>{'connected': true, 'stalled': false},
+            'gnss': <String, dynamic>{
+              'connected': true,
+              'fix': true,
+              'port': 'COM10',
+              'satellites': ?satellites,
+              'hdop': ?hdop,
+              'last_update_utc': '2026-11-24T12:34:55Z',
+            },
+            'missing': <Object?>[],
+          },
+          lookupAppLocalizations(const Locale('zh')),
+        );
+
+    // 正常读数照实写（与桌面/头显同一份 /status）。
+    expect(summarize(), contains('卫星 8'));
+    expect(summarize(), contains('HDOP 0.80'));
+    expect(summarize(satellites: 9.0), contains('卫星 9'));
+    // 小数卫星数是上游塞错字段：不截成 3，也不写 3.7，直接「—」。
+    expect(summarize(satellites: 3.7), contains('卫星 —'));
+    expect(summarize(satellites: -1), contains('卫星 —'));
+    // HDOP 定义域 (0, +∞)：0/负数/NaN/Inf 都是坏读数。
+    expect(summarize(hdop: 0), contains('HDOP —'));
+    expect(summarize(hdop: -0.3), contains('HDOP —'));
+    expect(summarize(hdop: double.nan), contains('HDOP —'));
+    expect(summarize(hdop: double.infinity), contains('HDOP —'));
+  });
+
+  test('GNSS 天线开路/短路/正常照实显示，未知不占位', () {
+    String summarize(Object? antenna) => formatDeviceGatewayStatusSummary(
+      <String, dynamic>{
+        'sdr': <String, dynamic>{'connected': true, 'stalled': false},
+        'gnss': <String, dynamic>{
+          'connected': true,
+          'fix': antenna == 'ok',
+          'port': 'COM10',
+          'satellites': 8,
+          'hdop': 0.8,
+          'antenna': ?antenna,
+          'last_update_utc': '2026-11-24T12:34:55Z',
+        },
+        'missing': <Object?>[],
+      },
+      lookupAppLocalizations(const Locale('zh')),
+    );
+
+    expect(summarize('open'), contains('天线开路'));
+    expect(summarize('short'), contains('天线短路'));
+    expect(summarize('ok'), contains('天线正常'));
+    // 未知/老网关的其它措辞不猜，也不占一段位置。
+    expect(summarize('unknown'), isNot(contains('天线')));
+    expect(summarize('external'), isNot(contains('天线')));
+    expect(summarize(null), isNot(contains('天线')));
+  });
+
+  test('GNSS 未连接时把「口开着没数据」与「真的没连」分开说', () {
+    String summarize({
+      Object? connected = false,
+      Object? portError,
+      bool compact = false,
+    }) => formatDeviceGatewayStatusSummary(
+      <String, dynamic>{
+        'sdr': <String, dynamic>{'connected': true, 'stalled': false},
+        'gnss': <String, dynamic>{
+          'connected': ?connected,
+          'fix': false,
+          'port': 'COM6',
+          'port_error': ?portError,
+          'last_update_utc': '2026-11-24T12:34:55Z',
+        },
+        'missing': <Object?>[],
+      },
+      lookupAppLocalizations(const Locale('zh')),
+      compact: compact,
+    );
+
+    const String reason = '串口 COM6 已打开，但 5 s 内没有收到任何数据：检查波特率/接线';
+    // 口开着没数据：摘要给短句，明细带完整原因（与桌面面板/桌面一句话版同一细分）。
+    expect(summarize(portError: reason), contains('串口开着但没数据'));
+    expect(summarize(portError: reason), contains('5 s 内没有收到任何数据'));
+    // 紧凑行只给结论，不把整段原因塞进状态条。
+    expect(
+      summarize(portError: reason, compact: true),
+      contains('串口开着但没数据'),
+    );
+    expect(
+      summarize(portError: reason, compact: true),
+      isNot(contains('检查波特率')),
+    );
+    // 没有原因（真没连）时不加这句，否则会把「没插」说成「口开着」。
+    expect(summarize(), isNot(contains('串口开着但没数据')));
+    expect(summarize(portError: '   '), isNot(contains('串口开着但没数据')));
+    // 已连接时旧原因不占位：自愈之后不该继续吓人。
+    expect(
+      summarize(connected: true, portError: reason),
+      isNot(contains('串口开着但没数据')),
+    );
+  });
+
+  test('SDR 重连：停了说停与原因，失败带最近错误且截断', () {
+    String summarize(Map<String, dynamic> reconnect) =>
+        formatDeviceGatewayStatusSummary(
+          <String, dynamic>{
+            'sdr': <String, dynamic>{
+              'connected': false,
+              'reconnect': reconnect,
+              'last_update_utc': '2026-11-24T12:34:55Z',
+            },
+            'gnss': <String, dynamic>{
+              'connected': true,
+              'fix': true,
+              'last_update_utc': '2026-11-24T12:34:55Z',
+            },
+            'missing': <Object?>[],
+          },
+          lookupAppLocalizations(const Locale('zh')),
+        );
+
+    // 已经停了就别再写「第 N/M 次」——那会让人以为它还在试。
+    final String stopped = summarize(<String, dynamic>{
+      'enabled': true,
+      'attempts': 3,
+      'max_attempts': 3,
+      'stopped_reason': '达到重试上限',
+    });
+    expect(stopped, contains('重连已停（达到重试上限）'));
+    expect(stopped, isNot(contains('s 后重试')));
+
+    // 重连一直失败时要带原因（桌面一句话版与头显摘要同口径）。
+    final String failed = summarize(<String, dynamic>{
+      'enabled': true,
+      'attempts': 2,
+      'max_attempts': 6,
+      'next_retry_in_s': 4,
+      'last_error': 'OSError: [Errno 13] Access is denied',
+    });
+    expect(failed, contains('最近错误 OSError'));
+    expect(failed, contains('Access is denied'));
+
+    // 长原因截断但保留开头：不能把整段堆进一行。
+    final String longReason = summarize(<String, dynamic>{
+      'enabled': true,
+      'attempts': 1,
+      'last_error': List<String>.filled(200, 'X').join(),
+    });
+    expect(longReason, contains('…'));
+    expect(longReason, isNot(contains(List<String>.filled(100, 'X').join())));
+
+    // 缺原因 / 空白原因都不占位。
+    expect(
+      summarize(<String, dynamic>{'enabled': true, 'attempts': 1}),
+      isNot(contains('最近错误')),
+    );
+    expect(
+      summarize(<String, dynamic>{
+        'enabled': true,
+        'attempts': 1,
+        'last_error': '   ',
+      }),
+      isNot(contains('最近错误')),
+    );
+  });
+
+  test('GNSS 时基照实写：GNSS 授时 / NTP / 本机时钟 / 未知', () {
+    String summarize(Object? timeSource) => formatDeviceGatewayStatusSummary(
+      <String, dynamic>{
+        'sdr': <String, dynamic>{'connected': true, 'stalled': false},
+        'gnss': <String, dynamic>{
+          'connected': true,
+          'fix': true,
+          'port': 'COM10',
+          'satellites': 8,
+          'hdop': 0.8,
+          'time_source': ?timeSource,
+          'last_update_utc': '2026-11-24T12:34:55Z',
+        },
+        'missing': <Object?>[],
+      },
+      lookupAppLocalizations(const Locale('zh')),
+    );
+
+    expect(summarize('pps'), contains('时基 GNSS-PPS'));
+    expect(summarize('nmea'), contains('时基 GNSS-NMEA'));
+    expect(summarize('ntp'), contains('时基 NTP'));
+    expect(summarize('none'), contains('时基 本机时钟（未授时）'));
+    expect(summarize('unknown'), contains('时基 —'));
+    // 旧网关的别名按文档口径归一：gnss=nmea、system=none。
+    expect(summarize('gnss'), contains('时基 GNSS-NMEA'));
+    expect(summarize('system'), contains('时基 本机时钟（未授时）'));
+    // 缺字段或认不出的值都不猜成「已授时」。
+    expect(summarize(null), isNot(contains('时基')));
+    expect(summarize('gps'), isNot(contains('时基')));
+  });
+
+  test('过境筛选口径：窗口与最低仰角都来自回执，缺一项少说一项', () {
+    final AppLocalizations zh = lookupAppLocalizations(const Locale('zh'));
+    expect(formatPassCriteria(24.0, 10.0, zh), '未来 24 小时 · 仰角 ≥10°');
+    // 小数保留一位，整数值不写成 24.0。
+    expect(formatPassCriteria(6.5, null, zh), '未来 6.5 小时');
+    expect(formatPassCriteria(24.0, null, zh), '未来 24 小时');
+    expect(formatPassCriteria(null, 10.0, zh), '仰角 ≥10°');
+    // 缺字段/怪值不编口径。
+    expect(formatPassCriteria(null, null, zh), isNull);
+    expect(formatPassCriteria('24', '10', zh), isNull);
+    expect(formatPassCriteria(0, 10.0, zh), '仰角 ≥10°');
+    expect(formatPassCriteria(double.nan, double.infinity, zh), isNull);
+  });
+
+  test('站址来源严格三态：手填与缺失都不得读成 GNSS 定位', () {
+    String summarize(Object? sourceKind, String locale) {
+      final Map<String, dynamic> station = <String, dynamic>{
+        'lat_deg': 45.0,
+        'lon_deg': 120.0,
+        'alt_m': 10.0,
+      };
+      if (sourceKind != null) station['source_kind'] = sourceKind;
+      return formatDeviceGatewayStatusSummary(
+        <String, dynamic>{
+          'station': station,
+          'sdr': <String, dynamic>{'connected': true, 'stalled': false},
+          'gnss': <String, dynamic>{'connected': true, 'fix': true},
+          'missing': <Object?>[],
+        },
+        lookupAppLocalizations(Locale(locale)),
+      );
+    }
+
+    expect(summarize('gnss', 'zh'), contains('45.00, 120.00 · GNSS 定位'));
+    expect(summarize('manual', 'zh'), contains('45.00, 120.00 · 手填'));
+    expect(summarize('preview', 'zh'), contains('45.00, 120.00 · 来源未知'));
+    expect(summarize(null, 'zh'), contains('45.00, 120.00 · 来源未知'));
+    expect(summarize('gnss', 'en'), contains('45.00, 120.00 · GNSS fix'));
+    expect(summarize('manual', 'ja'), contains('45.00, 120.00 · 手動入力'));
+    expect(summarize('manual', 'zh'), isNot(contains('GNSS 定位')));
+  });
+
+  test('站址来源 gnss 但丢 fix 时降级为「GNSS 未定位」', () {
+    String summarize(Object? fix, String locale) => formatDeviceGatewayStatusSummary(
+      <String, dynamic>{
+        'station': <String, dynamic>{
+          'lat_deg': 45.0,
+          'lon_deg': 120.0,
+          'source_kind': 'gnss',
+        },
+        'sdr': <String, dynamic>{'connected': true, 'stalled': false},
+        'gnss': <String, dynamic>{
+          'connected': true,
+          if (fix != null) 'fix': fix,
+        },
+        'missing': <Object?>[],
+      },
+      lookupAppLocalizations(Locale(locale)),
+    );
+
+    // 坐标是上一次定位留下的：不能继续读成「GNSS 定位」。
+    expect(summarize(false, 'zh'), contains('45.00, 120.00 · GNSS 未定位'));
+    expect(summarize(true, 'zh'), contains('45.00, 120.00 · GNSS 定位'));
+    // 没报告 fix 时不额外加字，也不猜成已定位。
+    expect(summarize(null, 'zh'), contains('45.00, 120.00 · GNSS 定位'));
+    expect(summarize(false, 'en'), contains('GNSS, no fix'));
+    expect(summarize(false, 'ja'), contains('GNSS 未測位'));
   });
 
   testWidgets('手动读取返回 401 时清凭据并显示鉴权失效', (tester) async {
@@ -958,7 +1319,10 @@ void main() {
       '/passes',
     ]);
     expect(
-      find.text('过境（2 次）：NOAA 19 12:34Z 峰值 48°，ISS 13:02Z 峰值 23°'),
+      find.text(
+        '过境（5 次）：NOAA 19 12:34Z 峰值 48°，ISS 13:02Z 峰值 23° … · '
+        '未来 24 小时 · 仰角 ≥10° · TLE 距今 2.5 小时',
+      ),
       findsOneWidget,
     );
 
@@ -1482,7 +1846,8 @@ void main() {
     expect(
       find.text(
         '站址 — · SDR 离线 · 设备 — · rtl_tcp 127.0.0.1:1234 · '
-        '自动重连 3/4 · 2.5 s 后重试 · 更新 — · 租约：空闲 · 原因 device missing · '
+        '自动重连 3/4 · 2.5 s 后重试 · 最近错误 device missing · 更新 — · '
+        '租约：空闲 · 原因 device missing · '
         'GNSS 在线·等待 fix · 端口 — · 卫星 — · HDOP — · 更新 — · 缺项 —',
       ),
       findsOneWidget,

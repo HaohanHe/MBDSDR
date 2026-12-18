@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Dict, List, Optional, Tuple
@@ -32,6 +33,8 @@ from .lrpt_fec import (
     convolve_encode,
     viterbi_decode,
 )
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "LrptE2EPipeline",
@@ -170,7 +173,10 @@ class LrptE2EPipeline:
         # 5. Viterbi 译码
         try:
             decoded_bits = viterbi_decode(soft)
-        except Exception:
+        except Exception as exc:
+            # Viterbi 失败 → 本次结果保持 success=False 返回（不伪造 CADU），
+            # debug 留软比特长度便于判断是「同步错了」还是「数据不足」
+            logger.debug("LRPT Viterbi 译码失败（软比特 %d）: %s", soft.size, exc)
             return result
 
         # 6. 组回 CADU 字节

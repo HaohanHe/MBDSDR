@@ -20,7 +20,10 @@
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, Optional
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "analyze_tle_provenance",
@@ -161,6 +164,7 @@ def builtin_provenance_table(include_real: bool = True) -> Dict[str, Dict[str, A
                 prov["origin_kind"] = "external_snapshot"
                 prov["provided_by"] = EXTERNAL_SNAPSHOT_SOURCE
                 out[str(name)] = prov
-        except Exception:
-            pass
+        except Exception as e:
+            # 生成器不可用时返回空表是既定语义，但必须留痕（否则表恒空无人知）
+            logger.debug("内置 TLE 快照登记失败，来源表按空返回: %s", e)
     return out

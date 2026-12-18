@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import ast
 import json
+import re
+import shutil
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from desktop.remote_sky import SCHEMA, build_sky_snapshot
 
@@ -129,3 +134,97 @@ def test_browser_viewer_is_read_only_and_keeps_token_out_of_url():
     for forbidden in ("/record", "/tune", "/set_site", "start_recording",
                       "URLSearchParams", "location.hash"):
         assert forbidden not in html
+
+
+@pytest.mark.skipif(shutil.which("node") is None,
+                    reason="未安装 node，跳过 JS 行为断言")
+def test_status_rows_omit_untrusted_gnss_readings(tmp_path):
+    """行为断言：`/status` 的 null/坏读数不会变成「卫星数」「HDOP」两行。
+
+    旧写法 ``satellites !== undefined`` 对 ``null`` 成立，会把「卫星数 null」
+    写进面板；HDOP 只判 ``!== null``，0/-0.3 会被写成精度。这里直接跑
+    ``renderStatus``，按真实渲染结果判，不钉源码文本。
+
+    同时钉 GNSS 状态行的措辞：``fix`` 缺失不等于「无 fix」，不得替权威端
+    断言；旧写法还会把布尔原样写成「已连接 · fix true」。
+    """
+    html = (_ROOT / "web" / "remote" / "index.html").read_text(encoding="utf-8")
+
+    def _func(name: str, args: str = "value") -> str:
+        m = re.search(rf"\n  function {name}\({args}\)\s*\{{.*?\n  \}}\n",
+                      html, re.DOTALL)
+        assert m is not None, f"未能从 index.html 抽出 {name}"
+        return m.group(0).strip("\n")
+
+    script = "\n".join((
+        "let captured = null;",
+        "const setStatus = (rows) => { captured = rows; };",
+        "let status = null;",
+        _func("fmtSatellites"), _func("fmtHdop"), _func("renderStatus", args=""),
+        """
+const cases = [
+  {gnss: {connected: true, fix: true, satellites: null, hdop: null}},
+  {gnss: {connected: true, fix: true, satellites: 9, hdop: 0.8}},
+  {gnss: {connected: true, fix: true, satellites: 3.7, hdop: 0}},
+  {gnss: {connected: true, fix: false, satellites: 0, hdop: -0.3}},
+  {gnss: {connected: false}},
+  {gnss: {connected: true}},
+];
+const out = cases.map((c) => {
+  status = c;
+  captured = null;
+  renderStatus();
+  const pick = (k) => {
+    const row = captured.find((r) => r[0] === k);
+    return row ? row[1] : null;
+  };
+  return [pick("卫星数"), pick("HDOP"), pick("GNSS")];
+});
+process.stdout.write(JSON.stringify(out));
+""",
+    ))
+    script_path = tmp_path / "render_status.js"
+    script_path.write_text(script, encoding="utf-8")
+    proc = subprocess.run(["node", str(script_path)], capture_output=True,
+                          timeout=20)
+    assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
+    assert json.loads(proc.stdout.decode("utf-8")) == [
+        [None, None, "已连接 · 已定位"],   # 缺测：null 不占位（旧写法写出「null」）
+        ["9", "0.8", "已连接 · 已定位"],   # 可信读数原样写
+        [None, None, "已连接 · 已定位"],   # 3.7 不是整数、HDOP 0 不是精度
+        ["0", None, "已连接 · 无 fix"],    # 0 颗卫星合法；明确无 fix 才这么写
+        [None, None, "未连接"],            # 未连接：不带旧读数
+        [None, None, "已连接"],            # fix 字段缺失：只报在线，不替它断言无 fix
+    ]
+
+
+@pytest.mark.skipif(shutil.which("node") is None,
+                    reason="未安装 node，跳过 JS 行为断言")
+def test_browser_viewer_formats_only_trusted_readings(tmp_path):
+    html = (_ROOT / "web" / "remote" / "index.html").read_text(encoding="utf-8")
+
+    def _func(name: str) -> str:
+        m = re.search(rf"\n  function {name}\(value\)\s*\{{.*?\n  \}}\n",
+                      html, re.DOTALL)
+        assert m is not None, f"未能从 index.html 抽出 {name}"
+        return m.group(0).strip("\n")
+
+    funcs = _func("fmtSatellites") + "\n" + _func("fmtHdop")
+    script = funcs + """
+
+const cases = [
+  [null, null], [9, 0.8], [9.0, 1.0], [3.7, 0.8], [-1, -0.3],
+  [0, 0], [true, "0.8"], ["9", "0.8"], [NaN, Infinity],
+];
+process.stdout.write(JSON.stringify(
+  cases.map((c) => [fmtSatellites(c[0]), fmtHdop(c[1])])));
+"""
+    script_path = tmp_path / "fmt_readings.js"
+    script_path.write_text(script, encoding="utf-8")
+    proc = subprocess.run(["node", str(script_path)], capture_output=True,
+                          timeout=20)
+    assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
+    assert json.loads(proc.stdout.decode("utf-8")) == [
+        ["", ""], ["9", "0.8"], ["9", "1"], ["", "0.8"], ["", ""],
+        ["0", ""], ["", ""], ["", ""], ["", ""],
+    ]

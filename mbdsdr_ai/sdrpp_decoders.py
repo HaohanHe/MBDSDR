@@ -19,8 +19,11 @@
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Callable, Dict, List, Optional
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 # ======================================================================
@@ -66,6 +69,7 @@ DSP 链：
         try:
             return decode_rds(np.asarray(mpx), float(sample_rate), min_groups)
         except Exception as e:
+            logger.debug("SDR++ RDS 解码失败: %s", e)
             return {"rds_present": False, "error": str(e)}
 
 
@@ -83,6 +87,7 @@ class APTScanDecoder:
             return decode_apt(np.asarray(audio, dtype=np.float64),
                               float(sample_rate), polarity=polarity)
         except Exception as e:
+            logger.debug("SDR++ APT 解码失败: %s", e)
             return {"ok": False, "error": str(e)}
 
 
@@ -96,6 +101,7 @@ class ADSBDecoder:
             return decode_adsb(np.asarray(iq), float(sample_rate),
                                threshold_sigma=threshold_sigma)
         except Exception as e:
+            logger.debug("SDR++ ADS-B 解码失败: %s", e)
             return {"frames": [], "aircraft": {}, "error": str(e)}
 
 
@@ -217,6 +223,7 @@ def _wrap_file_handler(fn: Callable[[np.ndarray, float], Dict]) -> Callable:
         try:
             data = np.load(path, allow_pickle=True)
         except Exception as e:
+            logger.debug("SDR++ 输入样本文件加载失败: %s", e)
             return {"error": f"load {path} failed: {e}"}
         sr = float(args.get("sample_rate", 0) or 0)
         return fn(data, sr)

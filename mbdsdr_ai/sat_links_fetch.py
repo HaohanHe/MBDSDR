@@ -201,6 +201,8 @@ def _bounded_opener(url: str, timeout_s: float, deadline_s: float) -> bytes:
             box["r"] = urllib.request.urlopen(
                 req, timeout=timeout_s, context=ssl.create_default_context())
         except Exception as e:  # noqa: BLE001 - 原样交给分类器
+            # 线程里拿到的原始异常原样交给分类器（下面统一 warning），这里留一条对应关系
+            logger.debug("sat_links_fetch 下载线程异常 url=%s: %s", url, e)
             box["e"] = e
 
     worker = threading.Thread(target=_run, daemon=True)
@@ -582,6 +584,8 @@ def refresh(targets: Iterable[Any],
             body = fetch(url, DEFAULT_TIMEOUT_S, DEFAULT_HARD_DEADLINE_S)
             txs, failure = _parse_tx_payload(body)
         except Exception as e:  # noqa: BLE001 - 统一分类，不逃逸
+            # 单颗星拉取失败不影响其余：分类结果下面进 failures 并 warning
+            logger.debug("sat_links_fetch 拉取发射机库失败 NORAD %s: %s", norad, e)
             txs, failure = None, _classify_exc(e)
         if failure is not None:
             failures[str(norad)] = dict(failure, norad_cat_id=norad,

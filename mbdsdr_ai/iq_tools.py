@@ -19,6 +19,8 @@ import os
 from typing import Any, Dict
 
 from . import iq_sample_manifest as _man
+from .error_catalog import read_error_code
+from .tool_results import clean_exc
 
 __all__ = ["MAX_MANIFEST_BYTES", "register_iq_tools"]
 
@@ -27,22 +29,33 @@ MAX_MANIFEST_BYTES = 8 * 1024 * 1024
 
 
 def _manifest_path(args: Dict[str, Any]) -> str:
-    path = str(args.get("path") or "").strip()
-    if not path:
-        raise ValueError("必须给清单路径 path（JSONL 文件）")
-    return path
+    """取清单路径；空路径不抛异常，交给 ``_load`` 折成结构化理由。"""
+    return str(args.get("path") or "").strip()
 
 
 def _oversize(path: str) -> bool:
     try:
         return os.path.getsize(path) > MAX_MANIFEST_BYTES
-    except OSError:
+    except (OSError, ValueError):
+        # Windows 上超长路径/NUL 字符让 stat 抛 ValueError（不是 OSError）。
         return False
 
 
 def _load(path: str, check_files: bool) -> Dict[str, Any]:
-    """校验清单；文件不存在时把 validate 的 line 0 拒绝翻成明确的 ok=False。"""
-    validation = _man.validate_manifest_file(path, check_files=check_files)
+    """校验清单；读不了时折成 ``ok=False`` 的理由，不让异常逃逸。
+
+    实测（2026-12-11 定向模糊）：路径指向二进制文件抛 UnicodeDecodeError、
+    Windows 超长路径与嵌入 NUL 抛 ValueError，全被注册表兜成
+    ``exception:<类型>``——机器人只看到一个"工具异常"，拿不到"路径太长/
+    不是文本/文件不存在"这类可操作理由。
+    """
+    if not path:
+        return {"error": "必须给清单路径 path（JSONL 文件）", "code": "missing"}
+    try:
+        validation = _man.validate_manifest_file(path, check_files=check_files)
+    except (OSError, ValueError, UnicodeDecodeError) as e:
+        return {"error": f"清单读取失败：{clean_exc(e)}",
+                "code": read_error_code(e)}
     rejected = validation.get("rejected") or []
     if rejected and rejected[0].get("line") == 0:
         return {"error": rejected[0]["reasons"][0], "validation": validation}
@@ -52,13 +65,14 @@ def _load(path: str, check_files: bool) -> Dict[str, Any]:
 def _audit(args: Dict[str, Any]) -> Dict[str, Any]:
     path = _manifest_path(args)
     if _oversize(path):
-        return {"ok": False, "path": path,
+        return {"ok": False, "path": path, "code": "payload_too_large",
                 "reason": f"清单超过 {MAX_MANIFEST_BYTES // (1024 * 1024)} MiB，"
                           "拒绝整读"}
     check_files = bool(args.get("check_files", False))
     loaded = _load(path, check_files)
     if "error" in loaded:
-        return {"ok": False, "path": path, "reason": loaded["error"]}
+        return {"ok": False, "path": path, "reason": loaded["error"],
+                "code": loaded.get("code", "unreadable")}
 
     validation = loaded["validation"]
     audit = _man.audit_manifest(validation["accepted"])
@@ -101,12 +115,13 @@ def _format_split(plan: Dict[str, Any],
 def _split(args: Dict[str, Any]) -> Dict[str, Any]:
     path = _manifest_path(args)
     if _oversize(path):
-        return {"ok": False, "path": path,
+        return {"ok": False, "path": path, "code": "payload_too_large",
                 "reason": f"清单超过 {MAX_MANIFEST_BYTES // (1024 * 1024)} MiB，"
                           "拒绝整读"}
     loaded = _load(path, bool(args.get("check_files", False)))
     if "error" in loaded:
-        return {"ok": False, "path": path, "reason": loaded["error"]}
+        return {"ok": False, "path": path, "reason": loaded["error"],
+                "code": loaded.get("code", "unreadable")}
 
     validation = loaded["validation"]
     try:

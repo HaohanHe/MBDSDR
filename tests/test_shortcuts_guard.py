@@ -18,10 +18,13 @@
     QT_QPA_PLATFORM=offscreen python -m pytest tests/test_shortcuts_guard.py -q
 """
 import ast
+import logging
 import os
 import sys
 
 import pytest
+
+_log = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -344,5 +347,5 @@ def test_top_bar_tab_order_covers_all_interactive_controls(qtapp,
     finally:
         try:
             w._teardown_connection()
-        except Exception:  # noqa: BLE001 - 夹具不掩盖错误但要清场
-            pass
+        except Exception as exc:  # noqa: BLE001 - 夹具不掩盖错误但要清场
+            _log.debug("夹具清场拆连接失败（不掩盖用例错误）: %s", exc)

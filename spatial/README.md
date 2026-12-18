@@ -51,10 +51,54 @@ release 出包（2026-12-10 首次跑通）：
 .\gradlew.bat :app:assembleRelease
 ```
 
-产物 `app/build/outputs/apk/release/app-release.apk`（22.8 MB，R8 + lintVital 通过）。
+产物 `app/build/outputs/apk/release/app-release.apk`（R8 + lintVital 通过；体积随
+内置资产与依赖变化，以实际产物为准）。
+`.glb` 资产在 APK 内原样存储（`androidResources.noCompress`）：Spatial SDK 的
+`Entity.load(AssetFileDescriptor)` 走 mmap、要求已知长度，而 Android 对压缩资产
+不能 `openFd`；代价约 1.2 MB，流式与 fd 两条加载路径都成立。
 没有正式签名材料时 release 回退 **debug 签名**（与 mobile 端一致），
 侧载/比赛演示可直接 `adb install`，正式分发需另配正式 keystore。
 首次 `--offline` 构建会因 `lint-gradle` 未缓存失败，联网跑通一次后即可离线复现。
+
+出包后**必须**跑一遍安装面校验（不需要 Gradle，只读产物，1 秒内）：
+
+```powershell
+python spatial/tools/check_release_apk.py            # 自动找 ANDROID_HOME 下的 aapt2
+python spatial/tools/check_release_apk.py --apk <路径> --json
+```
+
+判据是「装得上、点了能开」这件事本身：包名 `com.mbdsdr.spatial`、版本号与
+`gradle/libs.versions.toml` 的 `spatialBom` 一致、minSdk 34 / targetSdk 35、
+权限恰好 `INTERNET/HAND_TRACKING/SPATIAL_ANCHOR`、`arm64-v8a`、设备模型 `.glb`
+全部未压缩且数量与源码一致、合并清单里存在 MAIN+LAUNCHER 启动别名，
+**合并清单声明的 component 类都还在 dex 里**（R8 看不到二进制清单里的
+类名；入口类被洗掉/改名时 `assembleRelease` 照样成功，装上去点开即崩），
+以及**代码按名字打开的 asset 都在包内**（用 Kotlin 里的 `assets.open`/
+`openFd` 字面量对账，而不是手写清单；`openFd` 的必须未压缩），内置星表
+`sky_base.json` 能解析出非空的星/具名星/星座线，内置回放档案
+`replay/bundle.json` 自洽（schema、时间轴、频谱帧、音频路径与 WAV 头都在）。
+退出码 `0` 全通过 / `1` 有判据失败 / `2` 有判据没跑到（缺 aapt2、缺 APK），
+**`2` 不是通过**。这些都不会让 `assembleRelease` 失败，却会让「装到头显」
+这一步出问题，所以单独钉死；根仓 `release_check.py` 看不到这个独立 Gradle
+工程，故本校验只登记在 spatial 发版流程里。
+
+## 安装到头显（侧载）
+
+```powershell
+adb devices                                                   # 先确认能看到头显序列号
+adb install -r app/build/outputs/apk/release/app-release.apk
+adb shell am start -n com.mbdsdr.spatial/.SkyDemoLauncher      # 可选：直接拉起
+```
+
+- 包用的是 **debug 签名**（见上），只用于侧载/比赛演示。
+  `INSTALL_PARSE_FAILED_NO_CERTIFICATES` 说明拿到的是 `*-unsigned.apk` 或签名
+  材料坏了：重新 `assembleRelease`，再跑上面的安装面校验。
+- `INSTALL_FAILED_OLDER_SDK`：设备 runtime 低于 minSdk 34。本工程按 PICO OS 6
+  （Android 14）起的；不要改 minSdk 绕过——Spatial 6.2.8 需要对应 runtime。
+- 首次进入即是 360° 天球（中性示例站址 0,0 + 内置真实星表），不需要网关；
+  工作台、网关配对、内置回看都在 HUD 里。
+- **以上三步未在 PICO 真机上验证**（本机没有可用目标，见「诚实边界」）。
+  安装面校验只能证明「包本身没问题」，不能证明「这台设备装上了」。
 
 ## 数据：spatial bundle
 
@@ -140,7 +184,12 @@ PICO 运行时显示与交互在获得可用真机前仍为 `not_verified`。
 
 `/passes` 由桌面权威端用本地 TLE 文件做离线 SGP4 预报（`--tle-file`），
 返回 `mbdsdr.sat-passes/1`（AOS/中天/LOS、方位、峰值仰角、时长、日照）；
-未启用时回 503，不拿假过境顶替。轨迹按天球角距自适应采样（整秒 SGP4 点，
+未启用时回 503，不拿假过境顶替。返回里还带 TLE 龄：每条过境有
+`tle_epoch_utc`（来自该条 TLE 第 1 行），并汇总 `tle_epoch_oldest_utc` /
+`tle_age_hours`（返回条目里**最旧**的一条——预报精度按最旧算）；解析不出
+就是 `null`，不猜历元，龄为负表示历元在未来（时钟可疑）。工作台「今晚」
+抬头据此写「TLE 距今 30 分钟 / 2.4 小时」，老网关没给字段才写「最新 TLE」
+（指最新取到），刷新失败仍优先写「上次结果」。轨迹按天球角距自适应采样（整秒 SGP4 点，
 点数随过境变化且有上限），除时刻/方位/仰角外，还带斜距与径向速度（远离为正）；
 若能查到公开下行频点，再给该频点的
 `doppler_hz`（`f_d=-v_r/c·f0`）。头显 HUD 只在轨迹时间范围内显示

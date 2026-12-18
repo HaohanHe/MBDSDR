@@ -21,11 +21,14 @@
 `test_stale_is_visible_not_disconnected` 与 `test_silent_gap_visible_within_2s`
 立刻变红。
 """
+import logging
 import os
 import sys
 import threading
 import time
 from types import SimpleNamespace
+
+_log = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -101,8 +104,8 @@ def window(isolated_profile, qtapp):
     try:
         w._stop_sdr_auto_reconnect()
         w._teardown_connection()
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("夹具收尾停重连/拆连接失败（不影响断言结论）: %s", exc)
 
 
 def _prepare(w, backend):

@@ -19,9 +19,12 @@ OpenWebRX 风格 web SDR 服务器（纯 numpy，无 pycsdr/csdr 运行时）
 """
 from __future__ import annotations
 
+import logging
 from typing import Dict, List, Optional
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -214,6 +217,8 @@ def register_openwebrx_tools(registry) -> None:
             data = owx_plan_fft(samp_rate, fft_size, fft_fps, voverlap)
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「FFT 规划失败: 原因」（success=False），日志补同一份
+            logger.debug("openwebrx_adapter FFT 规划失败: %s", e)
             return ToolResult(False, f"FFT 规划失败: {e}")
 
     def _waterfall_colormap(args):
@@ -230,6 +235,8 @@ def register_openwebrx_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「调色板失败: 原因」（success=False），日志补同一份
+            logger.debug("openwebrx_adapter 调色板失败: %s", e)
             return ToolResult(False, f"调色板失败: {e}")
 
     def _fft_average(args):
@@ -255,6 +262,8 @@ def register_openwebrx_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「FFT 平均失败: 原因」（success=False），日志补同一份
+            logger.debug("openwebrx_adapter FFT 平均失败: %s", e)
             return ToolResult(False, f"FFT 平均失败: {clean_exc(e)}")
 
     def _device_adapt(args):
@@ -264,6 +273,8 @@ def register_openwebrx_tools(registry) -> None:
             data = owx_client_bandwidth_adapt(sr, device)
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「设备适配失败: 原因」（success=False），日志补同一份
+            logger.debug("openwebrx_adapter 设备适配失败: %s", e)
             return ToolResult(False, f"设备适配失败: {e}")
 
     registry.register(

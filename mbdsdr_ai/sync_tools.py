@@ -13,10 +13,14 @@
 """
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 
 from .tool_registry import ToolResult, clean_exc
 from . import sync_bricks as sb
+
+logger = logging.getLogger(__name__)
 
 
 def _err(e: Exception) -> ToolResult:
@@ -66,6 +70,7 @@ def _fll_track(args):
             "corrected_iq": _iq_in(out),
         })
     except Exception as e:  # noqa: BLE001
+        logger.debug("FLL 锁频积木失败，已返回错误信封: %s", e)
         return _err(e)
 
 
@@ -87,6 +92,7 @@ def _symbol_sync(args):
         ), data={"symbols": _iq_in(syms), "sps_converged": sync.sps,
                  "count": int(len(syms))})
     except Exception as e:  # noqa: BLE001
+        logger.debug("符号同步积木失败，已返回错误信封: %s", e)
         return _err(e)
 
 
@@ -102,6 +108,7 @@ def _gmsk_modulate(args):
             f"GMSK 调制：{len(bits)} 比特 -> {len(iq)} 样本（BT={args.get('bt', 0.3)}）"
         ), data={"iq": _iq_in(iq), "samples": int(len(iq))})
     except Exception as e:  # noqa: BLE001
+        logger.debug("GMSK 调制积木失败，已返回错误信封: %s", e)
         return _err(e)
 
 
@@ -113,6 +120,7 @@ def _gmsk_demodulate(args):
             f"GMSK 解调：{len(bits)} 比特"
         ), data={"bits": [int(b) for b in bits], "count": int(len(bits))})
     except Exception as e:  # noqa: BLE001
+        logger.debug("GMSK 解调积木失败，已返回错误信封: %s", e)
         return _err(e)
 
 
@@ -133,6 +141,7 @@ def _iq_freq_track(args):
         ), data={"times_s": _arr(times), "freqs_hz": _arr(freqs),
                  "count": int(len(freqs))})
     except Exception as e:  # noqa: BLE001
+        logger.debug("频率轨迹提取失败，已返回错误信封: %s", e)
         return _err(e)
 
 
@@ -175,6 +184,7 @@ def _costas_track(args):
             data["carrier_offset_hz"] = float(off_hz)
         return ToolResult(success=True, content=content, data=data)
     except Exception as e:  # noqa: BLE001
+        logger.debug("Costas 载波恢复失败，已返回错误信封: %s", e)
         return _err(e)
 
 

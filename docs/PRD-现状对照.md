@@ -49,7 +49,7 @@ PRD v1.1 把主线从“专业可复算观测台”扩展为“新手一指识�
 | P0-09 | 半有 → **有** | S10 忙锁统一、S11 两链均成功后同步、S12 缺参拒绝、S13 真人门 + 审计全在位（§2 对应行四元组） |
 | P0-10 | 半有 → **有\*** | S2 原子写 + 损坏备份拒写、S12 收口；H-3 未逐条复核，保留星号 |
 | P0-11 | 半有 → **有** | 比例校验与 `parse_layout_ratio` 共用解析；撤销栈 + `ui_layout_undo` 工具 + 焦点感知 Ctrl+Z 在位 — `cf4817c4` — desktop/main_window.py:4799 — `_handle_ui_undo_shortcut` |
-| P0-07 | 半有 → **有** | M4 录音库对话框（列出/回放/移入回收站）与 M5 启动残留扫描都在位 — `792186c6` — desktop/recording_library_dialog.py:96 — `class RecordingLibraryDialog`；S4/S6/S7/L3 早已收口（§2 第 19/20 行） |
+| P0-07 | 半有 → **有** | M4 录音库对话框（列出/回放/移入回收站）与 M5 启动残留扫描都在位 — `792186c6` — desktop/recording_library_dialog.py:99 — `class RecordingLibraryDialog`；S4/S6/S7/L3 早已收口（§2 第 19/20 行） |
 | P0-06/08 | 仍半有，缺口收窄 | P0-06 的 B1/S8/S9 在位，调谐语义待真机；P0-08 真 provider 未联调 |
 
 ---
@@ -60,7 +60,7 @@ PRD v1.1 把主线从“专业可复算观测台”扩展为“新手一指识�
 |---|---|---|---|---|---|
 | P0-01 | 双形态（星象仪 / 工作台） | 有 | 仅自测 | 壳构建 [main_window.py:2836](file:///D:/mbdsdr/MBDSDR/desktop/main_window.py#L2836)；进入 `_enter_planetarium`:3746；退出 `_exit_planetarium`:3892；独立天空窗全屏 `_detach_planetarium_page`:3856 | B2/M2/L1 修复在位（§2） |
 | P0-02 | 全星表天空视图与视场 LOD | 有 | 仅自测（数据层有外部样本对拍） | 数据层 [star_catalog.py:729](file:///D:/mbdsdr/MBDSDR/mbdsdr_ai/skyengine/star_catalog.py#L729) `select_for_view`；UI 接线 [rf_sky_view.py:5807](file:///D:/mbdsdr/MBDSDR/desktop/rf_sky_view.py#L5807) `_star_selection`，绘制/拾取共用同一星集合 | 补 AC-02.1 逐星像素对拍 |
-| P0-03 | 时间引擎与可控时轴 | 有 | 仅自测 | 引擎 [new_spacetime.py:121](file:///D:/mbdsdr/MBDSDR/mbdsdr_ai/new_spacetime.py#L121) `TimeEngine`（`set_rate`:177）；倍率接线 [rf_sky_view.py:10727](file:///D:/mbdsdr/MBDSDR/desktop/rf_sky_view.py#L10727) `_set_rate` | 保持 §6 天空三件绿 |
+| P0-03 | 时间引擎与可控时轴 | 有 | 仅自测 | 引擎 [new_spacetime.py:123](file:///D:/mbdsdr/MBDSDR/mbdsdr_ai/new_spacetime.py#L123) `TimeEngine`（`set_rate`:177）；倍率接线 [rf_sky_view.py:10727](file:///D:/mbdsdr/MBDSDR/desktop/rf_sky_view.py#L10727) `_set_rate` | 保持 §6 天空三件绿 |
 | P0-04 | 双环锁定 | 有 | 仅自测 | 四组合文案 [rf_sky_view.py:2807](file:///D:/mbdsdr/MBDSDR/desktop/rf_sky_view.py#L2807) `loop_state_lines`；站址失效:3338；断连先停跟踪 [main_window.py:7853](file:///D:/mbdsdr/MBDSDR/desktop/main_window.py#L7853) | 补断连探针回归 |
 | P0-05 | 观测站单一来源 | **有** | 真机真验（GNSS 定位段） | 唯一写入口 [main_window.py:14706](file:///D:/mbdsdr/MBDSDR/desktop/main_window.py#L14706) `set_observer_site`；AI 同步 `_sync_observer_to_agent`:14849；面板只读 [new_spacetime_panel.py:490](file:///D:/mbdsdr/MBDSDR/desktop/new_spacetime_panel.py#L490) | S14 收口 — `686661cc` — desktop/main_window.py:14706 — `set_observer_site`（基准 `686661cc`）；清空写 None 不填 (0,0)。**2026-11-23 真机**：COM10@9600 实 fix（17–19 星，GSV `BD/GP`、GSA `GN`）→ `_observer_source="gnss"`、天空视图与主窗同址；AI 未建 agent（无 API Key）故未比对 agent 坐标 |
 | P0-06 | SDR 工作台基本功 | **半有** | 仅自测（无真机） | 调谐语义 [spectrum_widget.py:968](file:///D:/mbdsdr/MBDSDR/desktop/spectrum_widget.py#L968) `_view_center_hz`、`_tune_click`:4167、`_tune_peak`:4193；断源上报 [main_window.py:9922](file:///D:/mbdsdr/MBDSDR/desktop/main_window.py#L9922) `_on_pipeline_read_failed` | B1/S8/S9 修复在位；调谐/刻度待真机回归 |
@@ -68,7 +68,7 @@ PRD v1.1 把主线从“专业可复算观测台”扩展为“新手一指识�
 | P0-08 | AI 能力协商 | **半有** | 仅自测（假模型/规则替身） | 账本 [sky_negotiation.py:37](file:///D:/mbdsdr/MBDSDR/mbdsdr_ai/sky_negotiation.py#L37) `CAPABILITY_SLOTS`、`CapabilityLedger`:199；防问卷文案:383/402（「不是问卷、不是固定流程」「不要生成表单」） | 真 provider 未联调；AC-08.5 阈值待拍板 |
 | P0-09 | 一句话收星闭环 | **有** | 仅自测 | 双总线 [main_window.py:2552](file:///D:/mbdsdr/MBDSDR/desktop/main_window.py#L2552)/2629；真人门 `_request_human_approval`:9343；GATE_PARAM 剥离:9383/9477；S12 缺参拒绝:9384 | S10/S11/S12/S13 修复在位（§2 四元组）；真机闭环演练未做 |
 | P0-10 | 真实性与诚实性基线 | **有\*** | 部分真机 + 部分仅自测 | 错误目录 [error-catalog.md](file:///D:/mbdsdr/MBDSDR/docs/error-catalog.md)；离线 A/B [offline-behavior.md](file:///D:/mbdsdr/MBDSDR/docs/offline-behavior.md)；原子写 [main_window.py:16295](file:///D:/mbdsdr/MBDSDR/desktop/main_window.py#L16295) `_save_gui_config` | S2/S12 收口；H-3 未逐条复核（星号）；H-8 时间基准已统一（§5 P1-02） |
-| P0-11 | 动态 UI 边界 | **有** | 仅自测 | 比例校验 [main_window.py:2609](file:///D:/mbdsdr/MBDSDR/desktop/main_window.py#L2609)；解析 [ui_actions.py:37](file:///D:/mbdsdr/MBDSDR/mbdsdr_ai/ui_actions.py#L37) `parse_layout_ratio`；撤销栈:60 `_undo_stack`；工具 [agent.py:2806](file:///D:/mbdsdr/MBDSDR/mbdsdr_ai/agent.py#L2806) `ui_layout_undo`；Ctrl+Z [main_window.py:4799](file:///D:/mbdsdr/MBDSDR/desktop/main_window.py#L4799) `_handle_ui_undo_shortcut` | 比例非法返回 `PARAM_ERROR`；Ctrl+Z 撤销最近界面动作，文本/数值输入控件保留原生撤销 — `cf4817c4` — desktop/main_window.py:4799 — `_handle_ui_undo_shortcut` |
+| P0-11 | 动态 UI 边界 | **有** | 仅自测 | 比例校验 [main_window.py:2609](file:///D:/mbdsdr/MBDSDR/desktop/main_window.py#L2609)；解析 [ui_actions.py:40](file:///D:/mbdsdr/MBDSDR/mbdsdr_ai/ui_actions.py#L40) `parse_layout_ratio`；撤销栈:63 `_undo_stack`；工具 [agent.py:2806](file:///D:/mbdsdr/MBDSDR/mbdsdr_ai/agent.py#L2806) `ui_layout_undo`；Ctrl+Z [main_window.py:4799](file:///D:/mbdsdr/MBDSDR/desktop/main_window.py#L4799) `_handle_ui_undo_shortcut` | 比例非法返回 `PARAM_ERROR`；Ctrl+Z 撤销最近界面动作，文本/数值输入控件保留原生撤销 — `cf4817c4` — desktop/main_window.py:4799 — `_handle_ui_undo_shortcut` |
 
 > **§2.4 战略节证据**：[PRD.md §2.4](PRD.md) 的体验基准为仓库外产品工程 dist（自包含 HTML）；原型演示项与「不许照抄」清单以 PRD 该节为准。
 
@@ -91,7 +91,7 @@ PRD v1.1 把主线从“专业可复算观测台”扩展为“新手一指识�
 | 7 | P0-07 | S5 录音/回放不互斥 | 操作逻辑 | 回放前停录落盘；录音前停回放；不假活、不自动续录 | 修复在位 | 修复在位 — `7f518fe6` — desktop/main_window.py:14236 — `self._apply_recording(False)`（基准 `7f518fe6`） |
 | 8 | P0-07 | S6 长录音同步 .tolist() | 数据 | 回放不阻塞 UI（后台读盘）；load_iq 不返回 Python list | 修复在位 | 修复在位 — `815ec729` — mbdsdr_ai/baseband_io.py:473 — `"iq": iq,`（基准 `815ec729`） |
 | 9 | P0-07 | S7 写盘失败静默退内存 | 数据 | 磁盘不可用直接拒绝开始；写失败停录并报已写字节 | 修复在位 | 修复在位 — `d0b585a0` — desktop/main_window.py:10935 — `_report_record_abort`（基准 `d0b585a0`） |
-| 10 | P0-06 | S8 断源无上报、频谱定格 | 接入层 | 断源短时内 UI 显示已断开（原因）；频谱停止清帧；给重连入口；不无限重试假活 | 修复在位 | 修复在位 — `7f518fe6` — desktop/receive_pipeline.py:133 — `STALL_TIMEOUT_S = 1.0`（基准 `7f518fe6`） |
+| 10 | P0-06 | S8 断源无上报、频谱定格 | 接入层 | 断源短时内 UI 显示已断开（原因）；频谱停止清帧；给重连入口；不无限重试假活 | 修复在位 | 修复在位 — `7f518fe6` — desktop/receive_pipeline.py:156 — `STALL_TIMEOUT_S = 1.0`（基准 `7f518fe6`） |
 | 11 | P0-06 | S9 连接失败只改标签 | 接入层 | 失败禁用调谐/录音/收听等依赖控件并显示原因；恢复后解禁 | 修复在位 | 修复在位 — `95087ccc` — desktop/main_window.py:7642 — `cp.set_connected(connected)`（基准 `95087ccc`） |
 | 12 | P0-09 | S10 命令条绕过忙锁 | 工具审计 | 命令条与 AI 面板共享忙锁；连发两条只执行一条 | 修复在位 | 修复在位 — `2579e284` — desktop/main_window.py:8422 — `if self.ai_panel._call_ai(text) is False:`（基准 `2579e284`） |
 | 13 | P0-09 | S11 失败前 UI 先行变更 | 操作逻辑 | 工具失败时频率/模式/音量不变；先执行、成功后同步 UI | 修复在位 | 修复在位 — `742d485e` — desktop/main_window.py:9489 — `self._pending_ui_sync[tool_name] = params`（基准 `742d485e`） |

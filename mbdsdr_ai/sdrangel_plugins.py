@@ -24,12 +24,15 @@ MBDSDR 特色插件能力（OGN/FLARM 帧解析 / 热点检测 / 远程控制信
 from __future__ import annotations
 
 import json
+import logging
 import math
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 # =====================================================================
@@ -406,6 +409,8 @@ def register_sdrangel_plugins_tools(registry) -> None:
                               content=f"FLARM 帧解出: {data['report']}",
                               data=data)
         except Exception as e:  # noqa: BLE001
+            # FLARM 位域解析崩溃：回可读错误，同时留一条 debug 便于定位帧内容
+            logger.debug("OGN/FLARM 帧解析异常（帧 %s 字节）: %s", len(blob), e)
             return ToolResult(success=False,
                               content=f"错误: OGN/FLARM 帧解析失败: {e}",
                               error="ogn_decode_failed")

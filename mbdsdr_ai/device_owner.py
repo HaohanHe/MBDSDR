@@ -339,8 +339,9 @@ def _proc_probe(pid: int) -> Tuple[str, Optional[float]]:
             return PROC_UNKNOWN, None       # 没权限读 = 查不到，不等于不存在
         fields = data[data.rindex(")") + 2:].split()
         return PROC_ALIVE, float(fields[19]) / float(os.sysconf("SC_CLK_TCK"))
-    except Exception:
-        # 任何意外都按「未知」：宁可拒连，也不能清掉活着的持有者。
+    except Exception as exc:
+        # 任何意外都按「未知」：宁可拒连，也不能清掉活着的持有者。日志留 pid 与原因
+        logger.debug("device_owner 读进程启动时刻失败 pid=%s（按未知处理）: %s", pid, exc)
         return PROC_UNKNOWN, None
 
 
@@ -456,8 +457,9 @@ def backup_corrupt_registry(reason: str) -> Optional[str]:
         # 理由里带上登记文件自己的路径：其余四类（配置/书签/布局/AI 记忆）
         # 的理由都含路径，单独看理由文本时也能定位到是哪一份文件坏了。
         write_reason(backup, f"{path}：{reason}", logger)
-    except Exception:  # noqa: BLE001 - 理由写失败不影响已落好的备份
-        pass
+    except Exception as e:  # noqa: BLE001 - 理由写失败不影响已落好的备份
+        # 备份已成功，缺的只是「为什么坏」的证据文件；留痕便于事后补证
+        logger.debug("损坏证据理由写入失败（备份仍在 %s）: %s", backup, e)
     logger.warning("设备占用登记损坏（%s），原文件已备份为 %s；本次读到的内容"
                    "不可信，按状态未知处理", reason, backup)
     return backup

@@ -38,6 +38,9 @@ def _read_store(store) -> Tuple[Dict[str, Any], List[str]]:
     try:
         data = store.read() or {}
     except Exception as e:  # noqa: BLE001 - 读失败不能阻断连接
+        # 读不到配置 ≠ 没配过：证据行已返回给调用方，日志补同一份
+        logger.debug("preconnect 读取配置失败（按未配置处理）: %s: %s",
+                     type(e).__name__, e)
         return {}, [f"读取配置失败（{type(e).__name__}: {e}），预配置按未配置处理"]
     if not data:
         # ConfigStore.read() 对损坏文件会先备份并要求日志，但这里拿到的是空
@@ -280,6 +283,7 @@ def save(store, changes: Dict[str, Any]) -> Tuple[bool, List[str]]:
     try:
         ok = store.update(_mutate)
     except Exception as e:  # noqa: BLE001 - 写失败要可见，不阻断调用方
+        logger.debug("preconnect 保存预配置失败: %s: %s", type(e).__name__, e)
         return False, [f"未保存：{type(e).__name__}: {e}"]
     if not ok:
         try:
@@ -308,6 +312,7 @@ def clear(store) -> Tuple[bool, List[str]]:
     try:
         ok = store.update(_mutate)
     except Exception as e:  # noqa: BLE001
+        logger.debug("preconnect 清除预配置失败: %s: %s", type(e).__name__, e)
         return False, [f"未清除：{type(e).__name__}: {e}"]
     if not ok:
         return False, ["未清除：写入未完成（锁等待超时或写盘失败）"]

@@ -25,13 +25,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import math
 import os
 import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+logger = logging.getLogger(__name__)
 
 # 允许从仓库根目录直接运行（与 scripts/rtl_selfcheck.py 同一约定）。
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -145,7 +148,9 @@ def _is_busy_error(exc: BaseException) -> bool:
     try:
         from mbdsdr_ai.error_handler import (
             DeviceBusyError, OwnerRegistryUnavailableError)
-    except Exception:  # pragma: no cover - 产品错误树不可用时按普通失败处理
+    except Exception as e:  # pragma: no cover - 产品错误树不可用时按普通失败处理
+        # 错误树都导不进来时只能按普通失败处理，但必须留痕（否则「忙」判不出来）
+        logger.debug("SDR 诊断无法导入产品错误树，按普通失败处理: %s", e)
         return False
     return isinstance(exc, (DeviceBusyError, OwnerRegistryUnavailableError))
 
@@ -162,6 +167,18 @@ def _device_text(info: Any) -> str:
     key = str(getattr(info, "device_key", "") or "")
     name = str(getattr(info, "name", "") or "未知设备")
     return f"{name} [{key}]" if key else name
+
+
+def _backend_note_suffix(notes: Sequence[str]) -> str:
+    """枚举原因的后缀：空表/部分来源不可用时把「为什么」写进回执。
+
+    与 GNSS 诊断同一口径：空表不等于「没有设备」——后端没装或枚举抛错时，
+    用户该装库/查占用，而不是去插一根其实插好的线。
+    """
+    items = [str(n).strip() for n in notes or [] if str(n).strip()]
+    if not items:
+        return ""
+    return "；后端说明：" + "；".join(items)
 
 
 def select_device(devices: List[Any], spec: str = "") -> Tuple[Optional[Any], str]:
@@ -227,10 +244,13 @@ def run_diagnostics(
                           exit_code=code, device=device_label)
 
     # 依赖注入：测试传假实现；生产路径共用同一台 DeviceManager。
+    enum_notes: List[str] = []
     if list_devices is None or open_device is None:
         from mbdsdr_ai.device_manager import DeviceManager
         manager = DeviceManager()
-        list_devices = list_devices or manager.list_devices
+        # 原因只从**生产路径**收：注入的假 list_devices 不写 notes（测试可控）。
+        list_devices = list_devices or (
+            lambda: manager.list_devices(notes=enum_notes))
         open_device = open_device or manager.open
     probe_owner = probe_owner or _default_owner_state
 
@@ -248,6 +268,7 @@ def run_diagnostics(
         detail = reason
         if devices:
             detail += "；当前可见：" + "、".join(_device_text(d) for d in devices)
+        detail += _backend_note_suffix(enum_notes)
         record(_stage("enumerate", started, False, detail))
         return finish("no_device", EXIT_NO_DEVICE)
 
@@ -256,6 +277,7 @@ def run_diagnostics(
     warning = str(getattr(info, "identity_warning", "") or "")
     if warning:
         detail += f"；注意：{warning}"
+    detail += _backend_note_suffix(enum_notes)
     record(_stage("enumerate", started, True, detail))
 
     # ── 2/5 占用登记 ───────────────────────────────────────────────────
@@ -365,8 +387,9 @@ def run_diagnostics(
     finally:
         try:
             device.close()
-        except Exception:
-            pass
+        except Exception as e:
+            # 收尾关闭失败不改变本次诊断结论，但要留痕（设备句柄可能未释放）
+            logger.debug("SDR 诊断收尾关闭设备失败: %s", e)
 
 
 # ---------------------------------------------------------------------------
@@ -498,7 +521,9 @@ def _result_from_dict(data: Dict[str, Any]) -> DiagResult:
                 detail=str(item.get("detail") or ""),
                 elapsed_ms=float(item.get("elapsed_ms") or 0.0),
             ))
-        except Exception:
+        except Exception as e:
+            # 单条阶段记录反序列化失败只跳过该条（其余仍可读）
+            logger.debug("诊断阶段记录反序列化失败，跳过该条: %s", e)
             continue
     return DiagResult(
         stages=stages,

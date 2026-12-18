@@ -17,6 +17,7 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -35,6 +36,8 @@ from .orbit_determination import (
     gmst_rad,
     jd_from_unix,
 )
+
+logger = logging.getLogger(__name__)
 
 if _HAS_SCIPY:
     from scipy.integrate import solve_ivp
@@ -363,6 +366,8 @@ def register_tool_registry(registry) -> None:
             res_state, stm = propagate_state_and_stm_j2(
                 state, float(args.get("dt_s", 0.0)))
         except Exception as e:  # noqa: BLE001
+            # 传播失败（状态向量长度/非有限值）：正文带原因，日志补同一份
+            logger.debug("orbit_perturbation J2 STM 传播失败: %s", clean_exc(e))
             return ToolResult(success=False,
                               content=f"J2 STM 传播失败: {clean_exc(e)}")
         return ToolResult(
@@ -383,6 +388,8 @@ def register_tool_registry(registry) -> None:
                 float(args.get("station_alt_km", 0.0)),
             )
         except Exception as e:  # noqa: BLE001
+            # Laplace 初轨失败（观测点不足/几何奇异）：正文带原因，日志补同一份
+            logger.debug("orbit_perturbation Laplace 初轨失败: %s", clean_exc(e))
             return ToolResult(success=False,
                               content=f"Laplace 初轨确定失败: {clean_exc(e)}")
         return ToolResult(

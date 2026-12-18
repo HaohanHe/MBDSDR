@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: MIT
 """Deterministic tests for the thread-per-block FlowGraph scheduler.
 非硬件 / NOT HARDWARE: all signals are synthetic."""
+import logging
 import threading
 import time
 
 import numpy as np
 import pytest
+
+_log = logging.getLogger(__name__)
 
 from mbdsdr_ai.flowgraph_runtime import (
     FlowGraph,
@@ -348,8 +351,8 @@ def test_nonrepeating_vector_source_ends_without_zero_padding():
         sch.stop()
         try:
             sch.wait(timeout=2.0)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("清理期等待调度器退出超时，继续断言: %s", exc)
 
     assert sink.collected == [1 + 0j, 2 + 0j]
     assert src.nitems_written[0] == 2
@@ -380,8 +383,8 @@ def test_eof_short_tail_passes_through_intermediate_block():
         sch.stop()
         try:
             sch.wait(timeout=2.0)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("清理期等待调度器退出超时，继续断言: %s", exc)
 
     assert sink.collected == [2 + 0j, 4 + 0j]
 
@@ -425,8 +428,8 @@ def test_eof_empty_input_does_not_discard_other_tail():
         sch.stop()
         try:
             sch.wait(timeout=2.0)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("清理期等待调度器退出超时，继续断言: %s", exc)
 
     assert len(merge.batches) == 1
     assert [len(x) for x in merge.batches[0]] == [2, 0]
@@ -506,8 +509,8 @@ def test_closed_downstream_ends_waiting_intermediate_and_source():
         sch.stop()
         try:
             sch.wait(timeout=2.0)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("清理期等待调度器退出超时，继续断言: %s", exc)
 
     assert sink.collected == [0j, 1 + 0j, 2 + 0j, 3 + 0j]
 
@@ -542,8 +545,8 @@ def test_interpolation_output_capacity_is_not_derived_from_input_forecast():
         sch.stop()
         try:
             sch.wait(timeout=2.0)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("清理期等待调度器退出超时，继续断言: %s", exc)
 
     assert sink.collected == [float(i // 2) for i in range(16)]
 

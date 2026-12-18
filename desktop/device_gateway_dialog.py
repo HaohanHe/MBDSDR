@@ -39,6 +39,9 @@ from mbdsdr_ai.device_gateway import (  # noqa: E402
     build_station_panorama_provider, build_station_passes_provider,
 )
 from mbdsdr_ai.headset_command import COMMAND_SCHEMA  # noqa: E402
+from mbdsdr_ai.link_status_text import (  # noqa: E402
+    gnss_status_line, sdr_status_line,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -75,9 +78,13 @@ class DeviceGatewayDialog(QDialog):
                  desktop_sdr_busy_provider: Optional[
                      Callable[[], bool]] = None,
                  sdr_arbitration_lock=None,
-                 discovery_port: Optional[int] = None):
+                 discovery_port: Optional[int] = None,
+                 station_source_kind_provider: Optional[
+                     Callable[[], str]] = None):
         super().__init__(parent)
         self._station_provider = station_provider
+        #: 站址来源严格三态（gnss/manual/none）；缺入口时一律 none，不冒充 GNSS。
+        self._station_source_kind_provider = station_source_kind_provider
         self._registry = registry
         #: 桌面当前频谱帧（None = 未连接/已停止）；只转成只读快照，不造数据。
         self._spectrum_frame_provider = spectrum_frame_provider
@@ -97,6 +104,8 @@ class DeviceGatewayDialog(QDialog):
         #: 停机只停监听，不抹掉未到期租约；远端 rtl_tcp 会话可能仍在。
         self._sdr_leases = SdrLeaseRegistry()
         self._gateway: Optional[DeviceGateway] = None
+        #: 与 `/status` 同一个提供者；链路线直接读它，保证「界面 == 对外信封」。
+        self._status_provider: Optional[Callable[[], dict]] = None
         self._stop_error = ""
         #: 本对话框写入进程 env 的键值（停止时只清理值仍相等的项）。
         self._exported_env: dict = {}
@@ -279,6 +288,21 @@ class DeviceGatewayDialog(QDialog):
         self.proactive_label.setWordWrap(True)
         outer.addWidget(self.proactive_label)
 
+        # 「SDR 和 GNSS 时刻都插着」在桌面这一侧也得看得见：以前只有 SDR 授权
+        # 与频谱快照，GNSS 连「有没有定位」都无处可查。这两行直接读 `/status`
+        # 的同一份快照（与手机/头显同源），不另探测。
+        self.link_sdr_label = QLabel("SDR 链路：—")
+        self.link_sdr_label.setWordWrap(True)
+        self.link_sdr_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
+        outer.addWidget(self.link_sdr_label)
+
+        self.link_gnss_label = QLabel("GNSS 链路：—")
+        self.link_gnss_label.setWordWrap(True)
+        self.link_gnss_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
+        outer.addWidget(self.link_gnss_label)
+
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels(["角色", "设备名", "最近心跳"])
         self.table.verticalHeader().setVisible(False)
@@ -319,6 +343,8 @@ class DeviceGatewayDialog(QDialog):
             self.eye_id_label.setText("目镜识别：—")
             self.sdr_label.setText("SDR 授权：—")
             self.spectrum_label.setText("频谱快照：—")
+            self.link_sdr_label.setText("SDR 链路：—")
+            self.link_gnss_label.setText("GNSS 链路：—")
             self.capture_label.setPixmap(QPixmap())
             self.capture_label.setText("最近观测帧：—")
             self._capture_frame_id = ""
@@ -353,6 +379,7 @@ class DeviceGatewayDialog(QDialog):
         try:
             frame = provider()
         except Exception as exc:  # noqa: BLE001 - 失败要可见
+            logger.debug("频谱快照帧来源抛异常，标签落「读取失败」: %s", exc)
             self.spectrum_label.setText(
                 f"频谱快照：读取失败（{type(exc).__name__}: {exc}）")
             return
@@ -376,6 +403,35 @@ class DeviceGatewayDialog(QDialog):
         self.spectrum_label.setText(
             f"频谱快照：SDR 在收（帧龄 {age_text}，{bins} bin）→ /spectrum 可读")
 
+    def _refresh_link_labels(self) -> None:
+        """SDR / GNSS 两条链路的现状：直接读 `/status` 的同一份提供者。
+
+        「时刻都插着」要能一眼看见：连没连、数据多旧、有没有定位、天线开短路、
+        时基是什么。读失败原样写在标签里——不拿上一帧的旧状态冒充现在。
+        """
+        provider = self._status_provider
+        if provider is None:
+            self.link_sdr_label.setText("SDR 链路：—")
+            self.link_gnss_label.setText("GNSS 链路：—")
+            return
+        try:
+            payload = provider()
+        except Exception as exc:  # noqa: BLE001 - 状态读取失败必须可见
+            logger.debug("链路状态来源抛异常，两行链路都落「读取失败」: %s", exc)
+            note = f"读取失败（{type(exc).__name__}: {exc}）"
+            self.link_sdr_label.setText(f"SDR 链路：{note}")
+            self.link_gnss_label.setText(f"GNSS 链路：{note}")
+            return
+        if not isinstance(payload, dict):
+            note = "读取失败（提供者必须返回对象）"
+            self.link_sdr_label.setText(f"SDR 链路：{note}")
+            self.link_gnss_label.setText(f"GNSS 链路：{note}")
+            return
+        missing = payload.get("missing")
+        self.link_sdr_label.setText(sdr_status_line(payload.get("sdr"), missing))
+        self.link_gnss_label.setText(
+            gnss_status_line(payload.get("gnss"), missing))
+
     def start_gateway(self) -> None:
         if self._gateway is not None:
             return
@@ -390,12 +446,16 @@ class DeviceGatewayDialog(QDialog):
         provider = build_station_panorama_provider(
             self._station_provider,
             allow_live=self.allow_live_check.isChecked(),
-            site_note="桌面权威端")
+            site_note="桌面权威端",
+            # 传提供者而不是启动时的快照：运行中换站址来源（GNSS/手填）时，
+            # `/panorama` 与 `/status` 的来源标签必须跟着变，不能停在启动那一刻。
+            site_source=self._station_source_kind)
         passes_provider = self._build_passes_provider()
         status_provider = build_desktop_status_provider(
             self._safe_station,
             sdr_status_provider=self._sdr_status_for_status,
-            runtime_sources_provider=self._runtime_sources_provider)
+            runtime_sources_provider=self._runtime_sources_provider,
+            site_source=self._station_source_kind)
         spectrum_provider = (None if self._spectrum_frame_provider is None
                              else build_desktop_spectrum_provider(
                                  self._spectrum_frame_provider))
@@ -421,6 +481,8 @@ class DeviceGatewayDialog(QDialog):
             return
         self._gateway = gw
         self._export_headset_runtime(gw, url)
+        # 与 `/status` 共用同一份提供者：界面上的链路线不会和对外信封说两套话。
+        self._status_provider = status_provider
         self._timer.start()
         self._passes_enabled = passes_provider is not None
         self.port_spin.setValue(gw.port)
@@ -481,8 +543,24 @@ class DeviceGatewayDialog(QDialog):
     def _safe_station(self):
         try:
             return self._station_provider()
-        except Exception:
+        except Exception as exc:
+            logger.debug("站址提供者读取失败，按未知站址处理: %s", exc)
             return None, None, None
+
+    def _station_source_kind(self) -> str:
+        """站址来源三态：只认 gnss/manual，其余（含 preview/None）一律 none。
+
+        读取失败也按 none：宁可让头显写「来源未知」，也不能把没证明的来源说成 GNSS。
+        """
+        provider = self._station_source_kind_provider
+        if provider is None:
+            return "none"
+        try:
+            value = str(provider() or "").strip().lower()
+        except Exception as exc:
+            logger.debug("站址来源读取失败，按 none 呈现（不猜 GNSS）: %s", exc)
+            return "none"
+        return value if value in ("gnss", "manual") else "none"
 
     def _sdr_status_for_status(self):
         """给 `/status` 的 SDR 段：只报配置/租约，明确「未探测 dongle」。"""
@@ -543,6 +621,7 @@ class DeviceGatewayDialog(QDialog):
             self._gateway = None
             self._station_missing = False
             self._passes_enabled = False
+        self._status_provider = None
         self._refresh_state()
         self.status.setText("网关已停止。")
         return True
@@ -703,6 +782,7 @@ class DeviceGatewayDialog(QDialog):
         try:
             roster = gw.registry.roster()
         except Exception as exc:  # noqa: BLE001
+            logger.debug("名册读取失败，状态行如实提示: %s", exc)
             self.status.setText(f"名册读取失败：{exc}")
             return
         devices = roster.get("devices") or []
@@ -722,6 +802,7 @@ class DeviceGatewayDialog(QDialog):
         self._proactive_tick += 1
         if self._proactive_tick == 1 or self._proactive_tick % 5 == 0:
             self._update_proactive_label(gw)
+        self._refresh_link_labels()
         passes_note = ("；/passes 已启用（本地 TLE 离线 SGP4）"
                        if getattr(self, "_passes_enabled", False)
                        else "；/passes 未启用（TLE 文件留空）")
@@ -787,6 +868,7 @@ class DeviceGatewayDialog(QDialog):
         try:
             fused = gw.fuse_now()
         except Exception as exc:  # noqa: BLE001 - 失败要可见
+            logger.debug("融合位姿计算失败，标签写明原因: %s", exc)
             self.fuse_label.setText(f"融合位姿：计算失败（{exc}）")
             return
         if not fused.get("valid"):
@@ -814,12 +896,14 @@ class DeviceGatewayDialog(QDialog):
         try:
             data = gw.sdr_leases.status()
         except Exception as exc:  # noqa: BLE001 - 失败要可见
+            logger.debug("SDR 租约状态读取失败，标签如实提示: %s", exc)
             self.sdr_label.setText(f"SDR 授权：状态读取失败（{exc}）")
             return
         lease = data.get("lease")
         try:
             desktop_busy = self._desktop_sdr_busy()
         except Exception as exc:  # noqa: BLE001 - 未知占用必须可见
+            logger.debug("桌面 SDR 占用状态未知，按暂停签发处理: %s", exc)
             suffix = f"（桌面占用状态未知：{type(exc).__name__}，暂停签发）"
         else:
             suffix = "（桌面占用，暂停签发）" if desktop_busy else ""

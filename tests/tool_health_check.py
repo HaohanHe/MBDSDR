@@ -13,11 +13,14 @@ MBDSDR 工具批量体检：对全部已注册工具逐个真实调用，分类�
 
 用法: python3 tests/tool_health_check.py
 """
+import logging
 import os, sys, json, traceback, collections
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from mbdsdr_ai.agent import MBDSDRAgent, AgentConfig
 from mbdsdr_ai.sdr_tools import register_sdr_tools
+
+_log = logging.getLogger(__name__)
 
 
 def classify(name, res):
@@ -58,6 +61,7 @@ def main():
             res = reg.call(name, {})
             cat, snippet = classify(name, res)
         except Exception as e:
+            _log.debug("工具无参调用抛异常（归为 CRASH 分类，继续体检下一个）: %s", e)
             cat, snippet = "CRASH", f"{type(e).__name__}: {e}"[:120]
         buckets[cat].append((name, snippet))
 

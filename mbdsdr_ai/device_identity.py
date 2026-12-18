@@ -351,6 +351,8 @@ def _canonical_key(device: Dict[str, Any]) -> Tuple[str, str, str]:
     try:
         key, quality, warning = device_identity_key(dict(device or {}))
     except Exception as exc:  # noqa: BLE001
+        # 身份解析失败 → 按「临时身份」降级，并把原因写进 warning；日志补同一份
+        logger.debug("device_identity canonical 键解析失败（降级临时身份）: %s", exc)
         return ("", IDENTITY_PROVISIONAL,
                 f"身份解析失败（{type(exc).__name__}: {exc}）。")
     return (str(key or ""), str(quality or IDENTITY_PROVISIONAL),
@@ -360,7 +362,9 @@ def _canonical_key(device: Dict[str, Any]) -> Tuple[str, str, str]:
 def _aliases(device: Dict[str, Any]) -> Tuple[str, ...]:
     try:
         return tuple(device_identity_aliases(dict(device or {})))
-    except Exception:  # noqa: BLE001 - 别名只是占用匹配的补充
+    except Exception as exc:  # noqa: BLE001 - 别名只是占用匹配的补充
+        # 别名算不出来 → 空元组（不参与占用匹配），但绝不静默：日志留原始异常
+        logger.debug("device_identity 别名解析失败（按空别名处理）: %s", exc)
         return ()
 
 

@@ -61,6 +61,9 @@ class UsbGnssController extends ChangeNotifier {
   Timer? _staleTimer;
   Timer? _reconnectTimer;
   Timer? _scanTimer;
+  Timer? _silenceTimer;
+  int _rxBytes = 0;
+  String? _noDataReason;
   DateTime? _lastPublishedAt;
   bool _hasPublishedFix = false;
   UsbGnssStatus _status = UsbGnssStatus.idle;
@@ -83,6 +86,12 @@ class UsbGnssController extends ChangeNotifier {
   GnssFix get fix => _merger.getFix();
   UsbSerialSession? get session => _active;
   String? get error => _error;
+
+  /// 口开着却一字节都没收到时的原因；收到数据、换会话或停止后清空。
+  ///
+  /// 「连上了但没数据」与「在搜星」是两件事：前者要换口/确认模块输出 NMEA，
+  /// 后者只能等。没有数据**不等于**没有硬件（与桌面 GNSS 同一条纪律）。
+  String? get noDataReason => _noDataReason;
   Stream<Station> get stationStream => _stations.stream;
 
   static void _defaultCloseErrorHandler(Object error, StackTrace stackTrace) {
@@ -197,6 +206,20 @@ class UsbGnssController extends ChangeNotifier {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _setStatus(UsbGnssStatus.connected);
+    // 口开了不等于有数据：5 s 内一字节都没来，多半是接错口/模块不输出 NMEA。
+    _rxBytes = 0;
+    _noDataReason = null;
+    _silenceTimer?.cancel();
+    _silenceTimer = _timerFactory(const Duration(seconds: 5), _checkSilence);
+  }
+
+  void _checkSilence() {
+    _silenceTimer = null;
+    if (!_running || _disposed || _active == null) return;
+    if (_rxBytes > 0) return;
+    _noDataReason = '串口已打开，但 5 s 内没有收到任何数据：换一个 USB 口，'
+        '或确认这个模块确实输出 NMEA';
+    notifyListeners();
   }
 
   void _onData(UsbSerialData chunk) {
@@ -207,6 +230,11 @@ class UsbGnssController extends ChangeNotifier {
         active.sessionId != chunk.session.sessionId) {
       return;
     }
+    _rxBytes += chunk.bytes.length;
+    // 收到过任何字节就不再判「口开着没数据」：此刻即使没有 fix，也是在搜星。
+    _silenceTimer?.cancel();
+    _silenceTimer = null;
+    _noDataReason = null;
     _line += ascii.decode(chunk.bytes, allowInvalid: true);
     var newline = _line.indexOf('\n');
     while (newline >= 0) {
@@ -328,6 +356,9 @@ class UsbGnssController extends ChangeNotifier {
     _staleTimer = null;
     _lastPublishedAt = null;
     _hasPublishedFix = false;
+    _silenceTimer?.cancel();
+    _silenceTimer = null;
+    _noDataReason = null;
   }
 
   Future<void> stop() {
@@ -357,6 +388,9 @@ class UsbGnssController extends ChangeNotifier {
     _reconnectTimer = null;
     _scanTimer?.cancel();
     _scanTimer = null;
+    _silenceTimer?.cancel();
+    _silenceTimer = null;
+    _noDataReason = null;
 
     // Detach this run before invoking close so an immediate restart owns new
     // subscriptions. Cancellation is best-effort local cleanup; hardware-release
@@ -453,6 +487,7 @@ class UsbGnssController extends ChangeNotifier {
     _reconnectTimer?.cancel();
     _scanTimer?.cancel();
     _staleTimer?.cancel();
+    _silenceTimer?.cancel();
     _readSub?.cancel();
     _sessionSub?.cancel();
     _failureSub?.cancel();

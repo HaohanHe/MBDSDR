@@ -32,6 +32,7 @@ RTL-SDR，20 fps IQ 轮询把事件插进 ``processEvents()``：2026-11-12 两�
 运行:
     QT_QPA_PLATFORM=offscreen python -m pytest tests/test_theme_qss_growth.py -q
 """
+import logging
 import os
 import sys
 
@@ -45,6 +46,8 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 THEME_CYCLE = ["default", "dark", "high_contrast", "dark_car", "figma"]
 
@@ -63,7 +66,8 @@ def mw(isolated_profile, qapp):
     yield w
     try:
         w.close()
-    except Exception:
+    except Exception as exc:
+        _log.debug("收尾关窗失败（offscreen 下窗口即将销毁，样式表长度断言已完成）: %s", exc)
         pass
 
 

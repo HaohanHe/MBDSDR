@@ -99,6 +99,33 @@ def test_normalize_keeps_pass_and_fail():
     )["status"] == common.FAIL
 
 
+def test_ring_scripts_keep_stdout_json_only():
+    """每个环脚本的 stdout 只许有 ``common.emit`` 的 JSON 信封。
+
+    ``run_all.run_one`` 用 ``json.loads(stdout)`` 解析每环结果；环脚本里任何
+    无 ``file=`` 的 ``print()`` 都会让整环直接判 FAIL（2026-12-14 离线跑七环
+    实测：R5 打了一行「证据快照：…」到 stdout，整环变成「脚本未输出合法 JSON」）。
+    人类给操作员看的文案必须写 stderr。
+    """
+    scripts = sorted({script for _key, _name, script, _timeout in run_all.RINGS})
+    assert scripts, "run_all.RINGS 为空，契约失效"
+
+    offenders = []
+    for script in scripts:
+        tree = ast.parse((ROOT / "scripts" / "hw_acceptance" / script).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id == "print"):
+                continue
+            if any(kw.arg == "file" for kw in node.keywords):
+                continue
+            offenders.append(f"{script}:{node.lineno}")
+    assert offenders == [], (
+        "环脚本往 stdout 打了人类文案（会让 run_all 的 json.loads 失败），"
+        f"请改成 print(..., file=sys.stderr)：{offenders}")
+
+
 def test_real_devices_retries_unidentifiable_device(monkeypatch):
     """上一进程刚释放句柄时序列号读不到（空串、身份不可分辨）；必须重试到真序列号。
 

@@ -43,6 +43,27 @@ class PassTargetTest {
     }
 
     @Test
+    fun keepsPassUntilLosNotJustPeak() {
+        val payload = json(
+            """
+            {"passes":[
+              {"name":"STILL UP","rise_unix":1000,"peak_unix":1100,"set_unix":1300,
+               "rise_az_deg":10.0,"max_alt_deg":30.0},
+              {"name":"GONE","rise_unix":200,"peak_unix":300,"set_unix":400,
+               "rise_az_deg":10.0,"max_alt_deg":30.0}
+            ]}
+            """,
+        )
+        // 1160 = 已过峰值 60 s，但离 LOS 还有两分钟：跟到一半的过境不能消失。
+        assertEquals(
+            listOf("STILL UP"),
+            GatewayFormat.passTargets(payload, nowUnix = 1160).map { it.name },
+        )
+        // 1400 = 过 LOS 已 100 s（超出 60 s 容差）：这次才是真的走了。
+        assertTrue(GatewayFormat.passTargets(payload, nowUnix = 1400).isEmpty())
+    }
+
+    @Test
     fun missingAosAzimuthIsNotGuessed() {
         val payload = json(
             """

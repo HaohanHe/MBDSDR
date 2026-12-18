@@ -10,9 +10,10 @@ MBDSDR MCP 后台 Worker
 """
 
 import sys
+import json
+import logging
 import os
 import time
-import json
 import threading
 from typing import Optional, Dict, Any, List
 
@@ -20,6 +21,8 @@ from PySide6.QtCore import QMetaObject, QObject, QThread, Qt, Signal, QTimer, Sl
 
 # 确保能导入上层目录的 mbdsdr_mcp_client
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+logger = logging.getLogger(__name__)
 
 # Qt 无关的编排纯逻辑：端点解析 / schema 归一 / 可配置别名表 / 转发策略
 from mcp_protocol import (
@@ -39,7 +42,9 @@ except ImportError:
 
 try:  # pragma: no cover - 失败消息整形（clean_exc 战役先例），缺失时退化原文
     from mbdsdr_ai.tool_registry import clean_exc as _clean_exc
-except Exception:  # noqa: BLE001
+except Exception as exc:  # noqa: BLE001
+    logger.debug("clean_exc 不可用，错误文本退化为原文: %s", exc)
+
     def _clean_exc(e):  # type: ignore[misc]
         return str(e)
 
@@ -130,8 +135,9 @@ class MCPWorker(QObject):
         if (client is not None):
             try:
                 client.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("request_stop 关闭 MCP 客户端失败，随后丢弃引用: %s",
+                             exc)
 
     @Slot()
     def start(self):
@@ -188,8 +194,9 @@ class MCPWorker(QObject):
             # stop 本身不能被它拖住，更不能用有界 wait 后仍把实例借给旧回调。
             try:
                 client.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("stop 关闭 MCP 客户端失败，所有权仍不回交旧回调: %s",
+                             exc)
             finally:
                 # WebSocket.close() 可能与在途 recv 并发；给它一个短窗口退出，
                 # 但绝不把所有权交还给迟到的 _connect 回调。
@@ -367,6 +374,7 @@ class MCPWorker(QObject):
             with self._call_lock:
                 return self._real_tool(tool_name, params)
         except Exception as e:
+            logger.debug("同步工具调用失败（%s）: %s", tool_name, e)
             return {"error": _clean_exc(e), "success": False}
 
     def fetch_mcp_tools(self) -> List[Dict]:

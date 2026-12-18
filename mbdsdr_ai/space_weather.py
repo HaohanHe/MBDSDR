@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import urllib.error
@@ -27,6 +28,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "SNAPSHOT_SCHEMA",
@@ -339,6 +342,8 @@ def collect_snapshot(
             try:
                 samples[key] = fut.result(timeout=timeout_s + 0.5)
             except Exception as e:  # 采集失败不冒泡，记在样本上
+                # 失败已写进样本（error 字段，诊断面板可见），日志补同一份
+                logger.debug("space_weather 采集 %s 失败: %s", key, e)
                 samples[key] = _sample(key, None, "未取到", "", fetched_at,
                                        error=f"{type(e).__name__}: {e}")
     return {
@@ -355,7 +360,9 @@ def default_station() -> Tuple[Optional[float], Optional[float]]:
     try:
         with open(path, "r", encoding="utf-8") as fh:
             cfg = json.load(fh)
-    except Exception:
+    except Exception as exc:
+        # 没有/读不了配置 → 按「未设置站址」返回 (None, None)，不猜坐标；原因留痕
+        logger.debug("space_weather 读站址配置失败 %s（按未设置）: %s", path, exc)
         return None, None
     lat = cfg.get("ground_station_lat")
     lon = cfg.get("ground_station_lon")
@@ -411,7 +418,9 @@ def latest_snapshot(save_dir: Optional[str] = None,
             return None
     try:
         return load_snapshot(path), path
-    except Exception:
+    except Exception as exc:
+        # 快照坏了当「没有新鲜快照」（上层会退到联网/无数据），原因留痕
+        logger.debug("space_weather 最新快照读取失败 %s: %s", path, exc)
         return None
 
 
@@ -464,7 +473,9 @@ def snapshot_for_diagnosis(max_age_min: float = 15.0,
     snap = collect_snapshot(lat=lat, lon=lon, fetcher=fetcher, now=now)
     try:
         path = save_snapshot(snap, save_dir=save_dir)
-    except Exception:
+    except Exception as exc:
+        # 落盘失败 → path=""（本次仍返回实时快照，只是没缓存），原因留痕
+        logger.debug("space_weather 快照落盘失败（不缓存）: %s", exc)
         path = ""
     return snap, path, "现采"
 

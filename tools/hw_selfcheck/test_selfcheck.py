@@ -253,5 +253,89 @@ def test_summary_all_pass():
     assert s["real_machine_todo"] == []
 
 
+# ---------------------------------------------------------------------------
+# 5. --timeout 必须真的落到子进程调用上（历史形态：参数声明了没人读）
+# ---------------------------------------------------------------------------
+
+def test_timeout_flag_reaches_subprocess(monkeypatch):
+    """`--timeout` 必须真的覆盖子进程超时（两半分开钉，避免受平台分支影响）。
+
+    各检查点都写死自己的秒数（5/15/…），没有统一入口；`--timeout` 曾是死参数：
+    帮助写着「子进程默认超时」，实际一次都没读过。Windows 上多数检查先看平台就
+    返回、压根不调子进程，所以这里分两半验：`run_cmd` 认这个值，`main` 把这个
+    值装进去。
+    """
+    seen: list = []
+
+    class _FakeProc:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(cmd, **kw):
+        seen.append(kw.get("timeout"))
+        return _FakeProc()
+
+    old = sc._CMD_TIMEOUT
+    monkeypatch.setattr(sc.subprocess, "run", fake_run)
+    try:
+        sc._CMD_TIMEOUT = 7.0
+        sc.run_cmd(["x"], timeout=5)
+        assert seen == [7], f"显式秒数没有被 --timeout 覆盖：{seen}"
+
+        sc._CMD_TIMEOUT = None
+        rc = sc.main(["--timeout", "9", "--json"])
+        assert rc in (0, 1)
+        assert sc._CMD_TIMEOUT == 9.0, "main 没把 --timeout 装进去"
+    finally:
+        sc._CMD_TIMEOUT = old
+
+
+def test_run_cmd_keeps_explicit_timeout_when_flag_absent():
+    """没给 `--timeout` 时不许改各检查点自己的秒数。"""
+    seen: list = []
+
+    class _FakeProc:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(cmd, **kw):
+        seen.append(kw.get("timeout"))
+        return _FakeProc()
+
+    old = sc._CMD_TIMEOUT
+    old_run = sc.subprocess.run
+    sc._CMD_TIMEOUT = None
+    sc.subprocess.run = fake_run
+    try:
+        sc.run_cmd(["x"], timeout=5)
+    finally:
+        sc.subprocess.run = old_run
+        sc._CMD_TIMEOUT = old
+    assert seen == [5]
+
+
+def test_gnss_no_nmea_reason_splits_zero_bytes_vs_garbage():
+    """「没数据」要按字节数分成两种原因：零字节 ≠ 有字节但拼不出语句。
+
+    这两种故障用户要做的事不同（换口/检查供电 vs 换波特率/确认是 NMEA 设备），
+    写成同一句 "no NMEA" 等于让用户猜。纯函数，跨平台可测。
+    """
+    zero = sc._no_nmea_reason(0, 1.0)
+    assert "no bytes at all" in zero and "1s" in zero
+    garbage = sc._no_nmea_reason(37, 1.0)
+    assert "read 37 bytes" in garbage
+    assert "波特率不对" in garbage
+
+
+def test_gnss_no_nmea_summary_splits_zero_bytes_vs_garbage():
+    """第 5 项的总结也要分开说；零字节时不能说成「未读到」（像模块没接对）。"""
+    zero = sc._gnss_no_nmea_summary(0)
+    assert "一个字节都没有收到" in zero
+    many = sc._gnss_no_nmea_summary(1234)
+    assert "收到 1234 字节" in many and "波特率不对" in many
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))

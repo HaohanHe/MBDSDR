@@ -16,6 +16,7 @@ tool_health_check.py 只做无参调用，102 个工具停在 NEED_ARG。
   CRASH     抛异常
 用法: python3 tests/tool_param_smoke.py
 """
+import logging
 import os
 import sys
 import json
@@ -25,6 +26,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from mbdsdr_ai.agent import MBDSDRAgent, AgentConfig
 from mbdsdr_ai.sdr_tools import register_sdr_tools
+
+_log = logging.getLogger(__name__)
 
 # 仓库内真实存在的小文件，供读文件类工具真跑
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -197,11 +200,16 @@ def _array_default(schema):
 
 
 def _coerce_to_schema(value, schema):
-    """名称启发式与 schema 类型矛盾时按 schema 纠正。
+    """名称启发式与 schema 类型/区间矛盾时按 schema 纠正。
 
     典型误兜：samples 命中「计数」规则返回 int 10、codewords 命中「code」规则
     返回 "TEST"、commands 命中「command」规则返回 "help"，而 schema 要求
     array——这类矛盾是脚本侧测试值缺陷，不应记成工具崩溃（CRASH）。
+
+    区间同理：通用规则给 1.0，但 schema 写 ``maximum: 0.5``（归一化频率）
+    时 1.0 是非法值，注册层会拒绝，审计就会把「本可运行」误判成
+    「诚实不可用」（2026-12-11 `fft_filter_design` 实测）。替身必须满足
+    工具自己声明的契约，否则审计证据是假的。
     """
     typ = (schema or {}).get("type", "string")
     if typ == "array" and not isinstance(value, list):
@@ -212,6 +220,15 @@ def _coerce_to_schema(value, schema):
         return True
     if typ in ("integer", "number") and not isinstance(value, (int, float)):
         return 1 if typ == "integer" else 1.0
+    if typ in ("integer", "number") and isinstance(value, (int, float)):
+        lo = (schema or {}).get("minimum")
+        hi = (schema or {}).get("maximum")
+        if lo is not None and value < lo:
+            value = lo
+        if hi is not None and value > hi:
+            value = hi
+        if typ == "integer" and isinstance(value, float):
+            value = int(value)
     return value
 
 
@@ -329,8 +346,8 @@ def main():
     # 频谱/采集类工具大多要求先有设备；先连一个 mock 设备
     try:
         reg.call("sdr_connect", {"device_id": "mock"})
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("mock 设备连接失败，后续按无设备继续体检: %s", exc)
 
     # 预建文件类工具需要的临时目录/文件
     os.makedirs("/tmp/mbdsdr_param_out", exist_ok=True)
@@ -366,6 +383,7 @@ def main():
             if cat == "ASSERT_FAIL":
                 snippet = reason[:90]
         except Exception as e:
+            _log.debug("工具 %s 带参调用抛异常，记为 CRASH: %s", name, e)
             cat, snippet = "CRASH", f"{type(e).__name__}: {e}"[:90]
         buckets[cat].append(name)
         detail.append((name, cat, args, snippet))

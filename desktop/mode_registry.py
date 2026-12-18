@@ -20,6 +20,7 @@ MBDSDR 桌面端解调模式注册表
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -29,6 +30,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 # 不合并模块名（那要 sys.modules 别名），只把可变状态收口到一个持有者；
 # 本模块对外只提供读函数，不暴露注册表字典。
 import mode_registry_store as _store
+
+_log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -60,7 +63,11 @@ class DemodMode:
             import importlib
             mod = importlib.import_module(module_path)
             return getattr(mod, func_name, None)
-        except Exception:
+        except Exception as exc:
+            # 解调函数只在该模式真正解调时才加载：模块缺失/路径写错在这里
+            # 表现为"该模式不可用"，返回 None 由调用方降级，注册表照常可用。
+            _log.debug("解调函数 %r 懒加载失败，该模式按不可用处理: %s",
+                       self.demod_func, exc)
             return None
 
 

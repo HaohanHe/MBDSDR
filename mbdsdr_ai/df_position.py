@@ -16,12 +16,15 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
 from .interferometry import C_M_S, RAD_TO_DEG
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "array_correlator_df", "multistation_tdoa_fix", "register_tool_registry",
@@ -361,6 +364,8 @@ def register_tool_registry(registry) -> None:
                 ambig_ratio=float(args.get("ambig_ratio", _AMBIG_RATIO)),
             )
         except Exception as e:  # noqa: BLE001
+            # 阵列测向失败 ≠ 无来波：下面 `primary_bearing_deg is None` 是另一条「算不出来」的路
+            logger.debug("df_position 阵列测向失败: %s", clean_exc(e))
             return ToolResult(success=False,
                               content=f"阵列测向失败: {clean_exc(e)}")
         if res.get("primary_bearing_deg") is None:
@@ -384,6 +389,8 @@ def register_tool_registry(registry) -> None:
                 initial_pos_m=args.get("initial_pos_m"),
             )
         except Exception as e:  # noqa: BLE001
+            # TDOA 失败：站点不足/时差非有限值都会到这里，正文带原因
+            logger.debug("df_position TDOA 定位失败: %s", clean_exc(e))
             return ToolResult(success=False,
                               content=f"TDOA 定位失败: {clean_exc(e)}")
         return ToolResult(

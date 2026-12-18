@@ -21,11 +21,14 @@ from __future__ import annotations
 
 import ctypes
 import json
+import logging
 import os
 import re
 import subprocess
 import tempfile
 import time
+
+logger = logging.getLogger(__name__)
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -76,7 +79,8 @@ def write_json_atomic(path: str, payload: Dict[str, Any]) -> None:
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, path)
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 进度文件只是诊断辅助，失败不抛
+        logger.debug("写进度 JSON 失败（诊断辅助文件，忽略）: %s", e)
         try:
             os.unlink(tmp)
         except OSError:
@@ -87,7 +91,8 @@ def read_json(path: str) -> Optional[Dict[str, Any]]:
     try:
         with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 结果文件缺失/半写按无数据返回
+        logger.debug("读取诊断 JSON 失败，按无数据返回: %s", e)
         return None
     return data if isinstance(data, dict) else None
 
@@ -206,7 +211,8 @@ def _query_command_line(pid: int) -> Optional[str]:  # pragma: no cover
             offset = ptr_offset + ptr_size
         raw = buf.raw[offset:offset + length]
         return raw.decode("utf-16-le", errors="replace")
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 读不到命令行按未知返回
+        logger.debug("读取进程命令行失败，按未知返回: %s", e)
         return None
     finally:
         kernel32.CloseHandle(handle)
@@ -286,7 +292,8 @@ def find_stuck_diag_processes(
     found: List[Tuple[int, str]] = []
     try:
         entries = list(provider())
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 读不到进程清单按无可查进程返回
+        logger.debug("进程清单读取失败，按无可查进程返回: %s", e)
         return []
     for pid, cmdline in entries:
         try:
@@ -306,8 +313,9 @@ def find_stuck_diag_processes(
 def _default_terminate(proc: Any) -> None:
     try:
         proc.terminate()
-    except Exception:
-        pass
+    except Exception as e:
+        # 子进程可能已退出；终止失败时上层另有强杀/超时兜底，留痕即可。
+        logger.debug("诊断子进程终止失败: %s", e)
 
 
 def run_worker(
@@ -355,14 +363,16 @@ def run_worker(
         if returncode is None and getattr(proc, "poll", None):
             try:
                 returncode = proc.poll()
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 取不到返回码就留空
+                logger.debug("proc.poll() 失败，returncode 留空: %s", e)
                 returncode = None
         elapsed = time.monotonic() - started
         tail = ""
         try:
             stderr_file.seek(0)
             tail = stderr_file.read().decode("utf-8", errors="replace")[-2000:]
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 读不到 stderr 就留空
+            logger.debug("读取子进程 stderr 失败，tail 留空: %s", e)
             tail = ""
         return WorkerOutcome(
             pid=pid,
@@ -376,14 +386,15 @@ def run_worker(
     finally:
         try:
             stderr_file.close()
-        except Exception:
-            pass
+        except Exception as e:
+            # 临时文件关闭失败不影响诊断结果（内容已读进 tail），留痕即可。
+            logger.debug("诊断 stderr 临时文件关闭失败: %s", e)
         if residual:
             # 子进程若奇迹般退出，也不要留下僵尸句柄；不强杀（可能无权）。
             try:
                 proc.poll()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("残留诊断子进程 poll 失败（不回收，交给退出清理）: %s", e)
 
 
 __all__ = [

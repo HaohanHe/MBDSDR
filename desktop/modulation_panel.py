@@ -21,6 +21,10 @@ import numpy as np
 from constants import DEFAULT_SAMPLE_RATE_HZ
 from readouts import format_bandwidth_hz; from themes import font_scale
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGroupBox, QPushButton, QLabel,
@@ -32,13 +36,16 @@ try:  # pragma: no cover
     _KERNEL_AVAILABLE = True
     _KERNEL_IMPORT_ERR = ""
 except Exception as _e:  # noqa: BLE001
+    logger.debug("调制识别内核不可用，面板降级: %s", _e)
     ModulationClassifier = None  # type: ignore
     _KERNEL_AVAILABLE = False
     _KERNEL_IMPORT_ERR = str(_e)
 
 try:  # pragma: no cover - 失败消息整形（clean_exc 战役先例），缺失时退化原文
     from mbdsdr_ai.tool_registry import clean_exc as _clean_exc
-except Exception:  # noqa: BLE001
+except Exception as exc:  # noqa: BLE001
+    logger.debug("clean_exc 不可用，失败消息退回原文: %s", exc)
+
     def _clean_exc(e):  # type: ignore[misc]
         return str(e)
 
@@ -78,7 +85,8 @@ class _IdentifyWorker(QThread):
             return
         try:
             sr = float(be.get_sample_rate())
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("采样率读取失败，按默认采样率处理: %s", exc)
             sr = float(DEFAULT_SAMPLE_RATE_HZ)
         try:
             iq = be.read_samples(self._n)

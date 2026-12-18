@@ -30,10 +30,13 @@ rms≈3e-6，等于"无声"。
       对窄带模式（CW/SSB）封顶生效，把 1201 抽头降到 ~200，单块即可出声。
 """
 from __future__ import annotations
+import logging
 import numpy as np
 from math import gcd
 
 from .decimating_fir import DecimatingFIR
+
+logger = logging.getLogger(__name__)
 
 
 __all__ = ["XlatingFIR", "lowpass_taps"]
@@ -137,7 +140,11 @@ class XlatingFIR:
                 aa_trans = max(aa_cutoff * 0.3, cutoff * 1.5)
                 try:
                     taps = lowpass_taps(aa_cutoff, aa_trans, cur_sr)
-                except Exception:
+                except Exception as exc:
+                    # 抗混叠滤波器设计失败：停止继续多级抽取（保持已排好的级数），
+                    # 不是「不需要抽取」，原因留在 debug 里
+                    logger.debug("多级抽取抗混叠设计失败，停在 %d 级（%s）: %s",
+                                 len(self._decim_stages), cur_sr, exc)
                     break
                 self._decim_stages.append(DecimatingFIR(taps, D))
                 cur_sr = next_sr

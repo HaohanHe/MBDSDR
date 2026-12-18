@@ -18,9 +18,12 @@
 """
 from __future__ import annotations
 
+import logging
 from typing import Dict, Optional
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -429,6 +432,8 @@ def register_gqrx_receiver_tools(registry) -> None:
                     "source": "mbdsdr independent receiver AGC"}
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「AGC 失败: 原因」（success=False），日志补同一份
+            logger.debug("gqrx_receiver AGC 处理失败: %s", e)
             return ToolResult(False, f"AGC 失败: {e}")
 
     def _iq_correct(args):
@@ -448,6 +453,8 @@ def register_gqrx_receiver_tools(registry) -> None:
                     "source": "mbdsdr independent IQ front-end correction"}
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「IQ校正失败: 原因」（success=False），日志补同一份
+            logger.debug("gqrx_receiver IQ 校正失败: %s", e)
             return ToolResult(False, f"IQ校正失败: {e}")
 
     def _gqrx_create(args):
@@ -471,6 +478,8 @@ def register_gqrx_receiver_tools(registry) -> None:
                     "source": "mbdsdr independent receiver pipeline"}
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「接收机创建失败: 原因」（success=False），日志补同一份
+            logger.debug("gqrx_receiver 接收机创建失败: %s", e)
             return ToolResult(False, f"接收机创建失败: {e}")
 
     registry.register(

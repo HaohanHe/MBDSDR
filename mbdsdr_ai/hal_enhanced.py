@@ -98,15 +98,18 @@ class DeviceHealthChecker:
         # 2) NaN 检测
         try:
             result["nan_detected"] = bool(np.any(np.isnan(arr)))
-        except Exception:
+        except Exception as e:
+            # 判不了就报 False（不造假），但要能看出是「判不了」而不是「没 NaN」。
+            logger.debug("NaN 检测失败，按未检出处理: %s", e)
             result["nan_detected"] = False
 
         # 3) 全零检测（天线断开 / 未接天线时 IQ 全为 0）
         try:
             mag = np.abs(arr.astype(np.complex64))
             result["has_signal"] = bool(np.any(mag > 0))
-        except Exception:
+        except Exception as e:
             # 非数值数组无法判断时，保守认为有信号（不报错、不造假）
+            logger.debug("全零检测失败，保守按有信号处理: %s", e)
             result["has_signal"] = True
 
         # 4) 采样率一致性
@@ -130,15 +133,15 @@ class DeviceHealthChecker:
         if sr is not None:
             try:
                 return float(sr)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("后端 _sample_rate 不是数值，改读 status: %s", e)
         try:
             status = backend.get_status()
             sr = getattr(status, "sample_rate_hz", None)
             if sr is not None:
                 return float(sr)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("读后端 status 采样率失败，按未知处理: %s", e)
         return None
 
     # ------------------------------------------------------------------
@@ -183,9 +186,9 @@ class DeviceHealthChecker:
             import psutil  # type: ignore
             info["cpu_percent"] = float(psutil.cpu_percent(interval=0.05))
             info["memory_percent"] = float(psutil.virtual_memory().percent)
-        except Exception:
+        except Exception as e:
             # psutil 未装或采样失败：保持 None，不抛
-            pass
+            logger.debug("psutil 不可用或采样失败，CPU/内存留空: %s", e)
 
         # 音频延迟 ≈ 已排队样本数 / 采样率
         try:
@@ -195,8 +198,8 @@ class DeviceHealthChecker:
                 queued = int(getattr(p, "_queued_samples", 0) or 0)
                 if sr > 0:
                     info["audio_latency_ms"] = (queued / sr) * 1000.0
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("音频延迟估算失败，该项留空: %s", e)
         return info
 
 

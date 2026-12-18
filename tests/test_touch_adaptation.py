@@ -21,6 +21,7 @@ MBDSDR 桌面端触屏/Surface 适配 offscreen 测试
 运行：
     QT_QPA_PLATFORM=offscreen python -m pytest tests/test_touch_adaptation.py -q
 """
+import logging
 import os
 import sys
 
@@ -33,6 +34,8 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 
 @pytest.fixture(scope="module")
@@ -244,7 +247,8 @@ def main_window(qapp, isolated_profile):
     yield w
     try:
         w._disconnect()
-    except Exception:
+    except Exception as exc:
+        _log.debug("收尾断开连接失败（offscreen 无硬件，sdr_connect 失败本就是已知基线）: %s", exc)
         pass
     w.close()
 

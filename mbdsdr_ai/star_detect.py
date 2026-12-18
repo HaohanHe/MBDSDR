@@ -24,10 +24,13 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Any, List, Optional, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 from scipy import ndimage
 
 __all__ = ["DetectConfig", "DetectResult", "detect_stars"]
@@ -215,5 +218,9 @@ def detect_stars(image: Any,
     try:
         return _detect(image, config)
     except Exception as exc:  # noqa: BLE001 - 契约要求任何路径都不抛
+        # 契约兜底：内部异常一律折成 bad_image（不冒充「没有星」），
+        # debug 里留异常类型与图像形状，便于区分「输入坏」与「算法炸」
+        logger.debug("星点检测内部异常（图像形状 %s）: %s: %s",
+                     getattr(image, "shape", None), type(exc).__name__, exc)
         return _fail("bad_image",
                      f"星点检测内部异常：{type(exc).__name__}: {exc}")

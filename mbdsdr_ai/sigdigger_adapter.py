@@ -254,6 +254,8 @@ def register_sigdigger_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 信道检测失败 ≠ 这段频谱没有信道：正文带原因，日志补同一份
+            logger.debug("sigdigger 信道检测失败: %s", e)
             return ToolResult(False, f"信道检测失败: {e}")
 
     def _identify_modulation(args):
@@ -268,6 +270,8 @@ def register_sigdigger_tools(registry) -> None:
             out = identify_modulation(c, sr)
             return ToolResult(True, json.dumps(out, ensure_ascii=False), data=out)
         except Exception as e:
+            # 调制识别失败 ≠ 未知调制（后者是识别结果 unknown）；日志留原始异常
+            logger.debug("sigdigger 调制识别失败: %s", e)
             return ToolResult(False, f"调制识别失败: {e}")
 
     def _peak_detector_feed(args):
@@ -287,6 +291,8 @@ def register_sigdigger_tools(registry) -> None:
                     "source": "sigutils  su_peak_detector_feed"}
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 解码失败时正文带原因；日志留痕，避免「num_peaks=0」被读成「真的没峰」
+            logger.debug("sigdigger 峰值检测失败: %s", e)
             return ToolResult(False, f"峰值检测失败: {e}")
 
     registry.register(

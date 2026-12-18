@@ -34,6 +34,8 @@ AI 定义无线电的智能体内核，对照 Kilo Code/Hermes/Mimo/OpenCode 设
     ``mbdsdr_ai.X`` 两种用法语义不变（返回值、异常、类型完全一致）。
 """
 
+import logging as _logging
+
 # Windows：导入任何子模块（含 SDRBackendManager 发现）前，先引导 librtlsdr DLL。
 # 父包 __init__ 在所有子模块之前执行，因此这一处覆盖 agent/GUI/MCP/CLI 全部入口，
 # 不依赖调用方手动 setup；非 Windows 或引导失败时静默跳过，绝不影响导入。
@@ -42,8 +44,11 @@ try:
     if _sys.platform == "win32":
         from .windows_setup import setup_rtlsdr_windows as _setup_rtl
         _setup_rtl(import_test=False)
-except Exception:
-    pass
+except Exception as _e:
+    # 引导失败不阻断导入（非 Windows / 缺 DLL 都属环境边界），但留痕便于定位
+    # 「明明插了棒子却找不到设备」这类问题；日志模块是标准库，先于本 try 导入。
+    _logging.getLogger(__name__).debug(
+        "Windows RTLSDR DLL 引导失败（继续导入，运行期按无设备处理）: %s", _e)
 
 import importlib as _importlib
 

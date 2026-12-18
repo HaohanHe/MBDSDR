@@ -487,7 +487,11 @@ def test_gnss_shutdown_worker_join_is_bounded(window):
 
     class PendingWorker:
         alive = True
-        joins = []
+
+        def __init__(self):
+            # joins 必须是每实例一份：写在类体里会被所有实例共用，
+            # 前一个用例 append 的 timeout 会漏进后一个用例。
+            self.joins = []
 
         def is_alive(self):
             return self.alive
@@ -1284,6 +1288,41 @@ def test_device_runtime_sources_use_current_desktop_hardware(window, monkeypatch
     assert "lon_deg" not in snapshot["gnss"]
 
 
+def test_device_runtime_sources_reports_gnss_fix_age(window, monkeypatch):
+    """「已定位」必须带年龄：串口连着但不再出 NMEA 时旧解会一直被读成已定位。"""
+    # 先取「此刻」再减 12 s：这里是测量层（被测对象就是与墙钟比较的年龄），
+    # 写法必须走局部变量，不能把 time.time() 直接写进被测入参——否则
+    # tests/test_time_input_guard.py 会判「把裸系统时钟当测试输入」。
+    now = time.time()
+    backend = SimpleNamespace(
+        device=SimpleNamespace(name="RTL-SDR"),
+        status=SimpleNamespace(connected=True, error="", last_data_age_s=0.2),
+    )
+    position = SimpleNamespace(
+        source="real", lat=45.0, lon=120.0, sats=8, hdop=0.8,
+        antenna="ok", timestamp=now - 12.0,
+    )
+    gnss = SimpleNamespace(
+        is_connected=True,
+        port="COM10",
+        get_position=lambda: position,
+        stop=lambda: None,
+    )
+    monkeypatch.setattr(window, "_active_sdr_backend", backend)
+    monkeypatch.setattr(window, "_gnss", gnss)
+
+    snapshot = window._device_runtime_sources()
+
+    assert snapshot["gnss"]["fix"] is True
+    assert snapshot["gnss"]["fix_age_s"] == pytest.approx(12.0, abs=1.5)
+
+    # 没定位就没有年龄（不拿 null 当 0 说「刚刚定位」）。
+    position.source = "none"
+    snapshot = window._device_runtime_sources()
+    assert snapshot["gnss"]["fix"] is False
+    assert snapshot["gnss"]["fix_age_s"] is None
+
+
 def test_device_runtime_sources_project_link_stale_and_data_age(window, monkeypatch):
     backend = SimpleNamespace(
         device=SimpleNamespace(name="RTL-SDR"),
@@ -1301,15 +1340,19 @@ def test_device_runtime_sources_project_link_stale_and_data_age(window, monkeypa
     snapshot = window._device_runtime_sources()
     assert snapshot["sdr"]["connected"] is True
     assert snapshot["sdr"]["stalled"] is True
+    # 在线但读停顿：光给 last_update_utc 说不清停了多久，秒数要原样带出。
+    assert snapshot["sdr"]["data_age_s"] == 6.0
 
     backend.status.link_state = "connected"
     backend.status.last_data_age_s = 3.0
     snapshot = window._device_runtime_sources()
     assert snapshot["sdr"]["stalled"] is True
+    assert snapshot["sdr"]["data_age_s"] == 3.0
 
     backend.status.last_data_age_s = 0.25
     snapshot = window._device_runtime_sources()
     assert snapshot["sdr"]["stalled"] is False
+    assert snapshot["sdr"]["data_age_s"] == 0.25
 
 
 def test_gnss_retry_continues_after_twenty_failures(window, monkeypatch):

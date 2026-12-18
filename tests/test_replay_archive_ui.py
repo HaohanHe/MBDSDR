@@ -10,6 +10,7 @@
 """
 import json
 import os
+import logging
 import sys
 from datetime import datetime, timedelta, timezone
 
@@ -22,6 +23,8 @@ sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 import main_window as mw  # noqa: E402
 from mbdsdr_ai.observation_record import ObservationRecord  # noqa: E402
@@ -109,12 +112,12 @@ def window(qtapp, isolated_profile):
     yield w
     try:
         w._stop_replay()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("收尾停回放失败，继续: %s", exc)
     try:
         w._teardown_connection()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("收尾拆连接失败，继续: %s", exc)
     w.close()
     qtapp.processEvents()  # 排掉 close 触发的布局 singleShot，仍在隔离 profile 内
     w.deleteLater()

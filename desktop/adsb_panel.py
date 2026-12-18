@@ -52,7 +52,8 @@ from tokens import tokens as _tok  # noqa: E402
 try:
     from mbdsdr_ai import adsb_lite as _adsb_lite
     _HAS_ADSB = True
-except Exception:  # pragma: no cover - 内核解码器缺失时面板降级
+except Exception as exc:  # pragma: no cover - 内核解码器缺失时面板降级
+    logger.debug("ADS-B 解码内核不可用，面板降级: %s", exc)
     _adsb_lite = None
     _HAS_ADSB = False
 
@@ -375,7 +376,10 @@ class AdsbPanel(QWidget):
             return
         try:
             result = _adsb_lite.decode_adsb(iq, sample_rate)
-        except Exception:
+        except Exception as exc:
+            # 解不出来不等于没信号：把原始异常与样本数留到日志，界面空态保持不变。
+            logger.debug("ADS-B 解码异常（样本 %d，采样率 %s）: %s",
+                         len(iq), sample_rate, exc)
             return
         frames = result.get("frames") or []
         for fr in frames:

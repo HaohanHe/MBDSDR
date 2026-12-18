@@ -23,11 +23,14 @@ frame=10 ms、FFT=1024 时，纯噪声逐帧 argmax 峰功率 99 分位约 35 dB
 import argparse
 import csv
 import json
+import logging
 import os
 import sys
 from datetime import datetime, timezone
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mbdsdr_ai.decoders import detect_fhss  # noqa: E402
@@ -84,7 +87,9 @@ def run_detect(x, fs, cf, num_frames, frame_ms, threshold):
         return detect_fhss(x, fs, cf, num_frames=num_frames,
                            frame_interval_ms=frame_ms, fft_size=1024,
                            threshold_db=threshold)
-    except Exception:
+    except Exception as exc:
+        # 检测器抛异常按「没检出」记账（虚警率的分子不虚增），原因留痕
+        logger.debug("exp_fhss_detection 检测器异常（按未检出记）: %s", exc)
         return {"detected": False}
 
 

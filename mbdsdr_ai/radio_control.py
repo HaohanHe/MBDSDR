@@ -511,8 +511,10 @@ class RadioCAT:
                     # 解析回读频率（数据从索引 5 开始，5 字节 BCD）
                     try:
                         self._freq = _from_bcd_le(resp[5:10])
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        # 回读频率解析失败不影响「电台在线」这个判断，
+                        # 但频率会停在旧值：必须留痕，否则调谐显示会静默说谎。
+                        logger.debug("CI-V 回读频率解析失败，沿用旧值: %s", e)
                     return True
                 return False
 
@@ -548,8 +550,10 @@ class RadioCAT:
             digits = s.decode("ascii", errors="ignore").strip()
             if digits.isdigit():
                 return int(digits)
-        except Exception:
-            pass
+        except Exception as e:
+            # 返回 None 会被上层当作「回读格式不认识」，与「字段真为空」同形，
+            # 因此这里必须留下原始异常。
+            logger.debug("电台频率回读字段解析失败: %s", e)
         return None
 
     def _read_until(self, terminator: int, timeout: float = 0.5) -> bytes:
@@ -575,8 +579,10 @@ class RadioCAT:
         if self._serial is not None:
             try:
                 self._serial.close()
-            except Exception:
-                pass
+            except Exception as e:
+                # 关不掉也要继续清状态，但句柄可能仍被占用，
+                # 再连同一口会撞「端口被占用」，必须留痕。
+                logger.debug("关闭电台串口失败（句柄可能仍被占用）: %s", e)
         self._serial = None
         self._connected = False
         logger.info("CAT 已断开: %s", self.port)
@@ -800,7 +806,9 @@ class RadioCAT:
                 self._serial.setRTS(bool(on))
                 self._ptt = on
                 return True
-            except Exception:
+            except Exception as e2:
+                # 两路都失败才返回 False；这里不记 e2 就等于「发射失败」无原因。
+                logger.warning("PTT 兜底（RTS）也失败，发射未建立: %s", e2)
                 return False
 
     def get_ptt(self) -> Optional[bool]:

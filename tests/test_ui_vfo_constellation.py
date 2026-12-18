@@ -13,6 +13,7 @@
     QT_QPA_PLATFORM=offscreen python3 -m pytest \
         tests/test_ui_vfo_constellation.py -q --tb=short
 """
+import logging
 import os
 import sys
 
@@ -26,6 +27,8 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 app = QApplication.instance() or QApplication(sys.argv)
 
@@ -265,6 +268,31 @@ class TestConstellationPanel:
         assert p.sdr_overlay is False
         assert p.sdr_box.isVisibleTo(p) is False
 
+    def test_gnss_status_separates_port_open_no_data(self):
+        """口开着却没数据：星座图也要说出来，别让用户去拔一根插着的线。"""
+        from constellation_panel import ConstellationPanel
+        p = ConstellationPanel()
+        reason = "串口 COM6 已打开，但 5 s 内没有收到任何数据：检查波特率/接线"
+        p.update_gnss([], {}, False, port_error=reason)
+        assert "串口开着但没数据" in p.gnss_status_text
+        assert "未连接" in p.gnss_status_text
+        assert reason in p.gnss_status.toolTip()
+
+        # 已连接但一帧 GSV 都没有：同属「口开着没数据」，不许写「暂无可见卫星」。
+        p.update_gnss([], {}, True, port_error=reason)
+        assert "串口开着但没数据" in p.gnss_status_text
+        assert "暂无可见卫星" not in p.gnss_status_text
+
+        # 有真 GSV 时仍是计数行：真读数不能被原因冲掉。
+        frames = [{"talker": "GP", "sats": [{"id": 12, "snr_db": 38.0}]}]
+        p.update_gnss(frames, {}, True, port_error=reason)
+        assert "可见 1 颗" in p.gnss_status_text
+        assert "串口开着但没数据" not in p.gnss_status_text
+
+        # 没原因时退回原口径（不拿空串冒充原因）。
+        p.update_gnss([], {}, False)
+        assert p.gnss_status_text.strip() == "GNSS 未连接 · 无可见卫星"
+
     def test_gnss_view_draws_real_gsv_only(self):
         """只画 GSV 真上报的卫星；同名 PRN 分属不同星座不得互相点亮。"""
         from constellation_panel import ConstellationPanel
@@ -330,8 +358,8 @@ class TestDevicePanel:
         # 停掉热插拔轮询定时器，避免异步回调在断言中途改状态
         try:
             p._hotplug_timer.stop()
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            _log.debug("停热插拔轮询定时器失败（仅影响异步回调时机）: %s", exc)
         # 无设备时连接按钮置灰（无论枚举结果如何，未选中设备不可连）
         p.refresh_devices()
         # 若真枚举到设备（CI 环境偶发），按钮可能可用；这里只验证不崩
@@ -342,8 +370,8 @@ class TestDevicePanel:
         p = DevicePanel()
         try:
             p._hotplug_timer.stop()
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            _log.debug("停热插拔轮询定时器失败（仅影响异步回调时机）: %s", exc)
         p.set_connected(True, "RTL-SDR #0")
         assert "已连接" in p.status_label.text()
         assert p.disconnect_btn.isEnabled() is True

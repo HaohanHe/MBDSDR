@@ -24,10 +24,15 @@ from PySide6.QtWidgets import (
     QSlider, QComboBox, QGroupBox, QFormLayout,
 )
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 try:  # pragma: no cover
     from mbdsdr_ai.anr import SpectralSubtractionANR, ANRConfig
     _ANR_OK = True
-except Exception:  # noqa: BLE001
+except Exception as exc:  # noqa: BLE001
+    logger.debug("降噪内核不可用，面板降级: %s", exc)
     SpectralSubtractionANR = None  # type: ignore
     ANRConfig = None  # type: ignore
     _ANR_OK = False
@@ -62,7 +67,8 @@ class AnrPanel(QWidget):
         if _ANR_OK and SpectralSubtractionANR is not None:
             try:
                 self._anr = SpectralSubtractionANR(ANRConfig())
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("降噪实例构造失败，面板降级为未连接: %s", exc)
                 self._anr = None
         self._build_ui()
         self.snr_ready.connect(self.set_snr_improvement)  # Auto: 跨线程排队

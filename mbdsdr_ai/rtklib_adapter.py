@@ -24,6 +24,7 @@ RTKLIB 仅作技术参考与致谢，本仓未包含其源代码。
 from __future__ import annotations
 
 import base64
+import logging
 import math
 import socket
 import threading
@@ -31,6 +32,8 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 # 物理/几何常数与 CoordinateConverter 定义在叶子模块 geodesy（本处再导出）：
 # rtk_solver 需要它们，若留在这里，就会被 rtk_solver 反向依赖成
@@ -448,7 +451,10 @@ class RINEXParser:
                     y = int(float(line[sp:sp + 4])); mo = int(float(line[sp + 5:sp + 7]))
                     d = int(float(line[sp + 8:sp + 10])); hh = int(float(line[sp + 11:sp + 13]))
                     mm = int(float(line[sp + 14:sp + 16])); ss = float(line[sp + 17:sp + 22])
-                except Exception:
+                except Exception as e:
+                    # 时间字段坏了仍继续解析钟差（尽力口径），但秒会被置 0：
+                    # 这颗星的历元就偏了，必须留痕。
+                    logger.debug("RINEX NAV 历元解析失败，秒置 0: %s", e)
                     ss = 0.0
  # 钟差参数 af0,af1,af2：19 字符字段，起于 buff+sp+19（）
                 af0 = cls._str2num(line[sp + 19:sp + 38], 19)
@@ -462,7 +468,9 @@ class RINEXParser:
                 if len(data) < 29:
                     i += 1
                     continue
-            except Exception:
+            except Exception as e:
+                # 单颗星块解析失败就跳过它：必须能看到被跳过的是哪颗。
+                logger.debug("RINEX NAV 单星块解析失败，跳过该块: %s", e)
                 i += 1
                 continue
 
@@ -865,8 +873,10 @@ class NTRIPStream:
                 if self.on_data is not None:
                     try:
                         self.on_data(data)
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        # 消费方回调抛错不该拖垮收数线程，但静默吞会把
+                        # 「消费方 bug」伪装成「链路没数据」。
+                        logger.warning("NTRIP 数据回调异常（已隔离，链路继续）: %s", e)
         finally:
             self.close()
 
@@ -875,8 +885,8 @@ class NTRIPStream:
         if self._sock is not None:
             try:
                 self._sock.close()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("关闭 NTRIP socket 失败: %s", e)
             self._sock = None
 
 
@@ -954,8 +964,9 @@ class NTRIPManager:
             if self._stream is not None:
                 try:
                     self._lose()
-                except Exception:
-                    pass
+                except Exception as e:
+                    # 旧流没关干净又要建新流：可能留下第二个接收线程。
+                    logger.debug("重建 NTRIP 流前清理旧流失败: %s", e)
                 self._stream = None
             self._bytes_received = 0
             cfg = self._cfg
@@ -1005,8 +1016,9 @@ class NTRIPManager:
         if cb is not None:
             try:
                 cb(data)
-            except Exception:
-                pass
+            except Exception as e:
+                # RTCM 回调抛错被吞掉，会让差分链「看起来在跑但没有结果」。
+                logger.warning("RTCM 回调异常（已隔离，接收继续）: %s", e)
 
 
 # ============================================================
@@ -1183,8 +1195,10 @@ class GNSSPipeline:
                         "error_budget": sol.get("error_budget"),
                     }
                     return self.last_solution
-            except Exception:
-                pass # 退回 SPP
+            except Exception as e:
+                # RTK 不成立退回 SPP 是设计口径，但「为什么退」必须能查：
+                # 否则用户只看到精度从厘米掉到米。
+                logger.debug("RTK 浮点解失败，退回 SPP: %s", e)
 
  # SPP 兜底
         if len(spp_obs) >= 4:

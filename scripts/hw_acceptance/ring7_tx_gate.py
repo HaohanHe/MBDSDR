@@ -12,9 +12,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 
 import common
+
+logger = logging.getLogger(__name__)
 
 
 def run() -> dict:
@@ -102,7 +105,9 @@ def run() -> dict:
                 lines += 1
                 try:
                     json.loads(ln)
-                except Exception:
+                except Exception as e:
+                    # 坏行已体现为 audit_parseable=False 检查项，日志补行号与原文
+                    logger.debug("R7 审计第 %d 行不可解析: %s: %s", lines, e, ln[:120])
                     parse_ok = False
     checks.append(common.check("audit_written", lines >= 4, f"{lines} 条 JSONL"))
     checks.append(common.check("audit_parseable", parse_ok, "逐条 JSON 可解析"))

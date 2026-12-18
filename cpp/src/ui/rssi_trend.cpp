@@ -78,7 +78,7 @@ void RssiTrendWidget::paintEvent(QPaintEvent*) {
         line << QPointF(x, yOf(hist_[i]));
     }
 
-    QColor trace(QString::fromUtf8(tokens::kRssiTrendColor));
+    QColor trace{QString::fromUtf8(tokens::kRssiTrendColor)};
     trace.setAlphaF(tokens::kRssiTrendLineAlpha);
     p.setPen(QPen(trace, 1.2));
     p.setBrush(Qt::NoBrush);

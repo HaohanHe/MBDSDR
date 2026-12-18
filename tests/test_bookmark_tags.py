@@ -174,7 +174,10 @@ def mw(isolated_profile, qapp):
         w.settings.set(k, v)
     try:
         w.settings.flush()
-    except Exception:
+    except Exception as exc:
+        log.debug(
+            "模块收尾写回测试前配置并落盘失败（清理动作，不影响已完成的断言）: %s",
+            exc)
         pass
 
 

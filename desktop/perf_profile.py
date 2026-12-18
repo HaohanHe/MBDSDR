@@ -25,7 +25,10 @@ FFT + 解调 + 瀑布吃满，GNSS 面板和设置页"原地不动"。
 """
 from __future__ import annotations
 
+import logging
 from typing import Dict
+
+_log = logging.getLogger(__name__)
 
 #: 档位 key → 采样率 / FFT / 刷新 / GNSS 轮询 / 频谱面板性能档索引。
 #: 采样率必须是 RTLSDRBackend.SAMPLE_RATES 里的真实档位。
@@ -88,5 +91,8 @@ def is_supported_rate(rate_hz: float) -> bool:
         from mbdsdr_ai.sdr_backend import RTLSDRBackend
         return any(abs(int(r) - int(rate_hz)) <= 1
                    for r in RTLSDRBackend.SAMPLE_RATES)
-    except Exception:  # noqa: BLE001 - 内核缺失时不做断言，交给设备回读
+    except Exception as exc:  # noqa: BLE001 - 内核缺失时不做断言，交给设备回读
+        # 内核不可用只说明这次校验无从核对：按"支持"放行，由连接后的
+        # 设备回读给出真实结果，不让一个纯校验函数挡住连接。
+        _log.debug("无法核对采样率是否在后端离散表（内核不可用），按放行处理: %s", exc)
         return True

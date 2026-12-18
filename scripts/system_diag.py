@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import sys
 from dataclasses import dataclass
@@ -37,6 +38,8 @@ for _path in (_ROOT, _HERE):
 
 import gnss_diag  # noqa: E402  （同目录脚本，复用其 run_diagnostics）
 import sdr_diag  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -122,6 +125,8 @@ def _safe_run(runner: Runner, args: argparse.Namespace) -> Dict[str, Any]:
     try:
         return _normalize(runner(args))
     except Exception as exc:  # 诊断脚本自身 bug 也要如实记账
+        # 结论已写进 verdict=runner_error（可见），这里只留原始异常与侧别
+        logger.debug("system_diag 单侧诊断 runner 抛异常: %s", exc)
         return {
             "verdict": "runner_error",
             "exit_code": EXIT_FAILED,

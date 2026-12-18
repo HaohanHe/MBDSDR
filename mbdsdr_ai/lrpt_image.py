@@ -30,6 +30,7 @@ M_PDU 解析 0 包、FHP 越界，woven 序下 vcduId 恒 0x4005、FHP 全域、
 """
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -39,6 +40,8 @@ import numpy as np
 from .lrpt_dct import idct_8x8, unzigzag_order
 from .lrpt_huffman import BitReader, HuffmanTable, receive_extend
 from .jpeg_k3_tables import build_k3_tables
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "VcduHeader",
@@ -329,6 +332,9 @@ def decode_mcu_packet(mcu_bytes: bytes, max_blocks: int = BLOCKS_PER_PACKET
                 break
             blocks.append(coef)
         except Exception:  # noqa: BLE001  坏码/截断：诚实停止本包
+            # 坏码/截断只截断本包（已解出的块照常返回），原因留在 debug
+            logger.debug("LRPT MCU 包解码中断（已得 %d 块），按坏码截断处理",
+                         len(blocks))
             break
     return blocks
 

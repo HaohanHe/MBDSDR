@@ -21,12 +21,15 @@ ARDOP 窄带 HF 数字调制解调器物理层的 numpy 仿真模型。
 from __future__ import annotations
 
 import json
+import logging
 import math
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 # =====================================================================
@@ -383,6 +386,8 @@ def register_ardop_tools(registry) -> None:
                       "carriers": ARDOP_CARRIERS},
  )
         except Exception as e:
+            # 结论已带「constellation 失败: 原因」（success=False），日志补同一份
+            logger.debug("ardop_adapter 星座图生成失败: %s", e)
             return ToolResult(False, f"constellation 失败: {e}")
 
     def _build_frame(args: Dict[str, Any]) -> ToolResult:
@@ -403,6 +408,8 @@ def register_ardop_tools(registry) -> None:
                       "fec": ARDOPFEC.RS_160_120.value},
  )
         except Exception as e:
+            # 结论已带「build_frame 失败: 原因」（success=False），日志补同一份
+            logger.debug("ardop_adapter 帧构造失败: %s", e)
             return ToolResult(False, f"build_frame 失败: {e}")
 
     def _state_machine(args: Dict[str, Any]) -> ToolResult:
@@ -423,6 +430,8 @@ def register_ardop_tools(registry) -> None:
                 data={"trace": trace, "events": s.events},
  )
         except Exception as e:
+            # 结论已带「state machine 失败: 原因」（success=False），日志补同一份
+            logger.debug("ardop_adapter 状态机失败: %s", e)
             return ToolResult(False, f"state machine 失败: {e}")
 
     registry.register(

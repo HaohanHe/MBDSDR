@@ -16,7 +16,7 @@ mbdsdr_ai/ Python 原型）所需的 SDR / 声卡 / GNSS 串口 / 依赖环境�
 用法：
   python3 selfcheck.py                # 人类可读报告
   python3 selfcheck.py --json         # 机器可读 JSON
-  python3 selfcheck.py --timeout 15   # 子进程默认超时（秒）
+  python3 selfcheck.py --timeout 15   # 覆盖每次子进程超时（秒）
 
 退出码：
   0  全部检查无 FAIL（允许 WARN）
@@ -109,6 +109,11 @@ class CheckResult:
 # 基础工具
 # ---------------------------------------------------------------------------
 
+#: `--timeout` 的落点：非 None 时覆盖 `run_cmd` 里的每次子进程超时。
+#: 放在模块级是因为各检查函数都自己传秒数，没有统一入口可注入。
+_CMD_TIMEOUT: float | None = None
+
+
 def _now_iso() -> str:
     return _dt.datetime.now().astimezone().isoformat(timespec="seconds")
 
@@ -122,7 +127,13 @@ def run_cmd(
 
     返回 (returncode, stdout_text, stderr_text, error_string)。
     任何异常（命令不存在/超时/被杀）都吞掉并转成 error_string，绝不抛。
+
+    ``--timeout`` 通过模块级 ``_CMD_TIMEOUT`` 覆盖这里的 timeout：各检查点都写
+    自己的秒数（5/15/…），不覆盖的话那个参数就是死的（历史形态：帮助里写着
+    「子进程默认超时（秒）」，实际一次都没被读）。
     """
+    if _CMD_TIMEOUT is not None:
+        timeout = _CMD_TIMEOUT
     try:
         proc = subprocess.run(
             cmd,
@@ -140,6 +151,8 @@ def run_cmd(
     except PermissionError as e:
         return None, "", "", f"permission denied: {e}"
     except Exception as e:  # noqa: BLE001 - 自检脚本必须绝不崩
+        # 原因已作为第四元组返回（调用方会写进 detail），日志补同一份
+        logger.debug("hw_selfcheck.run_cmd 未预期异常 %s: %s", cmd[0] if cmd else "", e)
         return None, "", "", f"unexpected error: {type(e).__name__}: {e}"
 
 
@@ -174,8 +187,9 @@ def current_user_groups() -> set[str]:
         for g in grp.getgrall():
             if pw.pw_name in g.gr_mem or g.gr_gid == pw.pw_gid:
                 names.add(g.gr_name)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        # 取不到用户名/组名 → 返回空集合（权限检查按「未知」继续），原因留痕
+        logger.debug("hw_selfcheck.current_user_groups 取用户名/组失败: %s", exc)
     return names
 
 
@@ -547,9 +561,33 @@ def check_soundcard() -> CheckResult:
 # 检查 5：GNSS 串口
 # ---------------------------------------------------------------------------
 
+def _no_nmea_reason(nbytes: int, read_timeout: float) -> str:
+    """没有合法 NMEA 时按「有没有字节」给两种原因（纯函数，跨平台可测）。
+
+    这两种故障用户要做的事完全不同：一个字节都没来 → 选错口/没上电；
+    字节来了但拼不出语句 → 波特率不对或该口不是 NMEA 设备。把它们写成同一句
+    "no NMEA" 等于让用户猜。
+    """
+    if nbytes <= 0:
+        return (f"no bytes at all within {read_timeout:g}s"
+                "（选错口/模块没上电/波特率完全不符）")
+    return (f"read {nbytes} bytes but no NMEA $-line"
+            "（波特率不对，或该口不是 NMEA 设备）")
+
+
+def _gnss_no_nmea_summary(total_bytes: int) -> str:
+    """GNSS 检查第 5 项的「没有 NMEA」总结：同样按字节数分开说。"""
+    if total_bytes <= 0:
+        return ("存在串口设备但**一个字节都没有收到**"
+                "（选错口、模块没上电，或波特率完全不符）")
+    return (f"存在串口设备且收到 {total_bytes} 字节，但没有一条 NMEA"
+            "（波特率不对，或该口不是 NMEA 设备）")
+
+
 def _try_read_nmea(dev_path: str, baud: int, read_timeout: float = 1.2) -> dict[str, Any]:
     """以指定波特率打开串口，读少量字节，判断是否 NMEA。只读。"""
-    info: dict[str, Any] = {"device": dev_path, "baud": baud, "ok": False, "sample": None, "reason": None}
+    info: dict[str, Any] = {"device": dev_path, "baud": baud, "ok": False,
+                            "sample": None, "reason": None, "bytes": 0}
     fd = -1
     try:
         import termios  # 仅 Unix
@@ -597,6 +635,7 @@ def _try_read_nmea(dev_path: str, baud: int, read_timeout: float = 1.2) -> dict[
                 break
             buf += chunk
 
+        info["bytes"] = len(buf)
         info["sample"] = buf[:200].decode("ascii", errors="replace")
         for line in buf.splitlines():
             line = line.strip()
@@ -605,7 +644,7 @@ def _try_read_nmea(dev_path: str, baud: int, read_timeout: float = 1.2) -> dict[
                 info["reason"] = f"matched NMEA line: {line[:60].decode('ascii', errors='replace')}"
                 break
         if not info["ok"] and not info["reason"]:
-            info["reason"] = "read ok but no NMEA $-line within timeout"
+            info["reason"] = _no_nmea_reason(len(buf), read_timeout)
         return info
     finally:
         try:
@@ -657,7 +696,9 @@ def check_gnss_serial() -> CheckResult:
         r.add_evidence(f"共 {found_nmea} 个串口输出 NMEA 语句")
     else:
         r.status = WARN
-        r.add_evidence("存在串口设备但未读到 NMEA（可能模块未定位/未接线/波特率不对）")
+        total_bytes = sum(int((p or {}).get("bytes") or 0)
+                          for p in r.detail.get("probes", []))
+        r.add_evidence(_gnss_no_nmea_summary(total_bytes))
         r.add_fix("  试 sudo cat /dev/ttyUSB0（Ctrl-C 退出）肉眼看是否有 $ 开头行")
         r.add_fix("  常见 GNSS 模块波特率：9600（NMEA 默认）/ 38400 / 115200")
     return r
@@ -673,7 +714,9 @@ def check_dependencies() -> CheckResult:
     def _has_mod(name: str) -> bool:
         try:
             return importlib.util.find_spec(name) is not None
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            # 探测失败按「没有这个模块」记（依赖检查会写缺失项），原因留痕
+            logger.debug("hw_selfcheck 模块探测失败 %s: %s", name, exc)
             return False
 
     py_rtlsdr = _has_mod("rtlsdr")
@@ -804,10 +847,13 @@ def build_json(results: list[CheckResult], summary: dict[str, Any]) -> dict[str,
 # ---------------------------------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
+    global _CMD_TIMEOUT
     ap = argparse.ArgumentParser(description="MBDSDR 真机环境一键自检（只读）")
     ap.add_argument("--json", action="store_true", help="输出机器可读 JSON")
-    ap.add_argument("--timeout", type=float, default=15.0, help="子进程默认超时（秒）")
+    ap.add_argument("--timeout", type=float, default=15.0,
+                    help="覆盖每次子进程超时（秒）")
     args = ap.parse_args(argv)
+    _CMD_TIMEOUT = args.timeout
 
     results: list[CheckResult] = []
     try:

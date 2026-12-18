@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import com.mbdsdr.spatial.sky.BaseSky
 import com.mbdsdr.spatial.sky.CalibrationStatus
+import com.mbdsdr.spatial.sky.ExampleSites
 import com.mbdsdr.spatial.sky.PointingCalibration
 import com.mbdsdr.spatial.sky.PointingCalibrationMath
 import com.mbdsdr.spatial.sky.PointingCalibrationStore
@@ -40,6 +41,15 @@ import com.mbdsdr.spatial.sky.SkyOrientation
 import com.mbdsdr.spatial.sky.StageYaw
 import com.mbdsdr.spatial.equipment.EquipmentLayout
 import com.mbdsdr.spatial.equipment.EquipmentSceneHolder
+import com.mbdsdr.spatial.gesture.Gesture
+import com.mbdsdr.spatial.gesture.GestureRecognizer
+import com.mbdsdr.spatial.gesture.HandGeometry
+import com.mbdsdr.spatial.gesture.HandPoints
+import com.mbdsdr.spatial.gesture.HandSample
+import com.mbdsdr.spatial.gesture.Vec3
+import com.pico.spatial.tracking.hand.HandJoint
+import com.pico.spatial.tracking.hand.HandPose
+import kotlinx.coroutines.channels.Channel
 import com.mbdsdr.spatial.sky.SkySphereHolder
 import com.mbdsdr.spatial.sky.SolarSystem
 import com.mbdsdr.spatial.anchor.ObservationStation
@@ -165,6 +175,7 @@ import com.mbdsdr.spatial.net.GatewayController
 import com.mbdsdr.spatial.net.GatewayFormat
 import com.mbdsdr.spatial.net.GatewayUiState
 import com.mbdsdr.spatial.net.PassCommand
+import com.mbdsdr.spatial.net.PassTarget
 import com.mbdsdr.spatial.net.PassTrack
 import com.mbdsdr.spatial.net.TrackPoint
 import com.mbdsdr.spatial.net.SharedPrefsGatewayPairingStore
@@ -179,7 +190,18 @@ import com.mbdsdr.spatial.pointing.SharedMarkerCodec
 import com.mbdsdr.spatial.pointing.SharedSkyMarker
 import com.mbdsdr.spatial.pointing.TargetKind
 import com.mbdsdr.spatial.pointing.TransportResult
+import com.mbdsdr.spatial.poetics.Narrative
+import com.mbdsdr.spatial.poetics.Folklore
+import com.mbdsdr.spatial.poetics.SkyBody
+import com.mbdsdr.spatial.poetics.SkyFingerprint
+import com.mbdsdr.spatial.poetics.SkyStory
+import com.mbdsdr.spatial.poetics.StoryBeats
+import com.mbdsdr.spatial.poetics.IntroState
+import com.mbdsdr.spatial.poetics.LinkLine
+import com.mbdsdr.spatial.poetics.Tarot
+import com.mbdsdr.spatial.poetics.TarotReading
 import com.mbdsdr.spatial.sdr.LinkModeHint
+import com.mbdsdr.spatial.sdr.SdrFormat
 import com.mbdsdr.spatial.sdr.SdrRuntimeFormat
 import com.mbdsdr.spatial.sdr.SdrRuntimeStatus
 import com.mbdsdr.spatial.sky.Selection
@@ -198,6 +220,7 @@ import com.mbdsdr.spatial.ui.HardwareModelGallery
 import com.mbdsdr.spatial.ui.TripoHardwareCatalog
 import com.mbdsdr.spatial.ui.LayoutOpKind
 import com.mbdsdr.spatial.ui.PassesPanel
+import com.mbdsdr.spatial.ui.PassActions
 import com.mbdsdr.spatial.ui.SdrPanel
 import com.mbdsdr.spatial.ui.LiveSpectrumCanvas
 import com.mbdsdr.spatial.ui.StationPanel
@@ -290,6 +313,23 @@ private class ObservationState {
     var sdrPresetMhz by mutableStateOf<Double?>(null)
     /** 「开收」同时带过去的链路模式（sstv/apt/nfm…）；只做提示，不自动开始。 */
     var sdrPresetMode by mutableStateOf<String?>(null)
+    /**
+     * 用户在工作台候选 chip 里挑定的那条链路（频点 Hz + 它属于哪条过境）。
+     *
+     * 多链路星的 `/passes` 不给单一 `downlink_hz`，天球 HUD 的「多普勒 ±」
+     * 因此一直是空的——可用户明明已经挑了、也在那条频点上收。记住「挑了哪条、
+     * 属于哪条过境」，HUD 就能按同一条算；带过境名是为了换过境后不拿上一颗
+     * 星的频点去算多普勒（那会算出一个数，但对象是错的）。
+     */
+    var pickedLinkHz by mutableStateOf<Double?>(null)
+    var pickedLinkPassName by mutableStateOf<String?>(null)
+    /**
+     * 工作台「今晚」行交给天球的**待对准过境**；天球消费后清空。
+     *
+     * 传的是过境本身而不是算好的方位/高度：方位要用沉浸界面那台时钟
+     * （含 QA 的模拟时间）算，墙钟算出来的方向在模拟时间里是错的。
+     */
+    var pendingAimPass by mutableStateOf<PassTarget?>(null)
     /** SDR 面板上报的运行摘要；天球 HUD 直接读，没有会话时为 null。 */
     /** 默认不显示望远镜/八木；它们是教学道具，不是夜空的常驻装饰。 */
     var showEquipment by mutableStateOf(false)
@@ -347,6 +387,25 @@ private object SkyModeStore {
         cached = mode
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY, mode.prefValue).apply()
+    }
+}
+
+/**
+ * 民俗层的持久化开关：默认关闭（spec §8.5 / 判据 24）。
+ *
+ * 只存用户显式选择；读取失败按关闭处理——多显示一层文化叫法比少显示
+ * 更容易越界，宁可默认不显示。
+ */
+private object FolkloreStore {
+    private const val PREFS = "sky-folklore"
+    private const val KEY = "on"
+
+    fun load(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
+
+    fun save(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY, on).apply()
     }
 }
 
@@ -653,12 +712,15 @@ private fun SkyWindow(
 
     // 启动即铺满 360°：主视图是沉浸天球，而不是先让人看一个矩形窗口。
     // Stage 打不开时仍留在工作台，并在坞里给出原因；不静默失败。
+    // stageNote 声明必须早于这个 effect（自动进入与手动「进入沉浸」共用同一条提示）。
+    var stageNote by remember { mutableStateOf<String?>(null) }
     var autoEnteredImmersive by remember { mutableStateOf(false) }
     LaunchedEffect(autoEnterStage) {
         if (!autoEnterStage) return@LaunchedEffect
         if (autoEnteredImmersive) return@LaunchedEffect
         autoEnteredImmersive = true
-        runCatching {
+        val modeLabel = immersiveMode.labelZh
+        val result = try {
             navigator.openStage(
                 "immersive-sky",
                 style = if (immersiveMode == SkyDisplayMode.PASSTHROUGH) {
@@ -667,6 +729,23 @@ private fun SkyWindow(
                     StageStyle.Progressive
                 },
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            stageNote = "没能自动进入沉浸：${e.message ?: e.javaClass.simpleName}。" +
+                "现在可点「进入$modeLabel」重试；仍失败时先留在工作台。"
+            return@LaunchedEffect
+        }
+        stageNote = when (result) {
+            is OpenStageResult.Allowed -> null
+            is OpenStageResult.NotAllowed ->
+                "没能自动进入沉浸：系统当前不允许全屏空间。" +
+                    "现在可点「进入$modeLabel」重试，或继续用工作台。"
+            is OpenStageResult.Error ->
+                "没能自动进入沉浸：${result.code} ${result.reason}。" +
+                    "现在可点「进入$modeLabel」重试；仍失败时继续用工作台。"
+            else -> "没能自动进入沉浸：系统没有给出原因。" +
+                "现在可点「进入$modeLabel」重试。"
         }
     }
 
@@ -770,7 +849,7 @@ private fun SkyWindow(
     // 指向镜模型加载失败时如实显示，不把空场景当成「模型就在那」。
     var pointerError by remember { mutableStateOf<String?>(null) }
     // 打开 Stage 的结果必须回显：被系统策略拦截时不能表现为“点了没反应”。
-    var stageNote by remember { mutableStateOf<String?>(null) }
+    // （stageNote 的 remember 已上移到自动进入 effect 之前，这里只保留其它状态。）
     LaunchedEffect(pickNote) {
         if (pickNote != null) {
             delay(2_500)
@@ -917,7 +996,8 @@ private fun SkyWindow(
             centerAlt = viewAlt,
             fov = viewFov,
             baseNote = if (showBase && !baseReady) {
-                "底图：星表解析中…（首帧不阻塞，稍后自动出现）"
+                BaseSky.loadFailure?.let { "底图：星表加载失败（$it）；当前不显示底图星。" }
+                    ?: "底图：星表解析中…（首帧不阻塞，稍后自动出现）"
             } else if (showBase) {
                 "底图：HYG v4.1 真实星表 V≤6.5 · J2000 · 未含岁差/自行/折射 · " +
                     (if (bundle?.site?.latDeg != null) "包内站址" else "示例站址 0,0")
@@ -1600,6 +1680,23 @@ private fun WorkbenchObservePage(
         demoRunning = SessionFlags.demoRunning,
         workbenchOpenedByUser = true,
     )
+    // 行状态（进行中/已结束）按本机墙钟判：列表里显示的就是本机时刻。
+    // 单独起 30 s 心跳，过 AOS/LOS 后不必等别的状态变化才改字。
+    var wallNowUnix by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            wallNowUnix = System.currentTimeMillis() / 1000
+            delay(30_000L)
+        }
+    }
+    // 点「对准」后就在原地给回执：天球在另一个窗口，背后的 passNote 看不到。
+    var aimNote by remember { mutableStateOf<String?>(null) }
+    // 过境列表变了（刷新/换下一条）就把上一条的回执收掉，避免张冠李戴。
+    LaunchedEffect(
+        upcoming.size,
+        upcoming.firstOrNull()?.name,
+        upcoming.firstOrNull()?.riseUnix,
+    ) { aimNote = null }
     // 窗口是 960×560：单列内容只占左边四成，右边整块空着，看起来像没做完。
     // 改成左「当前目标」右「今晚」两栏，窗口宽度才被用起来；两栏各自可滚，
     // 第三条过境也不会被静默裁掉。
@@ -1673,20 +1770,66 @@ private fun WorkbenchObservePage(
         ) {
             Text("今晚", style = UiType.Value, color = UiTokens.TextPrimary)
             if (upcoming.isEmpty()) {
-                NoticeLine(
-                    "今晚的过境还没数据。配对电脑上的网关后，这里会列出三次过境；" +
-                        "没有数据时不会编造。",
-                    UiTokens.TextTertiary,
-                )
+                // 空列表有三种真相：没取过 / 窗口内 0 条 / 取到但都不可追。
+                // 统一写成「还没数据」等于把后两种说成没配对——旧列表里点过
+                // 「刷新过境」的人会以为网关坏了。
+                val gw = state.gatewaySnapshot
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = PassActions.emptyListNote(
+                            gw.passesStale,
+                            gw.passesReturned,
+                            gw.passesCount,
+                            gw.tleAgeHours,
+                            gw.passesHours,
+                        ),
+                        style = UiType.Caption,
+                        color = UiTokens.TextTertiary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (gw.passesStale) {
+                        ActionChip(
+                            text = "重试刷新",
+                            onClick = { state.gateway.refreshPasses() },
+                        )
+                    }
+                }
             } else {
-                Text(
-                    text = "本地时间 · 最新 TLE",
-                    style = UiType.Caption,
-                    color = UiTokens.TextSecondary,
-                )
+                // 刷新失败仍留着旧列表时，这一行必须改口：旧过境不是「最新 TLE」。
+                // 陈旧不能是死胡同：就地给「重试刷新」，不把用户赶回网关页找按钮。
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = PassActions.listCaption(
+                            state.gatewaySnapshot.passesStale,
+                            state.gatewaySnapshot.tleAgeHours,
+                            state.gatewaySnapshot.passesHours,
+                            state.gatewaySnapshot.passesMinAltDeg,
+                            shown = upcoming.size,
+                            total = state.gatewaySnapshot.passChoices.size,
+                        ),
+                        style = UiType.Caption,
+                        color = UiTokens.TextSecondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (state.gatewaySnapshot.passesStale) {
+                        ActionChip(
+                            text = "重试刷新",
+                            onClick = { state.gateway.refreshPasses() },
+                        )
+                    }
+                }
                 val clockFmt = DateTimeFormatter.ofPattern("HH:mm")
                     .withZone(java.time.ZoneId.systemDefault())
-                for (pass in upcoming) {
+                for ((row, pass) in upcoming.withIndex()) {
+                    // 「当前」= 面板多普勒/HUD「下一条过境」此刻读的那一条；
+                    // 点别的行「收听」或 HUD「换过境」都会把这枚标记挪过去。
+                    val selected = row == state.gatewaySnapshot.passChoiceIndex
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1697,10 +1840,20 @@ private fun WorkbenchObservePage(
                             color = UiTokens.TextSecondary,
                             modifier = Modifier.width(46.dp),
                         )
+                        if (selected) {
+                            Text(
+                                text = "当前",
+                                style = UiType.Caption,
+                                color = UiTokens.Selected,
+                                modifier = Modifier.semantics {
+                                    contentDescription = "当前选中的过境"
+                                },
+                            )
+                        }
                         Text(
                             text = pass.name,
                             style = UiType.Body.copy(lineHeight = 20.sp),
-                            color = UiTokens.TextPrimary,
+                            color = if (selected) UiTokens.Selected else UiTokens.TextPrimary,
                             maxLines = 1,
                             modifier = Modifier.weight(1f),
                         )
@@ -1709,8 +1862,110 @@ private fun WorkbenchObservePage(
                             style = UiType.Caption,
                             color = UiTokens.TextMuted,
                         )
+                        // 这一行此刻的真实状态：正在过境/已结束就写在行上，
+                        // 已结束的行不再给「对准/收听」——那扇门已经关上了，
+                        // 留着一个点了也没用的按钮就是假入口。
+                        val nowWallUnix = wallNowUnix
+                        val rowState = PassActions.rowState(pass, nowWallUnix)
+                        if (rowState == PassActions.RowState.AFTER) {
+                            Text(
+                                text = "已结束",
+                                style = UiType.Caption,
+                                color = UiTokens.TextMuted,
+                            )
+                        } else {
+                            PassActions.rowNote(pass, nowWallUnix)?.let {
+                                Text(
+                                    text = it,
+                                    style = UiType.Caption,
+                                    color = UiTokens.TextMuted,
+                                )
+                            }
+                            // 「看得到就要做得到」：三条过境各给对准/收听两个入口。
+                            // 对准只落一次瞄准（是否跟住由沉浸界面「跟随过境」决定）；
+                            // 收听只预填频点与链路，开收仍要人在射电页确认。
+                            ActionChip(text = "对准", onClick = {
+                                // 只把过境递过去：方位要由沉浸界面用同一台（可能被
+                                // 模拟的）时钟算，见 ObservationState.pendingAimPass。
+                                state.pendingAimPass = pass
+                                aimNote = "已请求对准 ${pass.name}；回到星空看环标。" +
+                                    "已过境的不会改瞄准。"
+                            })
+                            val mhz = PassActions.presetMhz(pass)
+                            if (mhz != null) {
+                                ActionChip(text = "收听", onClick = {
+                                    // 只预填频点不够：面板里的「下一条过境」轨迹/
+                                    // 多普勒还停在上一条选中项，会变成「用第 2 条的
+                                    // 频率跟第 1 条的轨迹」。先把选中过境切到这一条。
+                                    val switched = state.gateway.selectPass(pass)
+                                    state.sdrPresetMhz = mhz
+                                    state.sdrPresetMode = PassActions.presetMode(pass)
+                                    val contextNote = if (switched) {
+                                        "面板的过境上下文也切到这条（多普勒跟这条轨迹）；"
+                                    } else {
+                                        "但列表刚刷新、这条已不在列表里，" +
+                                            "多普勒仍按当前选中过境；"
+                                    }
+                                    aimNote = "已把 ${pass.name} 的下行 " +
+                                        String.format(java.util.Locale.US, "%.4f", mhz) +
+                                        " MHz 预填到射电页；" + contextNote +
+                                        "开收仍要你点一下。"
+                                    onOpenRadio()
+                                })
+                            } else {
+                                // 多条公开下行时网关不替我们挑一条：入口不出现，
+                                // 但要在同一行说明原因并把候选列出来，不让人读成
+                                // 「这颗星收不了」。
+                                PassActions.downlinkUnpickedDetail(pass)?.let { note ->
+                                    Text(
+                                        text = note,
+                                        style = UiType.Caption,
+                                        color = UiTokens.TextMuted,
+                                    )
+                                }
+                                // 「未替你选」≠「没得选」：把能调的那几条摆出来。
+                                // 头显独立使用时没有桌面可选，不给入口就是死路。
+                                val choices = PassActions.downlinkChoices(pass)
+                                if (choices.isNotEmpty()) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        choices.forEach { option ->
+                                            val label = PassActions.downlinkChoiceLabel(option)
+                                            val optionMhz = PassActions.downlinkMhz(option)
+                                            ActionChip(text = "收听 $label", onClick = {
+                                                // 候选已按「频点可换算」筛过，这里再判一次
+                                                // 只是让空值无处可去。
+                                                if (optionMhz != null) {
+                                                    val switched = state.gateway.selectPass(pass)
+                                                    state.sdrPresetMhz = optionMhz
+                                                    state.sdrPresetMode = option.mode.trim()
+                                                        .takeIf { it.isNotEmpty() }
+                                                    // 记下「这条链路属于哪条过境」：HUD 的
+                                                    // 「多普勒 ±」要按同一个基准算，否则用户
+                                                    // 挑了链路、HUD 仍一片空白。
+                                                    state.pickedLinkHz = optionMhz * 1e6
+                                                    state.pickedLinkPassName = pass.name
+                                                    val contextNote = if (switched) {
+                                                        "面板的过境上下文也切到这条（多普勒跟这条轨迹）；"
+                                                    } else {
+                                                        "但列表刚刷新、这条已不在列表里，" +
+                                                            "多普勒仍按当前选中过境；"
+                                                    }
+                                                    aimNote = "已按你选的链路把 ${pass.name} " +
+                                                        "下行 $label MHz 预填到射电页；" +
+                                                        contextNote + "开收仍要你点一下。"
+                                                    onOpenRadio()
+                                                }
+                                            })
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
+                aimNote?.let { NoticeLine(it, UiTokens.TextSecondary) }
             }
         }
     }
@@ -1736,7 +1991,12 @@ private fun WorkbenchRadioPage(state: ObservationState, onOpenSpectrum: () -> Un
             SdrPanel(
                 gateway = state.gateway,
                 presetMhz = state.sdrPresetMhz,
-                onPresetConsumed = { state.sdrPresetMhz = null },
+                // 链路模式也要带过来：只预填频点会让面板按上一次/默认解调开听。
+                presetMode = state.sdrPresetMode,
+                onPresetConsumed = {
+                    state.sdrPresetMhz = null
+                    state.sdrPresetMode = null
+                },
                 passName = state.gatewaySnapshot.nextPassName,
                 passTrack = state.gatewaySnapshot.nextPassTrack,
                 passDownlinkHz = state.gatewaySnapshot.nextPassDownlinkHz,
@@ -1910,7 +2170,12 @@ private fun SpectrumWindow(state: ObservationState, modifier: Modifier = Modifie
             SdrPanel(
                 gateway = state.gateway,
                 presetMhz = state.sdrPresetMhz,
-                onPresetConsumed = { state.sdrPresetMhz = null },
+                // 链路模式也要带过来：只预填频点会让面板按上一次/默认解调开听。
+                presetMode = state.sdrPresetMode,
+                onPresetConsumed = {
+                    state.sdrPresetMhz = null
+                    state.sdrPresetMode = null
+                },
                 passName = state.gatewaySnapshot.nextPassName,
                 passTrack = state.gatewaySnapshot.nextPassTrack,
                 passDownlinkHz = state.gatewaySnapshot.nextPassDownlinkHz,
@@ -2183,6 +2448,7 @@ private fun TaskWindow(state: ObservationState, modifier: Modifier = Modifier) {
         passMaxAltDeg = gw.nextPassMaxAltDeg,
         passRiseAzDeg = gw.nextPassRiseAzDeg,
         downlinkHz = gw.nextPassDownlinkHz,
+        passDownlinkCount = gw.nextPassDownlinkCount,
         sdrRunning = sdr != null,
         sdrCenterHz = sdr?.centerHz?.toDouble(),
         recording = sdr?.recording == true,
@@ -2413,9 +2679,18 @@ class SpatialApplication : Application() {
         appScope.launch {
             if (appState.replayBootstrapped) return@launch
             appState.replayBootstrapped = true
-            val loaded = withContext(Dispatchers.IO) { BuiltinReplayArchive.load(this@SpatialApplication) }
-                ?: return@launch
+            val outcome = withContext(Dispatchers.IO) {
+                BuiltinReplayArchive.load(this@SpatialApplication)
+            }
+            // 用户已经有自己的包了：内置演示读不到不算问题，也不该盖掉他的包。
             if (appState.bundle != null) return@launch
+            if (outcome is BuiltinReplayArchive.Outcome.Failed) {
+                // 静默当成「没有观测包」会让人以为只是缺数据；把真因写出来。
+                appState.error = "内置回放档案不可用（${outcome.reason}）；" +
+                    "可在工作台手动选择观测包目录"
+                return@launch
+            }
+            val loaded = outcome as BuiltinReplayArchive.Outcome.Loaded
             stopAudio(appState)
             appState.treeUri = null
             appState.audioUri = loaded.audioUri
@@ -2425,7 +2700,11 @@ class SpatialApplication : Application() {
             if (appState.store.load(loaded.json)) {
                 appState.bundle = appState.store.bundle
                 appState.taskSourceLabel = BuiltinReplayArchive.SOURCE_LABEL
-                appState.error = null
+                // 音频没准备好时档案仍可用（频谱/时间轴都在），但要说出来：
+                // 半截 wav 被当可用文件时播放器只会静默无声，用户无从判断。
+                appState.error = loaded.audioFailure?.let {
+                    "内置回放音频不可用（$it）；频谱与时间轴仍可查看"
+                }
             } else {
                 appState.error = appState.store.lastError
             }
@@ -2518,15 +2797,9 @@ private fun ImmersiveRoot(state: ObservationState) {
     val clock = remember { ImmersiveClock(System.currentTimeMillis() / 1000) }
     val minuteBucket by clock.minute
     val nowUnix = minuteBucket * 60
-    // 默认站址是演示站（界面明确标注「演示」），站名不带真实城市名；
-    // 有观测包或已配对网关时，下面仍以真实站址优先。
-    val sites = listOf(
-        Triple(43.84, 126.55, "演示站"),
-        Triple(40.0, 116.4, "北京"),
-        Triple(29.6, 91.1, "拉萨"),
-        Triple(-33.9, 151.2, "悉尼"),
-        Triple(0.0, 0.0, "赤道 0,0"),
-    )
+    // 站址一律用中性示例（0,0 / 示例 A/B/C），不内置任何真实城市坐标：
+    // 公开仓库的默认站址必须是示例值；真实站址只来自观测包或已配对网关。
+    val sites = ExampleSites.all
     var siteIdx by remember { mutableStateOf(0) }
     var aimAz by remember { mutableStateOf(180.0) }
     var aimAlt by remember { mutableStateOf(30.0) }
@@ -2774,8 +3047,12 @@ private fun ImmersiveRoot(state: ObservationState) {
     val siteName = when {
         localSite != null -> "本地 GNSS（直插）"
         bundleSite?.latDeg != null -> "包内站址"
-        gwSite != null && gateway.panoramaStale -> "权威端站址（上次）"
-        gwSite != null -> "权威端站址"
+        // 权威端站址必须写明来源与定位状态：GNSS 丢 fix 时坐标是上一次定位留下的，
+        // 只能写「GNSS（未定位）」，不能继续读成此刻的位置；fix 还在但要带上年龄，
+        // 否则串口停出 NMEA 后「已定位」会把一小时前的解读成此刻。
+        gwSite != null -> StationFormat.authorityLabel(
+            gateway.authoritySiteSource, gateway.gnssFix, gateway.panoramaStale,
+            gateway.gnssFixAgeS)
         else -> sites[siteIdx].third
     }
     // 没有可信站址时不能判定校准是否仍适用；此时按「站址已变」处理并提示，
@@ -2831,6 +3108,11 @@ private fun ImmersiveRoot(state: ObservationState) {
         if (!handGranted) handPermissionLauncher.launch(handPermission)
     }
     val handProvider = remember { HandTrackingProvider() }
+    // 手势识别（M7.3b）：几何判定在 HandGeometry，抗抖动在 GestureRecognizer；
+    // 采样在传感器回调里做，事件送进单飞队列，由 Compose 侧统一派发动作。
+    val gestureRecognizer = remember { GestureRecognizer() }
+    val gestureEvents = remember { Channel<Gesture>(Channel.UNLIMITED) }
+    var gestureStatus by remember { mutableStateOf("手势：等待手部") }
     // 授权状态变化时重建监听：未授权只报状态，不启动 provider。
     DisposableEffect(handProvider, handGranted) {
         var handRunning = false
@@ -2842,6 +3124,33 @@ private fun ImmersiveRoot(state: ObservationState) {
                 val leftAim = data.leftAim?.takeIf { it.isReady }
                 val aim = rightAim ?: leftAim
                 val pointingHand = if (rightAim != null) PointingHand.RIGHT else PointingHand.LEFT
+                // 同一帧的真实关节位置同时喂给手势识别；缺失就喂一帧「手不在视野」，
+                // 让丢失宽限按时间推进，而不是被回调频率决定。
+                val rightPoints = data.right?.let { handPointsOf(it) }
+                val leftPoints = data.left?.let { handPointsOf(it) }
+                val active = rightPoints ?: leftPoints
+                val sampleMs = android.os.SystemClock.elapsedRealtime()
+                if (active == null) {
+                    gestureRecognizer.onSample(
+                        HandSample(sampleMs, null, null, null, false, false, false, false),
+                    )?.let { gestureEvents.trySend(it.gesture) }
+                } else {
+                    val sample = HandSample(
+                        tMs = sampleMs,
+                        indexTip = active.indexTip,
+                        thumbTip = active.thumbTip,
+                        palm = active.palm,
+                        pointing = HandGeometry.pointing(active),
+                        pinchingRaw = HandGeometry.pinching(active),
+                        palmFacingCamera = HandGeometry.palmFacingCamera(
+                            active, GESTURE_CAMERA_STAGE, isLeftHand = rightPoints == null,
+                        ),
+                        bothPalmsClose = HandGeometry.palmsClose(
+                            leftPoints?.palm, rightPoints?.palm,
+                        ),
+                    )
+                    gestureRecognizer.onSample(sample)?.let { gestureEvents.trySend(it.gesture) }
+                }
                 // DataProvider 的位姿在 Stage 坐标系；必须转到天球所在的 SpatialView 坐标后再反解。
                 // 根实体未就绪时 aimDirection 返回 null，视为「暂不可用」，不沿用上一帧方向。
                 val dir = aim?.let { holder.aimDirection(it.aimPose.rotation) }
@@ -3063,6 +3372,12 @@ private fun ImmersiveRoot(state: ObservationState) {
     var headReadoutOn by remember { mutableStateOf(true) }
     // 沉浸模式默认只留「星空 + 视线读数 + 准星」；控制台按需展开，避免一圈边框把视野框死。
     var hudExpanded by remember { mutableStateOf(false) }
+    // 首戴 3 分钟脚本的进度（秒）：只用来择句，不驱动任何自动操作。
+    var introElapsed by remember { mutableStateOf(0) }
+    // 民俗层默认关闭；开启后 HUD 常驻标注，见 spec §8.5。
+    var folkloreOn by remember { mutableStateOf(FolkloreStore.load(context)) }
+    // 浪漫模式（双手捧合）：只收起控制台与开场文案，不隐藏读数——隐藏了就没有退出入口。
+    var romanticMode by remember { mutableStateOf(false) }
     // 「只听」的唯一事实源在进程级：独立频谱窗口也能退出，避免两个窗口各记一份。
     val sdrOnly = state.sdrOnly
     var headAnchorEntity by remember { mutableStateOf<Entity?>(null) }
@@ -3092,6 +3407,11 @@ private fun ImmersiveRoot(state: ObservationState) {
     var pointerError by remember { mutableStateOf<String?>(null) }
     val starCardModel = remember { ImmersiveStarCardModel() }
     var starCardEntity by remember { mutableStateOf<Entity?>(null) }
+    // 星象牌：内容由真实天象指纹决定（同一分钟同一站址必得同一张），不随机、不联网。
+    // 关掉即整块面板停用，不在场景里留一张过期的牌。
+    var tarotReading by remember { mutableStateOf<TarotReading?>(null) }
+    var tarotNote by remember { mutableStateOf<String?>(null) }
+    var tarotPanelEntity by remember { mutableStateOf<Entity?>(null) }
 
     fun clearTour() {
         tour = emptyList()
@@ -3339,7 +3659,7 @@ private fun ImmersiveRoot(state: ObservationState) {
 
         // 开场先给一句“这场演示在哪里”，再进入第一站；不是一上来就报参数。
         // 时间来自固定演示星历，必须明确写“演示剧本”，不能冒充此刻真实天象。
-        say("MBDSDR · 演示剧本 · 冬夜 21:30，演示站。猎户座正从东南方升起。")
+        say("MBDSDR · 演示剧本 · 冬夜 21:30，示例站点。猎户座正从东南方升起。")
         wait(5_000)
 
         // 讲解必须跟着「实际指到的那颗星」走：固定星历下有些名星可能在地平线下
@@ -3446,6 +3766,21 @@ private fun ImmersiveRoot(state: ObservationState) {
     val passPhase = PassTrack.phase(passTrack, nowUnix)
     // 新的一条过境（或刷新出空表）就别再显示上一条的「已结束」提示。
     LaunchedEffect(passTrack) { passNote = null }
+    // 工作台「今晚」行点「对准」：只把过境递过来，方位在这里用同一台时钟算
+    // （QA 会把 clock 拨到模拟时间，墙钟算出来的方向在模拟时间里是错的）。
+    LaunchedEffect(state.pendingAimPass) {
+        val pass = state.pendingAimPass ?: return@LaunchedEffect
+        state.pendingAimPass = null
+        val request = PassActions.aimRequest(pass, clock.unix)
+        if (request == null) {
+            passNote = "${pass.name} 已经结束，没有改瞄准；等下一次过境。"
+        } else {
+            aimAz = request.azDeg
+            aimAlt = request.altDeg
+            followHand = false
+            passNote = request.note
+        }
+    }
     // 过境跟随/卫星标记按秒推进，但放在叶子组件里；主体 HUD 只按分钟重组。
     ImmersiveLivePass(
         clock = clock,
@@ -3548,6 +3883,224 @@ private fun ImmersiveRoot(state: ObservationState) {
             )
         }
     }
+    // —— 浪漫叙事层（M7.1 / M7.5）：事实 → 文案。
+    // 只在分钟桶/站址/锁定目标变化时重算；不把手部帧写进来，避免整屏跟着抖动重组。
+    // 星表 141 颗亮星 + 日月行星：一分钟算一次，代价远小于一帧绘制。
+    val storyBodies = remember(nowUnix / 60, lat, lon, baseReady) {
+        val list = ArrayList<SkyBody>(BaseSky.namedInfo.size + 8)
+        if (BaseSky.isLoaded) {
+            for ((name, info) in BaseSky.namedInfo) {
+                val altAz = BaseSky.namedAltAz(name, lat, lon, nowUnix) ?: continue
+                // 星表的中文名是「天狼」这种简称；桥接到牌面口径交给 SkyStory，不在这里改。
+                list += SkyBody(info.zh ?: name, altAz.first)
+            }
+        }
+        for ((body, alt, _) in planetAltAz) list += SkyBody(body.zh, alt)
+        val (sunRa, sunDec) = SolarSystem.sunRaDec(nowUnix)
+        list += SkyBody("太阳", BaseSky.altAz(sunRa, sunDec, lat, lon, nowUnix).first)
+        val (moonRa, moonDec) = SolarSystem.moonRaDec(nowUnix)
+        list += SkyBody("月亮", BaseSky.altAz(moonRa, moonDec, lat, lon, nowUnix).first)
+        list
+    }
+    val storyVisibleTargets = remember(storyBodies) { SkyStory.visibleTargets(storyBodies) }
+    val storyFacts = remember(
+        storyBodies, storyVisibleTargets, nowUnix / 60, lat, lon, siteName,
+        bundleSite?.latDeg, gwSite, lock, gateway.weatherCloudPct,
+    ) {
+        val phase = SolarSystem.moonPhase(nowUnix)
+        SkyStory.facts(
+            siteLabel = siteName,
+            siteIsExample = bundleSite?.latDeg == null && gwSite == null,
+            moonPhaseLabel = phase.zh,
+            moonIlluminationPct = Math.round(phase.illumination * 100).toInt(),
+            planetsKnown = true,
+            visiblePlanets = SkyStory.visiblePlanets(
+                planetAltAz.map { SkyBody(it.first.zh, it.second) },
+            ),
+            cloudKnown = gateway.weatherCloudPct != null,
+            cloudPct = gateway.weatherCloudPct,
+            lstHours = BaseSky.lstDeg(nowUnix, lon) / 15.0,
+            // 锁定标签形如「木星（行星）」；叙事里只要名字，不要括号注脚。
+            targetName = lock?.label?.substringBefore("（"),
+            targetAltDeg = lock?.let { lockAltAz(it, nowUnix, lat, lon)?.first },
+        )
+    }
+    LaunchedEffect(storyFacts) {
+        readoutModel.storyLine = Narrative.tonightLine(storyFacts)
+        // 没锁定目标时不写「抬手指星」的引导；那一行已经由既有提示承担。
+        readoutModel.storyTarget = if (lock != null && storyFacts.targetAltDeg != null) {
+            Narrative.targetLine(storyFacts)
+        } else {
+            null
+        }
+        readoutModel.storyHonesty = Narrative.honestyLine(storyFacts)
+    }
+
+    // 首戴脚本计时：进沉浸后每秒加一，满 3 分钟停表。
+    // 退出沉浸即随组合销毁，不留后台定时器（spec §8.7）。
+    LaunchedEffect(Unit) {
+        while (introElapsed < StoryBeats.TOTAL_SEC) {
+            delay(1_000)
+            introElapsed += 1
+        }
+    }
+    val tonightTourReady = remember(nowUnix / 60, lat, lon) {
+        SkyTour.tonight(nowUnix, lat, lon).isNotEmpty()
+    }
+    val introState = IntroState(
+        baseReady = baseReady,
+        baseFailure = BaseSky.loadFailure,
+        handReady = handStatus.startsWith("手部追踪已就绪"),
+        handReason = handStatus,
+        tourAvailable = tonightTourReady,
+        tarotAvailable = storyVisibleTargets.isNotEmpty(),
+        gatewayPaired = gateway.paired,
+    )
+    val introBeats = remember(storyFacts, introState) {
+        StoryBeats.beats(storyFacts, introState)
+    }
+    LaunchedEffect(introBeats, introElapsed) {
+        readoutModel.introLine = if (StoryBeats.finished(introElapsed)) {
+            null
+        } else {
+            StoryBeats.beatAt(introBeats, introElapsed)?.line
+        }
+    }
+
+    // 民俗层：只在开启时算，关闭时连文案都不生成。
+    // 节气来自太阳黄经，月相沿用事实层，星座名取当前锁定星的星座（不另查库）。
+    val lockedConstellationZh = remember(lock?.starName) {
+        lock?.starName?.let { name ->
+            BaseSky.starConstellation[name]?.let { BaseSky.constellationZh[it] }
+        }
+    }
+    LaunchedEffect(folkloreOn, nowUnix / 60, lat, lon, lock?.starName, lockedConstellationZh) {
+        readoutModel.folkloreLine = if (!folkloreOn) {
+            null
+        } else {
+            val (sunRa, sunDec) = SolarSystem.sunRaDec(nowUnix)
+            val phase = SolarSystem.moonPhase(nowUnix)
+            Folklore.hudLine(
+                Folklore.lines(
+                    eclipticLonDeg = Folklore.eclipticLongitudeDeg(sunRa, sunDec),
+                    moonPhaseZh = phase.zh,
+                    moonIlluminationPct = Math.round(phase.illumination * 100).toInt(),
+                    constellationZh = lockedConstellationZh,
+                ),
+            )
+        }
+    }
+
+    /** 星象牌的输入指纹：同一分钟 + 同一站址 + 同一批可见目标 → 同一张牌。 */
+    fun tarotFingerprint(): SkyFingerprint = SkyFingerprint(
+        minuteBucket = nowUnix / 60,
+        siteKey = SkyStory.siteKey(siteName, lat, lon),
+        visibleTargets = storyVisibleTargets,
+    )
+
+    fun flipTarot() {
+        tarotReading = Tarot.read(tarotFingerprint())
+        tarotNote = null
+    }
+
+    /** 牌面目标 → 真实方位。指不到就如实说，绝不把瞄准挪到一个看不见的方向。 */
+    fun aimAtTarot(target: String) {
+        val altAz = tarotAimAltAz(SkyStory.aimKey(target), nowUnix, lat, lon)
+        if (altAz == null) {
+            tarotNote = "没对准：星表里没有 $target 的坐标。"
+            return
+        }
+        if (altAz.first < 0.0) {
+            tarotNote = "$target 已在您的地平线下（高度 " +
+                Math.round(altAz.first) + "°），此刻指不到。"
+            return
+        }
+        followHand = false
+        followPass = false
+        clearTour()
+        aimAz = altAz.second
+        aimAlt = altAz.first.coerceIn(0.0, 89.0)
+        lock = resolveLockTarget(altAz.second, altAz.first, nowUnix, lat, lon, "星象牌")
+        val pos = "方位 " + String.format(java.util.Locale.US, "%.1f", altAz.second) +
+            "° · 高度 " + String.format(java.util.Locale.US, "%.1f", altAz.first) + "°"
+        // spec §8.4：对准后要显示一句真实读数；有锁定就取星表/星历详情，查不到就不写。
+        val detail = lock?.let { lockDetailText(it, nowUnix) }
+        tarotNote = if (lock != null) {
+            "已对准 $target（$pos），环标在天球上。" + (detail?.let { " $it。" } ?: "")
+        } else {
+            "已转向 $target（$pos）；4° 内没有命名星，未锁定。"
+        }
+    }
+
+    // 手势派发：传感器回调只把事件送进队列，动作统一在 Compose 侧执行，
+    // 保证所有状态修改都发生在组合作用域里（与点按 HUD 完全同一条代码路径）。
+    LaunchedEffect(Unit) {
+        while (true) {
+            val gesture = gestureEvents.receive()
+            when (gesture) {
+                // 捏合 = 确认/翻牌（spec §8.3）：没牌就翻一张，有牌就对牌面目标。
+                Gesture.PINCH -> {
+                    gestureStatus = "手势：捏合"
+                    val reading = tarotReading
+                    if (reading == null) {
+                        flipTarot()
+                        readoutModel.gestureNote =
+                            tarotReading?.let { "星象牌 · " + it.card.nameZh }
+                    } else if (reading.targetVisible) {
+                        aimAtTarot(reading.card.target)
+                        tarotNote?.let { readoutModel.gestureNote = it }
+                    } else {
+                        tarotNote = "这张牌此刻指不到；左右挥手可以翻下一张。"
+                        readoutModel.gestureNote = tarotNote
+                    }
+                }
+                // 挥动 = 下一站 / 下一张牌；都没有时如实说没有导览，不空转。
+                Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT -> {
+                    gestureStatus = if (gesture == Gesture.SWIPE_LEFT) "手势：左挥" else "手势：右挥"
+                    val reading = tarotReading
+                    if (reading != null) {
+                        val next = Tarot.next(tarotFingerprint(), reading.card.id)
+                        tarotReading = next
+                        tarotNote = null
+                        // 牌在右侧面板里，但手的动作要有回执：紧凑 HUD 也报一句。
+                        readoutModel.gestureNote = "星象牌 · " + next.card.nameZh +
+                            if (next.targetVisible) " → " + next.card.target else "（此刻指不到）"
+                    } else if (tour.isNotEmpty()) {
+                        tourIndex = (tourIndex + 1) % tour.size
+                        applyTourStop(tour, tourIndex)
+                        readoutModel.gestureNote = tourNote
+                    } else {
+                        tourNote = "还没有导览：先点「控制台 → 导览」生成今夜的站序。"
+                        readoutModel.gestureNote = tourNote
+                    }
+                }
+                // 张开手掌 = 开工作台；与 HUD 按钮走同一个入口。
+                Gesture.OPEN_PALM -> {
+                    gestureStatus = "手势：张开手掌"
+                    openWorkbench()
+                    // 打开失败时原因原本只在控制台里；手势触发的人看不到控制台，必须回执。
+                    workbenchNote?.let { readoutModel.gestureNote = it }
+                }
+                // 双手捧合 = 浪漫模式：只收起控制台与开场，退出仍是同一手势 + 控制台。
+                Gesture.PRAYER -> {
+                    gestureStatus = "手势：双手捧合"
+                    romanticMode = !romanticMode
+                    hudExpanded = false
+                    if (romanticMode) {
+                        introElapsed = StoryBeats.TOTAL_SEC
+                        readoutModel.modeNote =
+                            "浪漫模式：只留星空与一行读数；双手再捧合退出。"
+                    } else {
+                        readoutModel.modeNote = null
+                    }
+                }
+                // 指向停留已由手部瞄准的 1.2 s 自动锁定承担，这里不重复触发。
+                Gesture.POINT, Gesture.NONE -> Unit
+            }
+        }
+    }
+
+
     // 过境弧线：从自适应轨迹抽稀为最多 12 个弧点，减少天球实体与每帧绘制。
     // 过境结束后不再留着整段弧：没有移动点时，静止的弧容易被误读成「它还在这条线上」。
     val passArc = remember(passTrack, passPhase) {
@@ -4001,6 +4554,44 @@ private fun ImmersiveRoot(state: ObservationState) {
     LaunchedEffect(state.sdrRuntime) {
         readoutModel.sdrLine = SdrRuntimeFormat.line(state.sdrRuntime)
     }
+    // 紧凑 HUD 的 SDR 段：在收报频率；闲置时报下一条真实过境与下行频点。
+    LaunchedEffect(
+        state.sdrRuntime, gateway.nextPassName, gateway.nextPassRiseUnix,
+        gateway.nextPassPeakUnix, gateway.nextPassTrack, gateway.nextPassDownlinkHz,
+        gateway.passesStale, nowUnix / 60,
+    ) {
+        readoutModel.sdrSegment = LinkLine.sdrSegment(
+            running = state.sdrRuntime != null,
+            centerMhzText = state.sdrRuntime?.let { SdrFormat.formatCenterMhz(it.centerHz) },
+            passName = gateway.nextPassName,
+            passRiseUnix = gateway.nextPassRiseUnix,
+            // LOS 由轨迹末点给出：网关侧筛过境也用同一条轨迹，口径一致。
+            passLosUnix = gateway.nextPassTrack.lastOrNull()?.unix ?: 0L,
+            passPeakUnix = gateway.nextPassPeakUnix,
+            downlinkHz = gateway.nextPassDownlinkHz,
+            nowUnix = nowUnix,
+            stale = gateway.passesStale,
+        )
+    }
+    // 链路常驻（SDR/GNSS 时刻都插着）：已配对读桌面硬件段，未配对说明为什么读不到。
+    LaunchedEffect(gateway.paired, gateway.hardwareText, gateway.statusStale, gateway.status) {
+        readoutModel.linkLine = LinkLine.text(
+            paired = gateway.paired,
+            hardwareText = gateway.hardwareText,
+            status = gateway.status,
+            stale = gateway.statusStale,
+        )
+    }
+    // 沉浸 HUD 必须能看到全局错误：默认入口不经过工作台。
+    LaunchedEffect(state.error) {
+        readoutModel.problemLine = state.error
+    }
+    // 手势回执是「刚才那一下做了什么」，不是常驻状态：6 秒后自动让位。
+    LaunchedEffect(readoutModel.gestureNote) {
+        val note = readoutModel.gestureNote ?: return@LaunchedEffect
+        delay(6_000)
+        if (readoutModel.gestureNote == note) readoutModel.gestureNote = null
+    }
     LaunchedEffect(aimLabel, lock) {
         readoutModel.aimLabel = aimLabel
         readoutModel.lock = lock
@@ -4079,12 +4670,47 @@ private fun ImmersiveRoot(state: ObservationState) {
             pointNameplateEntity?.enabled = false
         }
     }
+    LaunchedEffect(tarotReading, tarotPanelEntity, sdrOnly) {
+        // 没有牌就没有面板；只听 SDR 时星空收起，牌也一起收，不留一块黑底浮在空中。
+        tarotPanelEntity?.enabled = tarotReading != null && !sdrOnly
+    }
 
     // 面板收在有限角度内：跟随视线的读数只占下方一条，不铺满 FOV。
     // PICO 设计规范：12sp 只是最小可读字号；沉浸 HUD 要比平面窗口更大。
-    // 600dp 宽保证正文可读；190dp 高只放目标、状态与一行提示，不留空白底板。
-    val headPanelSize = panelSize(820.dp, if (sdrOnly) 96.dp else 154.dp)
+    // 高度按「实际会出现几行附加读数」算，避免叠行时被裁掉半句。
+    val headExtraLines = listOfNotNull(
+        readoutModel.problemLine,
+        readoutModel.introLine,
+        // 开场脚本属于叙事层：水印与那句文案同屏，读完就知道这是叙事不是预测。
+        if (readoutModel.introLine != null) Tarot.WATERMARK else null,
+        readoutModel.storyTarget,
+        readoutModel.folkloreLine,
+        readoutModel.linkLine,
+        readoutModel.modeNote,
+        readoutModel.gestureNote,
+    ).size
+    val headPanelSize = panelSize(
+        820.dp,
+        if (sdrOnly) 96.dp else (172.dp + 22.dp * headExtraLines),
+    )
     val starPanelSize = panelSize(300.dp, 220.dp)
+    // 星象牌：牌面正文 + 常驻水印 + 两个入口；放在视右侧，不挡正前方星空。
+    val tarotPanelSize = panelSize(460.dp, 360.dp)
+    // 牌面旁边带一条真实的过境下行：频点只来自过境目录，查不到就不写（spec §8.4）。
+    // 正处过境窗口时标「正在过境」——同一频点，「现在能收」与「过会儿能收」不同。
+    val tarotLinkHint = remember(
+        gateway.nextPassName, gateway.nextPassDownlinkHz, gateway.passesStale,
+        gateway.nextPassRiseUnix, gateway.nextPassTrack, nowUnix / 60,
+    ) {
+        LinkLine.passLink(
+            gateway.nextPassName,
+            gateway.nextPassDownlinkHz,
+            gateway.passesStale,
+            passRiseUnix = gateway.nextPassRiseUnix,
+            passLosUnix = gateway.nextPassTrack.lastOrNull()?.unix ?: 0L,
+            nowUnix = nowUnix,
+        )
+    }
     // 「指给旁边的人看」名牌沿用 point2 的紧凑尺寸，与上面两块各自独立。
     val pointPanelSize = panelSize(300.dp, 190.dp)
     val statusPanelSize = panelSize(320.dp, 72.dp)
@@ -4107,6 +4733,9 @@ private fun ImmersiveRoot(state: ObservationState) {
                             onEnterSdrOnly = { setSdrOnly(true) },
                             onExitSdrOnly = { setSdrOnly(false) },
                             onOpenWorkbench = { openWorkbench() },
+                            onFlipTarot = { flipTarot() },
+                            onSkipIntro = { introElapsed = StoryBeats.TOTAL_SEC },
+                            onOpenConsole = { hudExpanded = true },
                         )
                     }
                 }
@@ -4147,6 +4776,32 @@ private fun ImmersiveRoot(state: ObservationState) {
                 // 环境切换黑场：贴近相机的一块大面板，替代 Stage 硬切的白闪。
                 AttachmentPanel(6, curtainPanelSize) {
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = curtain)))
+                }
+                // 星象牌：只有翻开后有内容；关掉即让位给星空。
+                AttachmentPanel(7, tarotPanelSize) {
+                    PicoTheme {
+                        ImmersiveTarotCard(
+                            reading = tarotReading,
+                            note = tarotNote,
+                            honesty = readoutModel.storyHonesty,
+                            linkHint = tarotLinkHint,
+                            onAim = {
+                                tarotReading?.takeIf { it.targetVisible }?.let {
+                                    aimAtTarot(it.card.target)
+                                }
+                            },
+                            onNext = {
+                                tarotReading?.let {
+                                    tarotReading = Tarot.next(tarotFingerprint(), it.card.id)
+                                    tarotNote = null
+                                }
+                            },
+                            onClose = {
+                                tarotReading = null
+                                tarotNote = null
+                            },
+                        )
+                    }
                 }
             },
             initial = { content, attachment ->
@@ -4214,6 +4869,19 @@ private fun ImmersiveRoot(state: ObservationState) {
                 content.addEntity(plateRoot)
                 pointNameplateEntity = plateRoot
             }
+            if (tarotPanelEntity == null) {
+                // 相机锚定：牌跟着视线走，但偏到右侧，不压住准星和主 HUD。
+                val anchor = AnchorEntity(AnchorTarget.createCameraTarget())
+                attachment.entity(7)?.let { panel ->
+                    panel.components.set(TransformComponent().apply {
+                        position = Vector3(0.52f, 0.02f, -1.15f)
+                    })
+                    anchor.addChild(panel)
+                    tarotPanelEntity = panel
+                    panel.enabled = false
+                }
+                content.addEntity(anchor)
+            }
             skyBuilt = true
             },
         )
@@ -4237,7 +4905,7 @@ private fun ImmersiveRoot(state: ObservationState) {
         )
         // 这里是世界锚定的细节卡；核心读数已移到相机锚定面板，抬头也能读。
         Text(
-            text = stationStatus + "\n" + trackingStatus + "\n" + commandStatus,
+            text = stationStatus + "\n" + trackingStatus + "\n" + commandStatus + "\n" + gestureStatus,
             modifier = Modifier.align(Alignment.TopEnd).padding(20.dp),
             style = UiType.Body,
             color = UiTokens.Honest,
@@ -4258,7 +4926,14 @@ private fun ImmersiveRoot(state: ObservationState) {
                 color = UiTokens.TextTertiary,
             )
             if (!baseReady) {
-                Text(
+                // 失败必须与「还在解析」区分：不能让人一直等一个不会再出现的星表。
+                BaseSky.loadFailure?.let { failure ->
+                    Text(
+                        text = stringResource(R.string.hud_base_failed, failure),
+                        style = UiType.Body,
+                        color = UiTokens.Danger,
+                    )
+                } ?: Text(
                     text = stringResource(R.string.hud_base_loading),
                     style = UiType.Body,
                     color = UiTokens.Honest,
@@ -4342,6 +5017,8 @@ private fun ImmersiveRoot(state: ObservationState) {
             if (bundleSite?.latDeg == null && gwSite == null && localSite == null) {
                 // 站址文案必须跟天球实际用的站址一致：从 sites[siteIdx] 现取名称与坐标，
                 // 不再写死 0,0 假装天球按 0,0 算。
+                // 站址可以在 HUD 里循环切换示例 A/B/C；文案必须跟着实际用的那个走，
+                // 不能写死 0,0——否则用户切到示例站点 A 后读到的是假的站名。
                 val s = sites[siteIdx]
                 Text(
                     text = stringResource(
@@ -4352,6 +5029,9 @@ private fun ImmersiveRoot(state: ObservationState) {
                     style = UiType.Body,
                     color = UiTokens.Honest,
                 )
+            }
+            readoutModel.storyHonesty?.takeIf { it.isNotBlank() }?.let {
+                Text(text = it, style = UiType.Body, color = UiTokens.Honest)
             }
         }
         }
@@ -4386,6 +5066,13 @@ private fun ImmersiveRoot(state: ObservationState) {
                 ActionChip(text = "收起", on = true, onClick = { hudExpanded = false })
             }
             Hairline()
+            Text(
+                // 手势不是唯一路径，但必须先被人看见；这条守则在控制台常驻。
+                text = "手势：捏合 翻牌/确认 · 张开手掌 工作台 · 左右挥手 下一站/下一张 · " +
+                    "双手捧合 浪漫模式 · 指向停留 锁定星",
+                style = UiType.Micro,
+                color = UiTokens.TextMuted,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(text = stringResource(if (running) R.string.btn_pause else R.string.btn_continue), on = !running, onClick = { running = !running })
                 Pill(text = stringResource(R.string.btn_now), onClick = {
@@ -4412,6 +5099,17 @@ private fun ImmersiveRoot(state: ObservationState) {
                     }
                 })
                 Pill(text = "演示", on = demoRunning, onClick = { demoRunning = true })
+                // 星象牌入口在控制台里也留一份：手势/主 HUD 之外还有冗余路径（判据 23）。
+                Pill(text = "星象牌", on = tarotReading != null, onClick = { flipTarot() })
+                // 民俗层：默认关；开启后 HUD 常驻「民俗层已开启」，只做文化映射。
+                Pill(
+                    text = if (folkloreOn) "民俗层·开" else "民俗层·关",
+                    on = folkloreOn,
+                    onClick = {
+                        folkloreOn = !folkloreOn
+                        FolkloreStore.save(context, folkloreOn)
+                    },
+                )
                 Pill(text = stringResource(if (tour.isEmpty()) R.string.btn_tour else R.string.btn_next_stop), onClick = {
                     if (tour.isEmpty()) {
                         val stops = SkyTour.tonight(nowUnix, lat, lon)
@@ -4689,6 +5387,13 @@ private fun ImmersiveRoot(state: ObservationState) {
                     .withZone(ZoneOffset.UTC)
                     .format(Instant.ofEpochSecond(nextPass.nextPassRiseUnix))
                 val downlinkHz = nextPass.nextPassDownlinkHz
+                // 多链路星没有单一下行：用户在工作台挑了哪条，就按那条算多普勒
+                // （与 SDR 面板共用同一个基准函数）。挑的那条不属于这条过境时
+                // `pickedLinkHzFor` 返回 null——有数比没数更危险。
+                val pickedHz = PassActions.pickedLinkHzFor(
+                    state.pickedLinkPassName, nextPass.nextPassName,
+                    state.pickedLinkHz)
+                val dopplerBase = PassActions.dopplerBaseHz(downlinkHz, pickedHz)
                 // 与 SDR 面板的「本星链路」同一份映射：SSTV → SSTV 图像；
                 // 未知模式仍原样显示，不按默认解调猜。
                 val linkTitle = LinkModeHint
@@ -4700,14 +5405,20 @@ private fun ImmersiveRoot(state: ObservationState) {
                         } else {
                             ""
                         }
-                } ?: " · 下行频点缺测"
+                } ?: pickedHz?.let { hz ->
+                    // 挑过就写清是哪条，而不是继续说「未替你选」——那是自相矛盾。
+                    " · 下行 " + String.format(java.util.Locale.US, "%.4f", hz / 1e6) +
+                        " MHz（你挑的链路）"
+                } ?: PassActions.downlinkUnpickedNote(nextPass.nextPassDownlinkCount)
+                    ?.let { " · $it" }
+                    ?: " · 下行频点缺测"
                 val track = nextPass.nextPassTrack
                 val current = PassTrack.pointAt(track, nowUnix)
                 // 只在轨迹时间范围内报多普勒；范围外夹端点会误导成「此刻」的值。
                 val doppler = if (track.size >= 2 &&
                     nowUnix >= track.first().unix && nowUnix <= track.last().unix
                 ) {
-                    downlinkHz?.let { PassTrack.dopplerHz(track, nowUnix, it) }
+                    dopplerBase?.let { PassTrack.dopplerHz(track, nowUnix, it) }
                 } else {
                     null
                 }
@@ -4829,13 +5540,17 @@ private fun ImmersivePassFreshness(clock: ImmersiveClock, state: GatewayUiState)
     val stale = state.passesStale ||
         (state.passesUpdatedUnix > 0L &&
             unix - state.passesUpdatedUnix > GatewayController.PASSES_TTL_SEC)
+    val freshness = GatewayFormat.freshnessSuffix(
+        unix,
+        state.passesUpdatedUnix,
+        GatewayController.PASSES_TTL_SEC,
+        state.passesStale,
+    ).removePrefix(" · ")
+    // 「数据几秒前」讲的是拉取时间；预报准不准还看 TLE 多旧——两件事都写，
+    // 陈旧结果不谈年龄（旧列表的 TLE 龄不代表现在这份）。
+    val tleAge = if (!stale) PassActions.tleAgeCaption(state.tleAgeHours) else null
     Text(
-        text = GatewayFormat.freshnessSuffix(
-            unix,
-            state.passesUpdatedUnix,
-            GatewayController.PASSES_TTL_SEC,
-            state.passesStale,
-        ).removePrefix(" · "),
+        text = if (tleAge == null) freshness else "$freshness · $tleAge",
         style = UiType.Body,
         color = if (stale) UiTokens.Honest else UiTokens.TextTertiary,
     )
@@ -4845,12 +5560,48 @@ private fun ImmersivePassFreshness(clock: ImmersiveClock, state: GatewayUiState)
  * 相机锚定读数面板的数据源：面板由独立 ComposeView 渲染，
  * 这里用 Compose 状态把站址/SDR/锁定目标同步进去，避免捕获一次性旧值。
  */
+/**
+ * 手势采样用的相机位置（Stage 坐标，米）。
+ *
+ * PICO Stage 原点在游玩区地面中心，站立/坐姿眼高约 1.5 m；这里只用它判
+ * 「掌心法线是否朝向观察者」，不参与指向与测距。**真机需复核**：若用户
+ * 长期远离原点坐姿使用，这个近似会有偏差；偏差只会影响「张开手掌」
+ * 这一个开关类手势，不会影响捏合/挥手/捧合。
+ */
+private val GESTURE_CAMERA_STAGE = Vec3(0f, 1.5f, 0f)
+
+/** 从一帧手部姿态取识别器需要的关键关节；缺任何一个就返回 null（不猜位置）。 */
+private fun handPointsOf(pose: HandPose): HandPoints? {
+    fun vec(index: HandJoint.Index): Vec3? = runCatching {
+        pose.joint(index).position
+    }.getOrNull()?.let { Vec3(it.x, it.y, it.z) }
+
+    val wrist = vec(HandJoint.Index.WRIST) ?: return null
+    val palm = vec(HandJoint.Index.PALM) ?: return null
+    val indexTip = vec(HandJoint.Index.INDEX_TIP) ?: return null
+    val thumbTip = vec(HandJoint.Index.THUMB_TIP) ?: return null
+    val middleTip = vec(HandJoint.Index.MIDDLE_TIP) ?: return null
+    val indexBase = vec(HandJoint.Index.INDEX_METACARPAL) ?: return null
+    val littleBase = vec(HandJoint.Index.LITTLE_METACARPAL) ?: return null
+    return HandPoints(
+        wrist = wrist,
+        palm = palm,
+        indexTip = indexTip,
+        thumbTip = thumbTip,
+        middleTip = middleTip,
+        indexMetacarpal = indexBase,
+        littleMetacarpal = littleBase,
+    )
+}
+
 private class ImmersiveReadoutModel {
     var synced by mutableStateOf(false)
     var siteName by mutableStateOf("—")
     var lat by mutableStateOf(0.0)
     var lon by mutableStateOf(0.0)
     var sdrLine by mutableStateOf("SDR：状态读取中…")
+    /** 紧凑 HUD 的 SDR 段：在收报频率，闲置报下一条过境；由 LinkLine 统一措辞。 */
+    var sdrSegment by mutableStateOf("闲置")
     var baseReady by mutableStateOf(false)
     var aimLabel by mutableStateOf("")
     var lock by mutableStateOf<ImmersiveLock?>(null)
@@ -4863,6 +5614,30 @@ private class ImmersiveReadoutModel {
     /** 只在刚拧过皇冠键的两三秒内显示沉浸度，不常驻占着 HUD。 */
     var crownHint by mutableStateOf(false)
     var modeNote by mutableStateOf<String?>(null)
+    /**
+     * 全局错误（档案/回放/加载）在沉浸 HUD 的投影。
+     *
+     * 沉浸模式是默认入口；错误只在工作台显示，等于默认路径上看不到原因
+     * （spec §6 判据 16 的欠账）。这里只做投影，不在这里改错误本身。
+     */
+    var problemLine by mutableStateOf<String?>(null)
+    /** 「今夜」一行（月相/照亮/可见行星）；由事实层直接生成，缺测写未知。 */
+    var storyLine by mutableStateOf<String?>(null)
+    /** 当前锁定目标的叙事行；没锁定就没有这一行。 */
+    var storyTarget by mutableStateOf<String?>(null)
+    /** 缺测清单；常驻但只在有缺项时非空，HUD 与星象牌都读同一份。 */
+    var storyHonesty by mutableStateOf<String?>(null)
+    /** 首戴 3 分钟脚本的当前一句；开场结束或用户跳过后为 null。 */
+    var introLine by mutableStateOf<String?>(null)
+    /** 民俗层摘要（含常驻标注）；关闭时为 null，HUD 不出现任何民俗字样。 */
+    var folkloreLine by mutableStateOf<String?>(null)
+    /**
+     * 链路一行（SDR/GNSS/租约）：来自桌面 `/status` 的硬件段，不含站址坐标。
+     * 未配对时也写「GNSS 状态不可读」，不让缺失被误读成「一切正常」。
+     */
+    var linkLine by mutableStateOf<String?>(null)
+    /** 手势动作的瞬时回执；6 秒后自动消失，不与常驻读数抢位置。 */
+    var gestureNote by mutableStateOf<String?>(null)
 }
 
 /** 星信息卡的数据模型：世界锚定面板只读这些字段，避免面板自己算天球。 */
@@ -4947,6 +5722,34 @@ private fun lockAltAz(
             ?.let { it.raDeg to it.decDeg } ?: return null
     }
     return BaseSky.altAz(raDec.first, raDec.second, lat, lon, unix)
+}
+
+/**
+ * 星象牌的指向键 → 此刻的真实方位/高度。
+ *
+ * `body:<id>` 走太阳系星历，`star:<星表中文名>` 走星表；任何一步缺测都返回 null，
+ * 调用方据此说「指不到」，不拿别的目标的位置顶替。
+ */
+private fun tarotAimAltAz(
+    key: String,
+    unix: Long,
+    lat: Double,
+    lon: Double,
+): Pair<Double, Double>? {
+    val kind = key.substringBefore(':')
+    val name = key.substringAfter(':')
+    if (kind == "body") {
+        val raDec = when (name) {
+            "sun" -> SolarSystem.sunRaDec(unix)
+            "moon" -> SolarSystem.moonRaDec(unix)
+            else -> SolarSystem.planets(unix).firstOrNull { it.id == name }
+                ?.let { it.raDeg to it.decDeg } ?: return null
+        }
+        return BaseSky.altAz(raDec.first, raDec.second, lat, lon, unix)
+    }
+    // 星表里按拉丁名索引；中文名先查回拉丁名，查不到再按原样试一次。
+    val latin = BaseSky.namedZh[name] ?: name
+    return BaseSky.namedAltAz(latin, lat, lon, unix)
 }
 
 /** 当前瞄准方向能锁定的命名星/行星；4° 内没有就返回 null，不硬凑。 */
@@ -5056,6 +5859,9 @@ private fun ImmersiveHeadReadout(
     onEnterSdrOnly: () -> Unit,
     onExitSdrOnly: () -> Unit,
     onOpenWorkbench: () -> Unit,
+    onFlipTarot: () -> Unit,
+    onSkipIntro: () -> Unit,
+    onOpenConsole: () -> Unit,
 ) {
     if (sdrOnly) {
         Row(
@@ -5153,6 +5959,29 @@ private fun ImmersiveHeadReadout(
                 tone = UiTokens.TextSecondary,
                 onClick = onOpenWorkbench,
             )
+            // 星象牌：只在事实层有目标时才有意义，但入口常驻——
+            // 至少要知道「这一步能做什么」，翻开后有没有可指目标是牌面自己的事。
+            HudPill(
+                text = "星象牌",
+                tone = UiTokens.TextMuted,
+                onClick = onFlipTarot,
+            )
+            // 控制台：导览/校准/站点切换/民俗层开关都在里面。
+            // 之前 `hudExpanded` 从没有入口置 true，等于整块控制台不可达；
+            // 这个胶囊就是它唯一的入口，不能省。
+            HudPill(
+                text = "控制台",
+                tone = UiTokens.TextMuted,
+                onClick = onOpenConsole,
+            )
+            // 开场脚本不阻塞操作：随时可以一整段跳过，回到常驻读数。
+            if (model.introLine != null) {
+                HudPill(
+                    text = "跳过",
+                    tone = UiTokens.TextMuted,
+                    onClick = onSkipIntro,
+                )
+            }
             // 帮助：随时重看「这台头显能做什么」与手势提示；看过不再自动出现。
             HudPill(
                 text = stringResource(R.string.hud_help_pill),
@@ -5168,11 +5997,67 @@ private fun ImmersiveHeadReadout(
             // 进工作台查看，避免把 HUD 写成一行调试日志。
             text = model.siteName + "   ·   月 " + Math.round(moonAlt) + "° / " +
                 Math.round(moonPhase.illumination * 100) + "%   ·   " +
-                model.sdrLine.removePrefix("SDR："),
+                model.sdrSegment,
             style = UiType.Body,
             color = UiTokens.TextSecondary,
             maxLines = 1,
         )
+        // 开场脚本优先占「一句叙事」的位置；结束后自动让位给常驻的「今夜」一行。
+        // 一屏只留一句叙事（spec §8.1），不叠两段文案。
+        (model.introLine ?: model.storyLine)?.takeIf { it.isNotBlank() }?.let { line ->
+            // 每个数字都来自事实层；缺测时写「未知」，不按晴天假设。
+            Text(
+                text = line,
+                style = if (model.introLine != null) UiType.Body else UiType.Micro,
+                color = if (model.introLine != null) UiTokens.TextSecondary else UiTokens.TextTertiary,
+                maxLines = 2,
+            )
+            if (model.introLine != null) {
+                // 叙事层水印：开场脚本期间常驻，不在任何分支里被省掉（spec §8.1）。
+                Text(
+                    text = Tarot.WATERMARK,
+                    style = UiType.Micro,
+                    color = UiTokens.TextMuted,
+                    maxLines = 1,
+                )
+            }
+        }
+        model.storyTarget?.takeIf { it.isNotBlank() }?.let { line ->
+            Text(
+                text = line,
+                style = UiType.Micro,
+                color = UiTokens.Honest,
+                maxLines = 1,
+            )
+        }
+        model.folkloreLine?.takeIf { it.isNotBlank() }?.let { line ->
+            // 民俗层是可选文化层：开启后常驻标注，关闭时不出现任何字样。
+            Text(
+                text = line,
+                style = UiType.Micro,
+                color = UiTokens.TextTertiary,
+                maxLines = 1,
+            )
+        }
+        model.linkLine?.takeIf { it.isNotBlank() }?.let { line ->
+            // SDR/GNSS 时刻插着：链路一行常驻，未配对时也写清为什么读不到 GNSS。
+            Text(
+                text = line,
+                style = UiType.Micro,
+                color = UiTokens.TextMuted,
+                maxLines = 2,
+            )
+        }
+        model.problemLine?.takeIf { it.isNotBlank() }?.let { problem ->
+            // 沉浸是默认入口：档案/回放/加载失败必须在这里就能读到原因，
+            // 而不是要求用户先进工作台（spec §6 判据 16）。
+            Text(
+                text = "⚠ $problem",
+                style = UiType.Body,
+                color = UiTokens.Danger,
+                maxLines = 2,
+            )
+        }
         // 皇冠是平台级控制（Progressive 样式），两种模式下都能拧；
         // 只要用户真的拧动过就短暂显示当前值，不再只在「现实」模式里提示。
         if (model.crownHint) {
@@ -5189,10 +6074,11 @@ private fun ImmersiveHeadReadout(
         }
         if (model.synced && !model.baseReady) {
             Text(
-                text = "星表加载中，星名稍后补齐。",
+                text = BaseSky.loadFailure?.let { "星表加载失败：$it" }
+                    ?: "星表加载中，星名稍后补齐。",
                 style = UiType.Micro,
-                color = UiTokens.Honest,
-                maxLines = 1,
+                color = if (BaseSky.loadFailure != null) UiTokens.Danger else UiTokens.Honest,
+                maxLines = 2,
             )
         }
         model.modeNote?.let {
@@ -5233,6 +6119,10 @@ private fun ImmersiveHeadReadout(
                     )
                 }
             }
+        }
+        model.gestureNote?.takeIf { it.isNotBlank() }?.let {
+            // 手势回执：6 秒后自动消失；常驻模式提示仍走上面的 modeNote。
+            Text(text = it, style = UiType.Micro, color = UiTokens.Selected, maxLines = 2)
         }
         val currentLock = model.lock
         var showGestureHint by remember { mutableStateOf(!WelcomeMemory.gestureHintSeen) }
@@ -5288,6 +6178,90 @@ private fun ImmersiveHeadReadout(
  * 世界锚定的星信息卡：面板实体挂在选中星方向，用户转头时它留在天球上。
  * 字段由 [ImmersiveStarCardModel] 填好，面板本身不算天球，避免和主 HUD 两套读数。
  */
+/**
+ * 星象牌：一张真实目标绑定的牌 + 一句诗 + 一个能立刻做的动作。
+ *
+ * 三条边界在这里也必须成立：
+ * - 水印常驻，和正文分开显示，不让「叙事娱乐」被文案层吃掉；
+ * - 目标不可见时不提供「对准」按钮，改用文字说明此刻没有可指目标；
+ * - 缺测清单（[honesty]）照实列出，不因为牌面好看就把未知藏起来。
+ */
+@Composable
+private fun ImmersiveTarotCard(
+    reading: TarotReading?,
+    note: String?,
+    honesty: String?,
+    linkHint: String?,
+    onAim: () -> Unit,
+    onNext: () -> Unit,
+    onClose: () -> Unit,
+) {
+    if (reading == null) return
+    Column(
+        modifier = Modifier.fillMaxSize()
+            .clip(RoundedCornerShape(18.dp))
+            .background(UiTokens.Panel)
+            .border(1.dp, UiTokens.Hairline, RoundedCornerShape(18.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "星象牌 · " + reading.card.nameZh,
+            style = UiType.Title,
+            color = UiTokens.TextPrimary,
+            maxLines = 1,
+        )
+        Text(
+            text = reading.card.poem,
+            style = UiType.Body,
+            color = UiTokens.TextSecondary,
+            maxLines = 2,
+        )
+        Text(
+            text = reading.text,
+            style = UiType.Body,
+            color = UiTokens.TextSecondary,
+            maxLines = 4,
+        )
+        Text(
+            text = reading.watermark,
+            style = UiType.Micro,
+            color = UiTokens.Honest,
+            maxLines = 1,
+        )
+        honesty?.takeIf { it.isNotBlank() }?.let {
+            Text(text = it, style = UiType.Micro, color = UiTokens.TextTertiary, maxLines = 2)
+        }
+        linkHint?.takeIf { it.isNotBlank() }?.let {
+            // 频点来自过境目录而不是牌面：写明出处，避免读成「牌说用这个频率」。
+            Text(
+                text = it + "（来自过境目录，不是牌面预测）",
+                style = UiType.Micro,
+                color = UiTokens.TextMuted,
+                maxLines = 2,
+            )
+        }
+        note?.takeIf { it.isNotBlank() }?.let {
+            Text(text = it, style = UiType.Micro, color = UiTokens.Honest, maxLines = 2)
+        }
+        Spacer(Modifier.height(2.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (reading.targetVisible) {
+                ActionChip(
+                    text = "对准 " + reading.card.target,
+                    on = true,
+                    onClick = onAim,
+                )
+            } else {
+                ActionChip(text = "此刻指不到", on = false, onClick = {})
+            }
+            // 挥手的冗余入口：控制器/鼠标/触控用户同样能翻下一张。
+            ActionChip(text = "下一张", on = false, onClick = onNext)
+            ActionChip(text = "收起", on = false, onClick = onClose)
+        }
+    }
+}
+
 @Composable
 private fun ImmersiveStarCard(model: ImmersiveStarCardModel) {
     if (!model.visible) return

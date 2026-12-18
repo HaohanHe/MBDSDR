@@ -29,7 +29,9 @@ from startup_paths import (  # noqa: E402  (先修 sys.path 再导入同目录�
     persistent_log_note as _persistent_log_note,
     probe_dir_writable_async,
     program_dir as _program_dir,
+    open_log_append as _open_log_append,
     runtime_dll_report,
+    rotate_log_if_needed as _rotate_log_if_needed,
     startup_log_path as _startup_log_path,
 )
 
@@ -347,6 +349,8 @@ def _deferred_import_worker(plan: list[str], results) -> None:
             importlib.import_module(module)
             results.put((module, None))
         except Exception as exc:  # noqa: BLE001 - 加载失败要如实报出，不能崩
+            _append_startup_log(
+                f"[selfcheck] 延后导入失败：{module}: {type(exc).__name__}: {exc}")
             results.put((module, f"{type(exc).__name__}: {exc}"))
 
 
@@ -462,6 +466,8 @@ def _run_import_probe(spec: str) -> int:
             importlib.import_module(name)
             line = f"[probe] OK {name}"
         except Exception as exc:  # noqa: BLE001 - 任何导入失败都要如实报出
+            _append_startup_log(
+                f"[probe] 导入异常：{name}: {type(exc).__name__}: {exc}")
             failed.append(name)
             line = f"[probe] FAIL {name}: {type(exc).__name__}: {exc}"
         if stream is not None:
@@ -609,11 +615,13 @@ def _qt_platform_plugin_problem() -> str | None:
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
         candidates.append(os.path.join(meipass, "PySide6", "plugins", "platforms"))
+        candidates.append(os.path.join(meipass, "PySide6", "Qt", "plugins", "platforms"))
         candidates.append(os.path.join(meipass, "platforms"))
     try:
         import PySide6 as _pyside
-        candidates.append(os.path.join(
-            os.path.dirname(_pyside.__file__), "plugins", "platforms"))
+        base = os.path.dirname(_pyside.__file__)
+        candidates.append(os.path.join(base, "plugins", "platforms"))
+        candidates.append(os.path.join(base, "Qt", "plugins", "platforms"))
     except ImportError:
         pass
     for var in ("QT_QPA_PLATFORM_PLUGIN_PATH", "QT_PLUGIN_PATH"):
@@ -621,12 +629,24 @@ def _qt_platform_plugin_problem() -> str | None:
         if value:
             candidates.append(value)
             candidates.append(os.path.join(value, "platforms"))
-    # 只认「这次真正要用的平台」：默认 windows 就必须有 qwindows.dll；
+    # 只认「这次真正要用的平台」：默认 Windows 就必须有 qwindows.dll，
     # 不能因为包里还躺着 qoffscreen/qminimal 就放行（Qt 仍会 abort 成英文弹窗）。
-    requested = (os.environ.get("QT_QPA_PLATFORM") or "windows").strip().lower()
-    requested = requested.split(":", 1)[0] or "windows"
-    plugin_name = "qwindows.dll" if requested in ("windows", "win32") \
-        else f"q{requested}.dll"
+    if sys.platform == "darwin":
+        default_platform = "cocoa"
+    elif sys.platform.startswith("win"):
+        default_platform = "windows"
+    else:
+        default_platform = "xcb"
+    requested = (os.environ.get("QT_QPA_PLATFORM") or default_platform).strip().lower()
+    requested = requested.split(":", 1)[0] or default_platform
+    if requested in ("windows", "win32"):
+        plugin_name = "qwindows.dll"
+    elif sys.platform == "darwin":
+        plugin_name = f"libq{requested}.dylib"
+    elif sys.platform.startswith("win"):
+        plugin_name = f"q{requested}.dll"
+    else:
+        plugin_name = f"libq{requested}.so"
     for directory in candidates:
         try:
             names = {name.lower() for name in os.listdir(directory)}
@@ -634,9 +654,13 @@ def _qt_platform_plugin_problem() -> str | None:
             continue
         if plugin_name in names:
             return None
+    if sys.platform.startswith("win"):
+        return (f"缺少 Qt 平台插件 platforms/{plugin_name}（当前平台 {requested}）。\n"
+                "常见原因：安装包没解压完整，或只拷贝了 MBDSDR.exe。\n"
+                "修复：重新解压完整安装包，_internal 目录必须与 exe 放在一起。")
     return (f"缺少 Qt 平台插件 platforms/{plugin_name}（当前平台 {requested}）。\n"
-            "常见原因：安装包没解压完整，或只拷贝了 MBDSDR.exe。\n"
-            "修复：重新解压完整安装包，_internal 目录必须与 exe 放在一起。")
+            "常见原因：PySide6 安装不完整。\n"
+            "修复：pip install -r desktop/requirements.txt 后重试。")
 
 
 def _ensure_stdio_for_pythonw():
@@ -659,7 +683,10 @@ def _ensure_stdio_for_pythonw():
             path = ""
         if path:
             try:
-                return open(path, "a", encoding="utf-8", errors="replace")
+                # 上一代日志超限先滚成 .1：打包版 stderr 在整个进程生命周期里
+                # 都指向这个文件，只在打开前滚一次，会话内的增长由下次启动兜住。
+                _rotate_log_if_needed(path)
+                return _open_log_append(path)
             except OSError:
                 pass
         # 日志落点都不可用 → 黑洞兜底
@@ -706,8 +733,11 @@ def _report_runtime_dlls() -> None:
     """启动自检：运行期 DLL 存在性检查。
 
     打包版缺 ``_internal`` 里的 DLL 时，用户看到的是 ``0xC0000135`` / 窗口一闪，
-    这里提前用中文说明「缺哪个运行库、怎么修」。
+    这里提前用中文说明「缺哪个运行库、怎么修」。DLL 布局只存在于 Windows 打包版，
+    macOS/Linux 上跳过，避免把 Windows 文件名误报成缺失。
     """
+    if not sys.platform.startswith("win"):
+        return
     report = runtime_dll_report()
     missing = report["missing_packaged"]
     if missing:
@@ -1107,8 +1137,8 @@ def main():
     if splash is not None:
         try:
             splash.finish(window)
-        except Exception:  # noqa: BLE001 - 收尾失败不得拦启动
-            pass
+        except Exception as _splash_ex:  # noqa: BLE001 - 收尾失败不得拦启动
+            _append_startup_log(f"[mbdsdr] splash 收尾失败，忽略: {_splash_ex}")
 
     # scipy 私有子树的真 import 放到首帧之后（_start_deferred_imports 钉在主窗
     # 首个 Paint 派发完毕之后才起工作线程）：实测首次导入 1.0–1.3 s，压在首帧前

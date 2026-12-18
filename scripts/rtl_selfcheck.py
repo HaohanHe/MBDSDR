@@ -13,12 +13,21 @@ RTL-SDR 一键硬件自检（MBDSDR）
 
 每一级输出 PASS/FAIL/WARN，任何一级失败都给出可操作的修复建议。
 不依赖 matplotlib 也能跑（只打印数值）；装了 matplotlib 会存频谱 PNG。
+
+退出码（三态，别把「没跑到」读成「棒坏了」）::
+
+    0  自检跑完且判据通过
+    1  自检跑完但判据失败（采样/频谱/信噪比不达标）
+    2  判据没跑到：缺 numpy、没有可用设备（未插/被占用/缺驱动）、参数非法
 """
 
 import argparse
+import logging
 import sys
 import time
 import os
+
+logger = logging.getLogger(__name__)
 
 # 允许从仓库根目录直接运行
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -54,7 +63,9 @@ def check_dependencies(args):
         import numpy  # noqa: F401
         ok(f"numpy 已安装（{numpy.__version__}）")
         have["numpy"] = True
-    except Exception:
+    except Exception as e:
+        # 已按 FAIL 记录到检查项（numpy 是唯一硬依赖），日志补导入失败原文
+        logger.debug("rtl_selfcheck numpy 导入失败: %s", e)
         fail("未安装 numpy：pip install numpy")
         have["numpy"] = False
 
@@ -152,11 +163,23 @@ def acquire_and_analyze(backend, args, have):
     backend.set_agc(True)
     if args.ppm:
         backend.set_ppm(args.ppm)
-    # 调频广播段以外，direct sampling 仅在 <24MHz 时提示
+    # 调频广播段以外，direct sampling 仅在 <24MHz 时启用；分支按 --branch 走，
+    # 不替用户写死（历史上这里写死 "q" 而报警文案让人「改 --branch i」——
+    # 那个参数根本没被读过，是死参数）。
     if freq < 24_000_000:
-        ds = backend.set_direct_sampling("q")
+        branch = str(getattr(args, "branch", "q") or "q").strip().lower()
+        if branch not in ("i", "q"):
+            fail(f"--branch 只能是 i 或 q，收到 {args.branch!r}")
+            return False
+        ds = backend.set_direct_sampling(branch)
         if ds:
-            warn("频率低于 24MHz，已尝试开启 direct sampling(Q)；若无信号可改 --branch i 或需上变频器")
+            other = "i" if branch == "q" else "q"
+            warn(f"频率低于 24MHz，已开启 direct sampling({branch.upper()})；"
+                 f"若无信号可改 --branch {other} 或需上变频器")
+        else:
+            # 说清「没开成」而不是让用户以为已经开了
+            warn(f"频率低于 24MHz，但 direct sampling({branch.upper()}) 没开成："
+                 f"该棒可能不支持或驱动不接受；先按无直采排查")
     ok(f"中心频率 {freq/1e6:.3f} MHz，采样率 {rate/1e6:.3f} MS/s，AGC 开，ppm={args.ppm}")
 
     n = args.samples
@@ -165,6 +188,8 @@ def acquire_and_analyze(backend, args, have):
     try:
         samples = backend.read_samples(n)
     except Exception as e:
+        # 采样失败已按 FAIL 记录，日志补原始异常（区分驱动/占用/参数越界）
+        logger.debug("rtl_selfcheck 采样抛异常: %s: %s", type(e).__name__, e)
         fail(f"采样抛异常：{e}")
         return False
     dt = time.time() - t0
@@ -244,7 +269,7 @@ def acquire_and_analyze(backend, args, have):
     return True
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description="RTL-SDR 一键硬件自检")
     ap.add_argument("--freq", type=float, default=98_000_000, help="中心频率 Hz，默认 98MHz(FM)")
     ap.add_argument("--rate", type=float, default=2_400_000, help="采样率 Hz，默认 2.400 MS/s")
@@ -252,9 +277,10 @@ def main():
     ap.add_argument("--index", type=int, default=0, help="设备序号")
     ap.add_argument("--tcp", type=str, default="", help="rtl_tcp 地址 host:port，例如 127.0.0.1:1234")
     ap.add_argument("--samples", type=int, default=1_000_000, help="采样点数，默认 100 万")
-    ap.add_argument("--branch", type=str, default="q", help="HF 直采分支 i/q")
+    ap.add_argument("--branch", type=str.lower, choices=("i", "q"), default="q",
+                    help="HF 直采分支 i/q（低于 24MHz 时才生效）")
     ap.add_argument("--save", action="store_true", help="保存 IQ(npy) 与频谱图")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     print("MBDSDR RTL-SDR 自检")
     have = check_dependencies(args)
@@ -264,7 +290,12 @@ def main():
 
     backend = open_device(args)
     if backend is None:
-        sys.exit(1)
+        # 「没插棒 / 被占用」是**判据没跑到**，不是判据失败：与「插上了但自检
+        # 不过」必须分开（后者才是 1）。自动化脚本靠退出码分辨这两种真相。
+        print("\n=== 结论 ===")
+        print("本机没有可用的 RTL-SDR（未插、被占用或缺驱动）：这是"
+              "「判据没跑到」，不是「棒坏了」。")
+        sys.exit(2)
     try:
         good = acquire_and_analyze(backend, args, have)
     finally:

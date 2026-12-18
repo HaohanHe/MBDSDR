@@ -11,8 +11,10 @@ passes_leo.py — 全量过境表（LEO 过滤）
   python passes_leo.py --hours 24 --min-alt 30
   python passes_leo.py --json              # 机器可读 JSON（stdout 纯 JSON）
 """
-import argparse, glob, os, re, sys
+import argparse, glob, logging, os, re, sys
 from datetime import datetime, timedelta, timezone
+
+logger = logging.getLogger(__name__)
 
 import numpy as np
 from skyfield.api import load, EarthSatellite, Topos
@@ -70,8 +72,9 @@ def load_all():
                         if nid not in seen:
                             seen.add(nid)
                             sats.append((n.strip(), EarthSatellite(l1, l2, n.strip())))
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        # 坏 TLE 跳过（该星不进表），哪一行坏了必须留痕
+                        logger.debug("passes_leo 跳过坏 TLE %s (%s): %s", fn, nid, exc)
                     i += 3
                 else:
                     i += 1
@@ -98,8 +101,9 @@ def compute(sats, ts, gs, hours, min_alt, step=20.0):
                 los = t0[g[-1]].utc_datetime().replace(tzinfo=None)
                 res.append((aos, los, float(ad[imax]), float(az.degrees[imax]),
                             float(dk[imax]), name))
-        except Exception:
-            pass
+        except Exception as exc:
+            # 单星过境算不出来就跳过（该星不进表），星名与原因必须留痕
+            logger.debug("passes_leo 单星过境计算失败，跳过 %s: %s", name, exc)
     res.sort(key=lambda r: r[0])
     return now, res
 

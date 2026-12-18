@@ -81,7 +81,7 @@ void VnaTraceWidget::paintEvent(QPaintEvent*) {
                                   : x0 + (x1 - x0) * double(i) / double(n - 1);
         line << QPointF(x, yOf(y_[i]));
     }
-    QColor trace(QString::fromUtf8(tokens::kRssiTrendColor));
+    QColor trace{QString::fromUtf8(tokens::kRssiTrendColor)};
     trace.setAlphaF(0.9);
     p.setPen(QPen(trace, 1.2));
     p.setBrush(Qt::NoBrush);
@@ -165,7 +165,7 @@ void VnaSmithWidget::paintEvent(QPaintEvent*) {
     // S11 trajectory
     QPolygonF line;
     for (auto& g : s11_) line << toXY(g);
-    QColor trace(QString::fromUtf8(tokens::kRssiTrendColor));
+    QColor trace{QString::fromUtf8(tokens::kRssiTrendColor)};
     trace.setAlphaF(0.95);
     p.setPen(QPen(trace, 1.4));
     p.drawPolyline(line);

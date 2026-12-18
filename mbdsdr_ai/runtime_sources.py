@@ -27,11 +27,14 @@ GNSS → 时间/站址的接线有两条显式入口：读监视器的
 from __future__ import annotations
 
 import copy
+import logging
 import math
 import threading
 import time
 from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
+
+logger = logging.getLogger(__name__)
 
 try:
     from .gnss_timestamps import (
@@ -96,6 +99,68 @@ def _normalize_antenna(value: Any) -> str:
     return s if s in _ANTENNA_STATES else "unknown"
 
 
+def _gnss_satellites(value: Any) -> Optional[int]:
+    """卫星数只认**非负整数**；``3.7`` / ``-1`` / ``True`` / NaN 一律 None。
+
+    以前这里用 ``int(data["satellites"])`` 直接截断：``3.7`` 会变成
+    ``3``，读起来就是一个「确认过」的整数——比缺测更坏。下游三端（桌面
+    文本、Flutter、头显）都以「非负整数」为可信门，源头先按同一口径拦，
+    信封里就不会先产出假整数再靠客户端补救。
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    v = _finite(value)
+    if v is None or v < 0 or not v.is_integer():
+        return None
+    return int(v)
+
+
+def _gnss_hdop(value: Any) -> Optional[float]:
+    """HDOP 只认 ``(0, +∞)`` 的有限值；``0`` / 负数 / NaN / Inf 一律 None。
+
+    HDOP 为 0 在 NMEA 里不是「精度无限好」，而是没有可用解；负数更不可能。
+    原样放行会让界面把它显示成「极佳精度」，与诚实口径相反。
+    """
+    v = _finite(value)
+    if v is None or v <= 0:
+        return None
+    return v
+
+
+def _gnss_fix_quality(value: Any) -> Optional[int]:
+    """NMEA ``fix_quality`` 归一：只认 0..8 的整数，其余（含缺测/布尔）→ None。
+
+    0 是「接收机报了、但说无有效定位」，与 None（没报）语义不同，都要保留；
+    越界/非整数属解析垃圾，按未报处理，不猜成 GPS。
+    """
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, float) and not value.is_integer():
+        return None
+    try:
+        quality = int(value)
+    except (TypeError, ValueError):
+        return None
+    return quality if 0 <= quality <= 8 else None
+
+
+def _gnss_fix_type(value: Any) -> Optional[int]:
+    """NMEA GSA 定位维度归一：只认 1/2/3，其余（含缺测/布尔/0）→ None。
+
+    0 不是 GSA 的合法 mode2（有的模块在无解时填 0），按「没报」处理；
+    1（无定位）是接收机的明确结论，要原样带走，不能被当成缺测吞掉。
+    """
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, float) and not value.is_integer():
+        return None
+    try:
+        dim = int(value)
+    except (TypeError, ValueError):
+        return None
+    return dim if dim in (1, 2, 3) else None
+
+
 def _iso_utc(ts: Any) -> Optional[str]:
     """Unix 秒 → ``YYYY-MM-DDTHH:MM:SSZ``；非法/缺失返回 None。"""
     v = _finite(ts)
@@ -121,12 +186,14 @@ def _call_or_value(obj: Any, name: str) -> Any:
         return None
     try:
         attr = getattr(obj, name)
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 快照读取失败按缺失处理
+        logger.debug("读取属性 %s 失败，按 None 返回: %s", name, e)
         return None
     if callable(attr):
         try:
             return attr()
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 回调失败按缺失处理
+            logger.debug("调用 %s() 失败，按 None 返回: %s", name, e)
             return None
     return attr
 
@@ -138,12 +205,14 @@ def _read_connected(obj: Any) -> bool:
     for name in ("is_connected", "connected"):
         try:
             attr = getattr(obj, name)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 试下一个连接态字段
+            logger.debug("探测连接态属性 %s 失败，试下一个: %s", name, e)
             continue
         if callable(attr):
             try:
                 attr = attr()
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 试下一个连接态字段
+                logger.debug("调用 %s() 读连接态失败，试下一个: %s", name, e)
                 continue
         if attr is not None:
             return bool(attr)
@@ -161,7 +230,8 @@ def _read_reconnect(sdr: Any) -> Dict[str, Any]:
         return out
     try:
         raw = getter()
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 读不到重连态就给完整空态
+        logger.debug("读取 SDR 重连状态失败，按空态返回: %s", e)
         return out
     if not isinstance(raw, Mapping):
         return out
@@ -205,6 +275,17 @@ def _as_mapping(obj: Any) -> Dict[str, Any]:
         "antenna": ("antenna",),
         "satellites": ("satellites", "sats", "numsats"),
         "hdop": ("hdop",),
+        # 运动学与时间：工具描述承诺了「速度/航向/UTC」，快照不投递就等于
+        # 承诺了却永远拿不到。0 节/0° 是有意义的读数，缺测仍要留 None。
+        "speed_kmh": ("speed_kmh", "speed"),
+        "course_deg": ("course_deg", "course"),
+        "utc_datetime": ("utc_datetime",),
+        # NMEA GGA 第 6 字段：定位解类型（1=GPS / 4=RTK固定 / 5=RTK浮动 / 6=DR…）。
+        # 只投递，不改判：0 与缺测都照实带出去，由展示层决定怎么说。
+        "fix_quality": ("fix_quality", "quality"),
+        # NMEA GSA 的 mode2：1=无 / 2=2D / 3=3D。2D 解只有平面约束，
+        # 高度不是解算值——投递它，展示层才能给「海拔」加对限定语。
+        "fix_type": ("fix_type", "fix_dim"),
     }
     for key, names in aliases.items():
         for name in names:
@@ -212,7 +293,8 @@ def _as_mapping(obj: Any) -> Dict[str, Any]:
                 if hasattr(obj, name):
                     out[key] = getattr(obj, name)
                     break
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 跳过坏字段，继续下一个别名
+                logger.debug("读取字段 %s 失败，跳过该别名: %s", name, e)
                 continue
     return out
 
@@ -255,7 +337,8 @@ def _combine_nmea(utc_time: Any, date: Any) -> Optional[datetime]:
         except ImportError:  # 包外直接运行时降级
             from gnss_timestamps import combine_nmea_time_date  # type: ignore
         return _coerce_datetime(combine_nmea_time_date(utc_time, date))
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 时间缺失按未知处理，不猜日期
+        logger.debug("NMEA 时间组合失败，按缺失处理: %s", e)
         return None
 
 
@@ -287,15 +370,16 @@ def _rmc_datetime(rmc: str) -> Optional[datetime]:
         dt = nmea_log_to_utc_datetime([rmc])
         if dt is not None:
             return _coerce_datetime(dt)
-    except Exception:
-        pass
+    except Exception as e:
+        # 第一解析器失败不是错误（下面还有第二解析器），但两条都失败时要能查因。
+        logger.debug("RMC 时间第一解析器失败（改用 parse_gnss_rmc）: %s", e)
     try:
         from .new_spacetime import parse_gnss_rmc
         info = parse_gnss_rmc(rmc)
         if info and info.get("valid"):
             return _coerce_datetime(info.get("utc_time"))
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("RMC 时间第二解析器失败（本帧时间不可锚定）: %s", e)
     return None
 
 
@@ -322,7 +406,8 @@ def _gnss_datetime(monitor: Any) -> Optional[datetime]:
         try:
             from .gnss_timestamps import nmea_log_to_utc_datetime
             dt = nmea_log_to_utc_datetime([zda.strip()])
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - ZDA 解析失败按缺失处理
+            logger.debug("ZDA 时间解析失败，按缺失处理: %s", e)
             dt = None
         if dt is not None:
             return _coerce_datetime(dt)
@@ -412,7 +497,8 @@ class RuntimeSources:
         try:
             from .new_spacetime import get_time_engine
             return get_time_engine()
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 无引擎时按 None 处理，但留痕
+            logger.debug("取时间引擎失败（按无引擎处理）：%s", e)
             return None
 
     # ------------------------------------------------------------------
@@ -430,6 +516,9 @@ class RuntimeSources:
             # socket/USB 还在（connected=True）也可能读不出数据。
             "stalled": False,
             "last_read_reason": "",
+            # 距最后一次真实数据的秒数（仅在线时给）：读停顿的解释不能只有
+            # 更新时刻——客户端没有「拿墙钟减」这道运算，给秒数才说得清停了多久。
+            "data_age_s": None,
         }
         if sdr is None:
             info["reason"] = "未接入 SDR 控制器/后端"
@@ -448,14 +537,16 @@ class RuntimeSources:
         # 统一投影）；没有适配器字段时再读后端自己的 stalled。
         try:
             source_stalled = getattr(sdr, "stalled", None)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 适配器缺字段时改读后端
+            logger.debug("读取来源适配器 stalled 失败，改读后端: %s", e)
             source_stalled = None
         if isinstance(source_stalled, bool):
             info["stalled"] = source_stalled
         else:
             try:
                 info["stalled"] = bool(getattr(backend, "stalled", False))
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 读不到就按未停顿上报
+                logger.debug("读取后端 stalled 失败，按 False 上报: %s", e)
                 info["stalled"] = False
         try:
             source_reason = getattr(sdr, "last_read_reason", None)
@@ -494,6 +585,8 @@ class RuntimeSources:
         age = _finite(getattr(status, "last_data_age_s", None))
         if connected and age is not None:
             info["last_update_utc"] = _iso_utc(now - age)
+            # 原样转述（负数=后端时钟回拨），不夹成 0：夸大新鲜度比缺测更坏。
+            info["data_age_s"] = age
         if info["last_update_utc"] is None:
             info["last_update_utc"] = (
                 getattr(sdr, "_sdr_last_update_utc", None)
@@ -519,12 +612,28 @@ class RuntimeSources:
             "antenna": "unknown",
             "satellites": None,
             "hdop": None,
+            "fix_quality": None,
+            # GSA 定位维度（1/2/3）；没有 GSA 或已失鲜时 None（不猜 3D）。
+            "fix_type": None,
+            # 速度/航向只随有效 fix 有意义（无定位时 RMC 的旧速度已在上游清空，
+            # 这里再按 fix 门一次，避免断开后快照里还挂着上次的读数）。
+            "speed_kmh": None,
+            "course_deg": None,
+            # 完整 GNSS UTC（ISO-8601 Z）：只来自 NMEA 的 hhmmss+ddmmyy，
+            # 绝不拿本机收报时刻冒充。
+            "utc_datetime": None,
             "reason": "",
+            # 串口侧「为什么连不上/没数据」的原因（来自 reader.last_error）。
+            # 断开不等于没插：口开着却没字节、重连失败都会落在这里。
+            "port_error": None,
         }
         if obj is None:
             info["reason"] = "未接入 GNSS 监视器（需显式启用）"
             return info
 
+        reader = getattr(obj, "_reader", None)
+        port_error = str(getattr(reader, "last_error", "") or "").strip()
+        info["port_error"] = port_error or None
         info["connected"] = _read_connected(obj)
         if not info["connected"]:
             # monitor 可能保留最后一次 real 位置/端口；断开状态下这些字段
@@ -553,13 +662,20 @@ class RuntimeSources:
         info["accuracy_m"] = _finite(data.get("accuracy_m"))
         info["timestamp"] = _finite(data.get("timestamp"))
         info["antenna"] = _normalize_antenna(data.get("antenna"))
-        info["hdop"] = _finite(data.get("hdop"))
-        try:
-            info["satellites"] = (int(data["satellites"])
-                                  if data.get("satellites") is not None
-                                  else None)
-        except (TypeError, ValueError):
-            info["satellites"] = None
+        info["hdop"] = _gnss_hdop(data.get("hdop"))
+        info["satellites"] = _gnss_satellites(data.get("satellites"))
+        info["fix_quality"] = _gnss_fix_quality(data.get("fix_quality"))
+        info["fix_type"] = _gnss_fix_type(data.get("fix_type"))
+        # 速度/航向/UTC 只在有坐标时发布：无定位时的 RMC 旧值不构成「当前运动」。
+        if fix:
+            speed = _finite(data.get("speed_kmh"))
+            info["speed_kmh"] = (speed
+                                 if speed is not None and speed >= 0.0 else None)
+            course = _finite(data.get("course_deg"))
+            info["course_deg"] = (course if course is not None
+                                  and 0.0 <= course <= 360.0 else None)
+            dt = _fix_datetime(data)
+            info["utc_datetime"] = _iso_utc(dt.timestamp()) if dt else None
 
         if fix:
             info["reason"] = "GNSS 已连接且定位有效"
@@ -582,9 +698,17 @@ class RuntimeSources:
             "accuracy_m": rec.get("accuracy_m") if valid else None,
             "timestamp": rec.get("timestamp"),
             "antenna": _normalize_antenna(rec.get("antenna")),
-            "satellites": rec.get("satellites") if valid else None,
-            "hdop": rec.get("hdop") if valid else None,
+            "satellites": (_gnss_satellites(rec.get("satellites"))
+                           if valid else None),
+            "hdop": _gnss_hdop(rec.get("hdop")) if valid else None,
+            "fix_quality": _gnss_fix_quality(rec.get("fix_quality")),
+            "fix_type": _gnss_fix_type(rec.get("fix_type")),
+            "speed_kmh": rec.get("speed_kmh") if valid else None,
+            "course_deg": rec.get("course_deg") if valid else None,
+            "utc_datetime": rec.get("utc_datetime") if valid else None,
             "reason": "",
+            # 这条入口只拿到投影后的 fix，没有串口对象 → 原因未知（null）。
+            "port_error": None,
         }
         if valid:
             info["reason"] = "GNSS 已连接且定位有效（天空图入口）"
@@ -712,7 +836,8 @@ class RuntimeSources:
         try:
             if engine is not None:
                 following = bool(engine.is_following_system())
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 跟随状态未知记 null，但留痕
+            logger.debug("读取时间引擎跟随状态失败（following_system 记 null）：%s", e)
             following = None
 
         if time_applied and time_source in (TIME_SOURCE_PPS, TIME_SOURCE_NMEA):
@@ -739,6 +864,11 @@ class RuntimeSources:
         if last_sync_reason:
             reason = f"{reason}；{last_sync_reason}" if reason else last_sync_reason
 
+        # 定位时刻距今秒数：正常 1 Hz 刷新时接近 0；串口还连着但不再出 NMEA
+        # 时会一直涨——只写「已定位」分不出「刚定位」和「一小时前的旧解」。
+        fix_ts = _finite(gnss_info.get("timestamp"))
+        fix_age = (now - fix_ts) if gnss_info["fix"] and fix_ts is not None else None
+
         gnss = {
             "connected": gnss_info["connected"],
             "port": gnss_info["port"],
@@ -749,10 +879,26 @@ class RuntimeSources:
             "site_source": site["source"],
             "lat_deg": gnss_info["lat_deg"],
             "lon_deg": gnss_info["lon_deg"],
+            # 海拔随坐标同口径：无 fix 时不给（不拿断开前的旧高度冒充当前高程）。
+            "alt_m": gnss_info["alt_m"] if gnss_info["fix"] else None,
+            # 接收机原话：0 是「报了但无效」、None 是「没报」，两件事都照实发布。
+            "fix_quality": gnss_info.get("fix_quality"),
+            # 维度随接收机原话发布：2D 解的高度不是解算高程，展示层据此加限定。
+            "fix_type": gnss_info.get("fix_type"),
+            "speed_kmh": gnss_info.get("speed_kmh"),
+            "course_deg": gnss_info.get("course_deg"),
+            # GNSS UTC（NMEA 时间），与 ``last_update_utc``（本机收报时刻）不同源，
+            # 上游要区分「接收机说几点」与「我们几点收到」。
+            "utc_datetime": gnss_info.get("utc_datetime"),
             "antenna": gnss_info["antenna"],
             "satellites": gnss_info["satellites"],
             "hdop": gnss_info["hdop"],
             "last_update_utc": _iso_utc(gnss_info["timestamp"]),
+            # 原样给出（负数=GNSS/本机时钟回拨），不夹成 0 冒充刚定位。
+            "fix_age_s": fix_age,
+            # 串口/重连原因：客户端据此把「未连接」细分成「口开着但没数据」等，
+            # 缺省 null（不猜）。
+            "port_error": gnss_info.get("port_error"),
             "reason": reason,
         }
         with self._lock:
@@ -823,7 +969,8 @@ class RuntimeSources:
             return True
         try:
             return bool(checker())
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 状态不可确认按未跟随处理，但留痕
+            logger.debug("is_following_system 抛异常（按未跟随处理）：%s", e)
             return False
 
     def _preserved_simulation_reason(self) -> str:
@@ -918,14 +1065,12 @@ class RuntimeSources:
         lon = _finite(data.get("longitude", data.get("lon")))
         alt = _finite(data.get("altitude_m", data.get("alt_m")))
         acc = _finite(data.get("accuracy_m"))
+        speed = _finite(data.get("speed_kmh", data.get("speed")))
+        course = _finite(data.get("course_deg", data.get("course")))
         utc = _fix_datetime(data)
         ts = _finite(data.get("timestamp"))
-        try:
-            sats = (int(data["satellites"])
-                    if data.get("satellites") is not None else None)
-        except (KeyError, TypeError, ValueError):
-            sats = None
-        hdop = _finite(data.get("hdop"))
+        sats = _gnss_satellites(data.get("satellites"))
+        hdop = _gnss_hdop(data.get("hdop"))
         valid = source in _FIX_SOURCES and lat is not None and lon is not None
 
         with self._lock:
@@ -949,6 +1094,16 @@ class RuntimeSources:
                 "antenna": _normalize_antenna(data.get("antenna")),
                 "satellites": sats if valid else None,
                 "hdop": hdop if valid else None,
+                # 与 ``_read_gnss`` 同形：两条入口（监视器对象 / 天空图 record_fix）
+                # 投影出的快照字段必须一致，否则工具与面板看到两种事实。
+                "fix_quality": _gnss_fix_quality(data.get("fix_quality")),
+                "fix_type": _gnss_fix_type(data.get("fix_type")),
+                "speed_kmh": (speed if valid and speed is not None
+                              and speed >= 0.0 else None),
+                "course_deg": (course if valid and course is not None
+                               and 0.0 <= course <= 360.0 else None),
+                "utc_datetime": (_iso_utc(utc.timestamp())
+                                 if valid and utc is not None else None),
             }
 
         engine = self._resolve_engine()

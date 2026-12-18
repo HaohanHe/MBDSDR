@@ -16,10 +16,13 @@
 from __future__ import annotations
 
 import json
+import logging
 
 import pytest
 
 from sdr_toolchain import connect_first_device_or_skip, first_enumerated_device_id
+
+_log = logging.getLogger(__name__)
 
 
 class _Result:
@@ -60,6 +63,7 @@ def _assert_red(tr):
     try:
         connect_first_device_or_skip(tr)
     except BaseException as e:  # noqa: BLE001 - 这里要区分 skip 与红
+        _log.debug("连接首设备抛出 %s: %s", type(e).__name__, e)
         assert type(e) is AssertionError, f"必须红，实际 {type(e).__name__}: {e}"
         return str(e)
     raise AssertionError("枚举到设备却连不上时必须红，实际静默通过了")

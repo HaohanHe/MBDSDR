@@ -83,7 +83,8 @@ def _qbyte_to_b64(ba: Optional[QByteArray]) -> str:
         return ""
     try:
         return base64.b64encode(bytes(ba)).decode("ascii")
-    except Exception:
+    except Exception as exc:
+        logger.debug("QByteArray 转 base64 失败，按空串写出: %s", exc)
         return ""
 
 
@@ -93,7 +94,8 @@ def _b64_to_qbyte(s: str) -> QByteArray:
         return QByteArray()
     try:
         return QByteArray(base64.b64decode(s.encode("ascii")))
-    except Exception:
+    except Exception as exc:
+        logger.debug("base64 解码为 QByteArray 失败，按空值处理: %s", exc)
         return QByteArray()
 
 
@@ -120,7 +122,8 @@ class LayoutStore:
         try:
             base = QStandardPaths.writableLocation(
                 QStandardPaths.AppConfigLocation) or ""
-        except Exception:
+        except Exception as exc:
+            logger.debug("标准配置目录不可用，退回空基路径: %s", exc)
             base = ""
         if base:
             base = base.rstrip("/\\")

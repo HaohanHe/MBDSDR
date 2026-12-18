@@ -36,6 +36,7 @@ bab41fadd584e0296df0cdf8 钉真值；79MB 第三方字节不入库，按需下�
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import sys
 import urllib.error
@@ -45,6 +46,8 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+_log = logging.getLogger(__name__)
 
 from mbdsdr_ai.lrpt_modem import LrptDemodulator, SYNC_BITS  # noqa: E402
 from mbdsdr_ai.lrpt_fec import CADU_SIZE, LrptCaduDecoder  # noqa: E402
@@ -330,7 +333,8 @@ def consecutive():
                 # 一次拿到字节流 + 每字节可靠性（Viterbi 的 MLM 度量差）
                 raw, rel = decoder.decode_viterbi_to_bytes(
                     s, return_reliability=True)
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                _log.debug("真录软位流 Viterbi 解码失败，跳过该朝向: %s", exc)
                 continue
             if raw[:4] != ASM:
                 continue
@@ -339,7 +343,8 @@ def consecutive():
                 # woven = CCSDS 往返切分真值序；擦除辅助把预算拉到 2e+f ≤ 32
                 payload, errs, _used = decoder.decode_cadu_erasure(
                     raw[:CADU_SIZE], rel[:CADU_SIZE], order="woven")
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                _log.debug("真录 CADU 擦除解码失败，跳过该候选: %s", exc)
                 continue
             if all(e >= 0 for e in errs) and len(payload) == 892:
                 # 结构判据（协议层，与 RS 层独立）：合法 TM VCDU 的主头

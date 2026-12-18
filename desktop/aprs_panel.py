@@ -20,6 +20,7 @@ MBDSDR 桌面端 - APRS / AX.25 数据包面板 (AprsPanel)
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import time
@@ -33,10 +34,13 @@ from PySide6.QtWidgets import (  # noqa: E402
     QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
 )
 
+logger = logging.getLogger(__name__)
+
 try:
     from mbdsdr_ai.ax25 import AFSKModem, AX25Frame
     _HAS_AX25 = True
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    logger.debug("AX.25 调制解调模块不可用，APRS 面板只读列表: %s", exc)
     AFSKModem = None
     AX25Frame = None
     _HAS_AX25 = False
@@ -44,7 +48,8 @@ except Exception:  # pragma: no cover
 try:
     from mbdsdr_ai.aprs_parser import parse_aprs_frame
     _HAS_APRS = True
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    logger.debug("APRS 解析模块不可用，收到的帧无法进表: %s", exc)
     parse_aprs_frame = None
     _HAS_APRS = False
 
@@ -238,7 +243,8 @@ class AprsPanel(QWidget):
         t0 = time.perf_counter()
         try:
             frames = self._modem.demodulate(self._audio_buf)
-        except Exception:
+        except Exception as exc:
+            logger.debug("AFSK 解调抛异常，本块音频丢弃: %s", exc)
             return
         dt_ms = (time.perf_counter() - t0) * 1000.0
         self._decode_ms_total += dt_ms
@@ -255,7 +261,8 @@ class AprsPanel(QWidget):
                 continue
             try:
                 signature = bytes(fr.to_bytes())
-            except Exception:
+            except Exception as exc:
+                logger.debug("帧序列化失败，本帧不参与去重: %s", exc)
                 signature = b""
             if signature:
                 last = self._recent_frames.get(signature)
@@ -303,7 +310,8 @@ class AprsPanel(QWidget):
             return
         try:
             pkt = parse_aprs_frame(frame)
-        except Exception:
+        except Exception as exc:
+            logger.debug("APRS 帧解析失败，该帧不进表: %s", exc)
             return
         self.packet_ready.emit(pkt)
 

@@ -153,11 +153,19 @@ def test_real_sky_labels_are_culled_but_not_wiped():
 # 3. 绘制路径像素级对拍：重叠只留高优先级
 # --------------------------------------------------------------------------
 def _render_flush(v, items, size=(120, 60)) -> QImage:
+    """渲染一帧并 flush 标签。
+
+    每个对拍帧都按「首帧」渲染（``_label_fade_forget`` 清掉淡入状态）：
+    本文件的断言对象是**避让结果**，不是动画中间态。淡入另有
+    ``tests/test_sky_label_fade.py`` 专测；若不清态，新出现的标签会按
+    150 ms 从 0 抬到 1，单帧对拍会得到「几乎没画」的假象。
+    """
     img = QImage(size[0], size[1], QImage.Format_ARGB32)
     img.fill(QColor(0, 0, 0))
     painter = QPainter(img)
     painter.setRenderHint(QPainter.TextAntialiasing, True)
     try:
+        rf_sky_view._label_fade_forget(v)
         v._label_items = list(items)
         v._flush_labels(painter)
     finally:

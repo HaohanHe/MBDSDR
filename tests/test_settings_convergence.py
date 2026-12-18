@@ -24,10 +24,13 @@
 不启动真实 TCP 监听；断言的是"面板调了 start/stop 与持久化"，不是服务可用。
 """
 import ast
+import logging
 import os
 import sys
 import threading
 from types import SimpleNamespace
+
+_log = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -432,8 +435,8 @@ def main_window(isolated_profile):
     yield w
     try:
         w._disconnect()
-    except Exception:  # noqa: BLE001 - 收尾失败不该拖垮用例
-        pass
+    except Exception as exc:  # noqa: BLE001 - 收尾失败不该拖垮用例
+        _log.debug("夹具收尾拆连接失败（不影响断言结论）: %s", exc)
     w.close()
 
 

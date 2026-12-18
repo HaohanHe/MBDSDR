@@ -9,7 +9,7 @@
           --freq 437.5e6 --lat 10.0 --lon 20.0
 """
 from __future__ import annotations
-import argparse, json, math, os, sys
+import argparse, json, logging, math, os, sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -19,6 +19,8 @@ from mbdsdr_ai.ccsds_ssdv import (synthesize_ssdv_ccsds_iq,  # noqa: E402
 from sgp4.api import Satrec  # noqa: E402
 
 C = 299792458.0
+
+_log = logging.getLogger(__name__)
 
 
 def pass_doppler_curve(catnr: int, lat: float, lon: float, freq: float,
@@ -80,6 +82,7 @@ def main():
         try:
             curve, epoch = pass_doppler_curve(cat, a.lat, a.lon, a.freq)
         except Exception as e:  # 联网/解析失败诚实空态
+            _log.debug("拉 TLE 失败，该星记 FAIL 并继续下一颗: %s", e)
             results.append({"catnr": cat, "status": "FAIL",
                             "reason": f"拉 TLE 失败: {type(e).__name__} {str(e)[:80]}"})
             continue

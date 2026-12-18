@@ -695,8 +695,9 @@ class RtlTcpBackend(SDRBackend):
         if self._ring_reader is not None or self._client is not None:
             try:
                 self.disconnect()
-            except Exception:
-                pass
+            except Exception as e:
+                # 释放失败仍继续重建：旧句柄可能还占着端口，须留痕。
+                logger.debug("重连前释放旧 rtl_tcp 连接失败: %s", e)
         self.status.link_state = "connecting"
         client = RtlTcpClient(
             self._host, self._port, idle_timeout=self._idle_timeout)
@@ -758,8 +759,10 @@ class RtlTcpBackend(SDRBackend):
         detail = self.status.error or "对端拒绝该设置"
         try:
             self.disconnect()
-        except Exception:
-            pass
+        except Exception as e:
+            # 初始化失败已由 status.error + 返回 False 上报，这里只补
+            # 「断开本身也失败」这一层：否则端口可能一直被占着。
+            logger.debug("初始化失败后断开 rtl_tcp 连接也失败: %s", e)
         self.status.connected = False
         self.status.link_state = "failed"
         self.status.error = f"连接初始化{what}下发失败: {detail}"
@@ -951,13 +954,15 @@ class RtlTcpBackend(SDRBackend):
             try:
                 # 只关 socket，不先置 None：避免生产者读到 None 的竞态
                 self._client.close()
-            except Exception:
-                pass
+            except Exception as e:
+                # 关不掉时生产者线程可能继续存活，随后 join 会超时收不到，
+                # 属于必须能查的收尾异常。
+                logger.debug("关闭 rtl_tcp 客户端 socket 失败: %s", e)
         if self._ring_reader is not None:
             try:
                 self._ring_reader.stop()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("停止 rtl_tcp 环形读取线程失败: %s", e)
             self._ring_reader = None
         self._client = None
         self._last_ring_data_time = None

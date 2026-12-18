@@ -23,8 +23,11 @@ MBDSDR - 多普勒链路补偿唯一真相源（RX 调谐预偏 / TX 发射预�
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 C_LIGHT_MPS = 299_792_458.0
 
@@ -199,6 +202,8 @@ class DopplerLinkCompensator:
                 else:
                     pos = self.tracker.current_position(at_unix=at_unix)
             except Exception as e:  # noqa: BLE001 —— 失效必须诚实，不抛不穿
+                # 取位置失败 → 下面按「轨道数据失效」如实降级；日志补原始异常
+                logger.debug("doppler_link 取目标位置失败（按失效处理）: %s", e)
                 pos = None
         if not pos or not pos.get("valid"):
             st.valid = False
@@ -277,7 +282,9 @@ def _engine_now_unix() -> Optional[float]:
     try:
         from .new_spacetime import get_time_engine
         return float(get_time_engine().now_unix())
-    except Exception:  # noqa: BLE001 - 只用于溯源元数据，不伪造时间
+    except Exception as exc:  # noqa: BLE001 - 只用于溯源元数据，不伪造时间
+        # 时间引擎不可用 → 返回 None（调用方据此不写时刻），日志留痕
+        logger.debug("doppler_link 时间引擎不可用（不写溯源时刻）: %s", exc)
         return None
 
 

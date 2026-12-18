@@ -15,10 +15,13 @@ mbdsdr_ai/multi_user.py — 多用户共享 SDR 调度
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["MultiUserManager", "ClientSession"]
 
@@ -97,8 +100,10 @@ class MultiUserManager:
         if self._backend is not None and hasattr(self._backend, "start"):
             try:
                 self._backend.start()
-            except Exception:
-                pass
+            except Exception as e:
+                # 共享后端启动失败是真实故障：仍按引用计数标记运行，
+                # 但必须让运维看到（否则用户侧只表现为「收不到数据」）
+                logger.warning("共享后端 start 失败: %s", e)
         self._running = True
 
     def _cancel_shutdown(self) -> None:
@@ -123,8 +128,9 @@ class MultiUserManager:
         if self._backend is not None and hasattr(self._backend, "stop"):
             try:
                 self._backend.stop()
-            except Exception:
-                pass
+            except Exception as e:
+                # 停止失败意味着设备句柄可能仍被占用，下次启动会撞占用错误
+                logger.warning("共享后端 stop 失败（句柄可能仍被占用）: %s", e)
         self._running = False
         self._stop_at = None
 

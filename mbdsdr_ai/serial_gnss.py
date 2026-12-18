@@ -44,10 +44,11 @@ try:
     import serial  # pyserial 3.5+
     from serial.tools import list_ports
     _SERIAL_AVAILABLE = True
-except Exception:  # pragma: no cover - 无 pyserial 时退化，不影响 import
+except Exception as e:  # pragma: no cover - 无 pyserial 时退化，不影响 import
     serial = None  # type: ignore
     list_ports = None  # type: ignore
     _SERIAL_AVAILABLE = False
+    logger.debug("pyserial 不可用，GNSS 串口功能降级（模块仍可导入）: %s", e)
 
 
 # 常见 GNSS 波特率（来源：NMEA-0183 / 各模块默认波特率表）。
@@ -474,6 +475,12 @@ class NMEAParser:
 # 串口读取
 # ============================================================
 
+#: 会**自愈**的失败原因前缀：链路一恢复就必须清掉，否则面板会一直挂着
+#: 上一段会话的「重连失败/串口静默」。只清本类自己造的两类；`start()` 的
+#: 打开失败（PermissionError 等）由 start() 自己重置，不在这里顺手抹掉。
+_TRANSIENT_ERROR_PREFIXES = ("串口 ", "重连 ")
+
+
 class SerialGNSSReader:
     """后台线程读串口 NMEA，维护最新 fix 状态。
 
@@ -510,6 +517,11 @@ class SerialGNSSReader:
         self._close_retry: List[Any] = []
         # 行缓冲：批量读进来的原始字节先攒着，再按 \n 切行（见 _read_loop）
         self._buf = b""
+        # 累计收到的**原始字节数**（自对象创建起，跨重连不清零）。
+        # 只给诊断用：它把「一个字节都没来」（选错口/没上电）与「字节来了但
+        # 没有一条合法 NMEA」（波特率不符/不是 NMEA 设备）分成两种结论——
+        # 这两类故障用户要做的事完全不同。不参与任何定位/授时判定。
+        self.rx_bytes = 0
         # 热插拔状态
         self._connected = False          # 串口真正打开且近期有数据
         self._data_timeout = 5.0         # 连续无数据超过此秒数视为断线
@@ -519,6 +531,9 @@ class SerialGNSSReader:
         # 各类观测的独立墙钟新鲜度。_fix["timestamp"] 只表示“最近有合法 NMEA”，
         # 供连接/天空图使用；GGA、RMC、UTC 必须各自过期，不能被 GSV/GSA 续命。
         self._gga_time: Optional[float] = None
+        # GSA 的定位维度（1/2/3）有自己的一份观测时刻：GSA 停止更新后
+        # 维度必须跟着失鲜，不能拿十秒前的「3D」给当前的 2D 解背书。
+        self._gsa_time: Optional[float] = None
         self._rmc_time: Optional[float] = None
         self._motion_time: Optional[float] = None
         self._rmc_utc_time: Optional[float] = None
@@ -550,6 +565,10 @@ class SerialGNSSReader:
             "source": "none",
             "latitude": None, "longitude": None, "altitude_m": None,
             "satellites": None, "hdop": None,
+            # GSA 的 mode2（1=无 / 2=2D / 3=3D）；没收到 GSA 时为 None。
+            # 2D 解只有平面约束，GGA 里的高度不是解算高程——不把它写出来，
+            # 用户就会把「接收机猜的高度」当成当前高程。
+            "fix_type": None,
             "speed_kmh": None, "course_deg": None,
             "utc_time": None, "fix_quality": 0,
             # 完整 UTC（ZDA 优先，其次 RMC 日期+时间）；只有 hhmmss 时为 None。
@@ -620,8 +639,10 @@ class SerialGNSSReader:
                              if chip in (desc + " " + mfr).lower()),
                             None),
                     })
-            except Exception:
-                pass
+            except Exception as e:
+                # 枚举失败按「没有候选口」处理，但必须留痕：
+                # 否则「本机确实没有 GNSS」与「枚举接口坏了」不可区分。
+                logger.debug("枚举串口设备失败，候选列表可能不完整: %s", e)
         # 追加 /dev/serial/by-id 符号链接（realpath 去重）
         for info in SerialGNSSReader._discover_by_id_ports():
             if os.path.realpath(info["device"]) in seen_realpaths:
@@ -688,7 +709,8 @@ class SerialGNSSReader:
                             continue  # 本 chunk 超时，继续等到窗口结束
                         try:
                             line = raw.decode("ascii", errors="ignore")
-                        except Exception:
+                        except Exception as e:
+                            logger.debug("探测期 NMEA 行解码失败，跳过该行: %s", e)
                             continue
                         if line.startswith("$") and parser.parse(line) is not None:
                             valid += 1
@@ -703,8 +725,8 @@ class SerialGNSSReader:
                     if ser is not None:
                         try:
                             ser.close()
-                        except Exception:
-                            pass
+                        except Exception as e:
+                            logger.debug("探测结束后关闭 %s 失败: %s", port, e)
         return None
 
     def _open_serial(self, port: str, baudrate: int):
@@ -801,6 +823,12 @@ class SerialGNSSReader:
         """返回串口是否真正打开且在读数据（后台线程维护状态）。"""
         return self._running.is_set() and self._connected
 
+    def _clear_transient_error(self) -> None:
+        """链路恢复（又读到数据）后清掉会自愈的原因，不让旧话术常驻面板。"""
+        err = self.last_error
+        if err and err.startswith(_TRANSIENT_ERROR_PREFIXES):
+            self.last_error = None
+
     @property
     def port(self) -> Optional[str]:
         """**实际打开**的串口名（自动探测时是探测结果，不是调用方传的 None）。
@@ -832,6 +860,7 @@ class SerialGNSSReader:
             self._buf = b""
             self._fix = self._empty_fix()
             self._gga_time = None
+            self._gsa_time = None
             self._rmc_time = None
             self._motion_time = None
             self._rmc_utc_time = None
@@ -876,7 +905,14 @@ class SerialGNSSReader:
             re_port, re_baud = self._port, self._baudrate
             try:
                 opened = self._open_serial(re_port, re_baud)  # type: ignore[arg-type]
-            except Exception:
+            except Exception as e:
+                # 重连是无限重试：不刷屏，但 ``last_error`` 必须带原因——
+                # UI/诊断只认这个字段，留空会让「模块没插」与「口被占用」
+                # 在面板上是同一行字（batch BG 红线：探不出来 ≠ 确认没插）。
+                self.last_error = (f"重连 {re_port}@{re_baud} 失败："
+                                   f"{type(e).__name__}: {e}")
+                logger.debug("重连 %s@%s 失败，等待下次重试: %s",
+                             re_port, re_baud, e)
                 opened = None
             if (opened is None and self._port_autodetected
                     and not self._stop_requested.is_set()):
@@ -951,8 +987,9 @@ class SerialGNSSReader:
                         raw = ser.read(waiting or 1)
                     except AttributeError:
                         raw = ser.readline()
-                except Exception:
+                except Exception as e:
                     # 读异常（拔线/USB 断开）→ 关掉，进入重连
+                    logger.debug("读串口异常，关闭句柄进入重连: %s", e)
                     stage = "close"
                     self._close_ser()
                     continue
@@ -961,11 +998,23 @@ class SerialGNSSReader:
                     stage = "timeout"
                     if time.time() - last_data > self._data_timeout:
                         stage = "close"
+                        # 端口**开着**却一个字节都不吐（选错口/波特率不符/
+                        # 模块没上电）：这既不是「没插」也不是「打不开」，
+                        # 必须留一条能给用户指路的原因，否则面板只剩
+                        # 「未连接」，用户会去查一根其实插好的线。
+                        self.last_error = (
+                            f"串口 {self._port} 已打开，但 {self._data_timeout:g} s "
+                            "内没有收到任何数据：检查波特率/接线，或该口不是 "
+                            "GNSS 模块（scripts/gnss_diag.py 可逐段定位）")
+                        logger.debug("GNSS 串口静默超时（%s@%s），关闭句柄进入重连",
+                                     self._port, self._baudrate)
                         self._close_ser()
                     continue
                 stage = "buffer"
                 last_data = time.time()
                 self._connected = True
+                self.rx_bytes += len(raw)
+                self._clear_transient_error()
                 self._buf += raw
                 # 只处理完整行；半行留在缓冲里等下一批。缓冲上限防御：
                 # 若对端一直不发 \n（非 NMEA 设备/波特率不匹配），截断避免无限增长。
@@ -976,7 +1025,8 @@ class SerialGNSSReader:
                     stage = "decode"
                     try:
                         line = raw_line.decode("ascii", errors="ignore")
-                    except Exception:
+                    except Exception as e:
+                        logger.debug("读线程单行解码失败，跳过该行: %s", e)
                         continue
                     stage = "parse"
                     rec = self.parser.parse(line)
@@ -1094,6 +1144,11 @@ class SerialGNSSReader:
                 talker = rec.get("talker")
                 if talker:
                     self._latest_gsa[talker] = dict(rec)
+                    self._gsa_time = now
+                    # 维度取「最能代表当前定位」的一档（3D>2D>无），与
+                    # get_gsa() 顶层 fix_type 同一份实现，不另写一条比较链。
+                    best = self._best_fix_type_locked()
+                    f["fix_type"] = best or None
             elif s == "TXT":
                 # 天线状态以**最新一条**带状态词的 GPTXT 为准：
                 # OPEN/SHORT 告警之后收到 OK 必须清除，不能被旧语句钉住。
@@ -1101,6 +1156,19 @@ class SerialGNSSReader:
                 if antenna in ("open", "short", "ok"):
                     f["antenna"] = antenna
                     f["antenna_text"] = rec.get("antenna_text")
+
+    def _best_fix_type_locked(self) -> int:
+        """GSA 维度取最高精度：3D(3) > 2D(2) > 无(1/0)；没有 GSA 返回 0。
+
+        调用方必须已持有 ``self._lock``。``get_gsa()`` 的顶层 ``fix_type``
+        与 fix 快照里的 ``fix_type`` 都走这一份比较，避免两处各写一套优先级。
+        """
+        best = 0
+        for rec in self._latest_gsa.values():
+            ft = rec.get("fix_type", 0) or 0
+            if ft > best:
+                best = ft
+        return best
 
     @staticmethod
     def _fresh(timestamp: Optional[float], now: float) -> bool:
@@ -1124,6 +1192,9 @@ class SerialGNSSReader:
             fix = dict(self._fix)
             gga_fresh = self._fresh(self._gga_time, now)
             rmc_fresh = self._fresh(self._rmc_time, now)
+            if not self._fresh(self._gsa_time, now):
+                # GSA 停更 → 维度未知（None），不沿用上一次的 2D/3D 结论。
+                fix["fix_type"] = None
             if not gga_fresh:
                 fix["altitude_m"] = None
                 fix["satellites"] = None
@@ -1210,17 +1281,12 @@ class SerialGNSSReader:
                 return {}
             out: Dict[str, Any] = {}
             used: List[int] = []
-            best_fix = 0
             for talker, rec in self._latest_gsa.items():
                 g = dict(rec)
                 prns = list(rec.get("satellites_used", []) or [])
                 g["prns"] = prns  # 任务约定的字段名别名
                 out[talker] = g
                 used.extend(prns)
-                ft = rec.get("fix_type", 0) or 0
-                # 取最高精度：3D(3) > 2D(2) > 无(1/0)
-                if ft > best_fix:
-                    best_fix = ft
             # 顶层合并 used PRN（去重、保序），供天空图直接高亮
             seen = set()
             merged_used: List[int] = []
@@ -1229,7 +1295,7 @@ class SerialGNSSReader:
                     seen.add(p)
                     merged_used.append(p)
             out["satellites_used"] = merged_used
-            out["fix_type"] = best_fix
+            out["fix_type"] = self._best_fix_type_locked()
             return out
 
 
@@ -1316,8 +1382,10 @@ class NTRIPClient:
                 if self.on_data is not None:
                     try:
                         self.on_data(data)
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        # 消费方回调抛错不该拖垮收数线程，但必须进日志：
+                        # 静默吞掉会把「消费方 bug」伪装成「链路没数据」。
+                        logger.warning("GNSS TCP 数据回调异常（已隔离，链路继续）: %s", e)
         finally:
             self.close()
 
@@ -1326,8 +1394,8 @@ class NTRIPClient:
         if self._sock is not None:
             try:
                 self._sock.close()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("关闭 GNSS TCP socket 失败: %s", e)
             self._sock = None
 
 

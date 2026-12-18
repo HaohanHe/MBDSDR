@@ -174,4 +174,6 @@ ii   += floor(mu);  mu −= floor(mu)           # :92-93
 | PFBArbResampler | `test_pfb_resampler_no_aliasing` | 比率+无混叠 | PASS |
 | ClockRecoveryMM | `test_clock_recovery_mm_locks` | 符号数+电平 | PASS |
 
-注册到 ToolRegistry：`fir_filter / fft_filter / agc_process / rational_resample / pfb_resample`。
+注册到 ToolRegistry：`fir_filter / fft_filter / agc2_process / rational_resample / pfb_resample`。
+（`agc2_process` 只跑内置合成演示信号；处理真实 IQ 的 AGC 是 gqrx 线的
+`agc_process`。两者曾同名注册，后注册者覆盖前者，2026-12-11 改名分开。）

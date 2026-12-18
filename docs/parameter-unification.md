@@ -59,7 +59,7 @@
 | 7 dB 量程 | `desktop/spectrum_widget.py:_PlotState.db_min/db_max/_DB_AXIS_MIN/_DB_AXIS_MAX/apply_db_range`；`cpp/src/core/tokens.h:kDbLowerDefault/kDbViewUpperDefault/kDbCeilingMax`；`cpp/src/ui/spectrum_widget.cpp`/`settings_dialog.cpp` | 默认视窗**统一**，夹取边界仍否 | Python 默认 **-100..-20**，轴夹取 **-160..0**，最小 span 10；C++ 默认视窗 **-100..-20**，显示天花板硬上限 **0 dBFS**（`kDbCeilingMax`，与默认视窗上限分开） | 频谱线（`spectrum_widget.py`）；C++ UI 线（`tokens.h`、`settings_dialog.cpp`） | 默认视窗 -50 dBFS 在两端都可见；可拖边界仍不同：Python **-160..0** vs C++ **-140..20**（下界差 20 dB、上界差 20 dB），拖到底时同一录音会出现"Python 已贴底、C++ 仍有 20 dB 余量"的观感差 | 同一 IQ 段两端各画一次，读回 `db_min/db_max`，看 -50 dBFS bin 是否在图内；再把两端轴拖到下界，比较同一 bin 的可视性 | 默认视窗统一（取证 `61465706` — `cpp/src/core/tokens.h:335` — `kDbLowerDefault`）；夹取边界未统一 |
 | 8 瀑布深度 | `desktop/spectrum_widget.py:WF_DEPTH_CHOICES/WF_DEPTH_DEFAULT_ROWS/set_waterfall_depth/set_waterfall_depth_rows`；`desktop/config_schema.py:waterfall_depth_rows`；`cpp/src/core/tokens.h:kWaterfallDepthDefault/kWaterfallDepthChoices`；`cpp/src/ui/spectrum_widget.cpp:setWaterfallDepth`；`cpp/src/ai/agent_tools.cpp` | 是（两侧同一六档枚举；档外值回 256 并 warning，不夹取） | 默认 **256**；合法集合 `{128,256,512,1024,2048,4096}`；档外值（如 384）回落 256 | 频谱线（`spectrum_widget.py`）；设置线（`config_schema.py`）；C++ UI/AI 线（`spectrum_widget.cpp`、`agent_tools.cpp`） | 旧配置/旧脚本写 **384** 时被回落到 256：回看行数少 **128 行（1.5 倍）**，用户以为设成 384 实际只有 256；日志有 warning，但界面不主动提示 | 设 384 读回实际深度应为 256 且有一条 warning；AI 调 `rows=384` 与 GUI 同口径 | 统一（取证 `d4b2a807` — `desktop/spectrum_widget.py:169` — `WF_DEPTH_CHOICES`） |
 | 9 无数据哨兵 | `desktop/spectrum_widget.py:_resample_max`（空段填 `np.nan`）；`cpp/src/dsp/spectrum_engine.h:rssiDbfs_`（`quiet_NaN`）；`cpp/src/core/tokens.h:kPeakAbsFloorDbfs`（-100.0f，峰值绝对门，不是哨兵）；`desktop/status_panel.py:_LEVEL_MIN` 与 `mbdsdr_ai/fm_scan.py`、`mbdsdr_ai/new_spacetime_amr.py:_NO_SIGNAL_POWER_DB`（-120.0 无信号电平） | 频谱哨兵**统一**（`8d940b7`，两侧均 NaN；取证 `8d940b7` — `cpp/src/dsp/spectrum_engine.h:902` — `quiet_NaN`）；"无信号电平"仍 4 处 -120.0 | 频谱哨兵 Python/C++ 均为 **NaN**；无信号电平 **-120.0 dBFS**；峰值绝对门 **-100.0 dBFS** 是另一个量 | 频谱线（`spectrum_widget.py`）；C++ 内核线（`spectrum_engine.h`）；状态栏/扫描/AMR 线（`status_panel.py`、`fm_scan.py`、`new_spacetime_amr.py`） | 频谱侧已不会把"没采到"画成 -120 dBFS（历史差 **20.0 dB** 已清零）；但状态栏/扫描/AMR 仍用 -120.0 表示"无信号"，与 -100.0 绝对门差 **20.0 dB**——用户看到 -120 时分不清"没信号"与"低于峰值门" | 构造空段读回 `NaN`；再读 `status_panel._LEVEL_MIN` 与 `kPeakAbsFloorDbfs`，两点仍差 20.0 dB | 统一（频谱哨兵）；电平下限未统一（-120.0：`status_panel._LEVEL_MIN`、`fm_scan.py`、`new_spacetime_amr.py:_NO_SIGNAL_POWER_DB`、`control_panel.py` 电平夹取） |
-| 10 过境采样步长 | `mbdsdr_ai/sat_passes.py:PASS_COARSE_STEP_S/PASS_FINE_STEP_S/_COARSE_STEP_S/_FINE_STEP_S`；`desktop/rf_sky_view.py:PASS_COARSE_STEP_S/PASS_FINE_STEP_S`（引用 `sat_passes`）/`_refresh_passes`；`desktop/new_spacetime_panel.py:refresh_passes`（`step_sec=PASS_COARSE_STEP_S`） | 是（`4faddb2` 两端收敛到同一常量；历史 300/30 已删） | **60 s 粗扫 + 2 s 细采样**（两侧同一常量） | 卫星线（`sat_passes.py`、`rf_sky_view.py`、`new_spacetime_panel.py`） | 已无 300/30 路径（历史差：粗扫 **240 s（5×）**、细采样 **28 s（15×）**）；窗口亦已两侧读设置（`886244d`，`PASS_WIN_HOURS` 已删） | 同一 TLE/站点/时刻比对两面板峰值仰角与 AOS/LOS：实测旧 300/30 峰值差 **13.1 s / 0.40°**、新 60/2 **0.9 s / 0.004°**（`tests/test_pass_step_alignment.py`，已入库 `4faddb2`；取证 `4faddb2` — `desktop/rf_sky_view.py:125` — `_SAT_PASS_COARSE_STEP_S`） | 统一 |
+| 10 过境采样步长 | `mbdsdr_ai/sat_passes.py:PASS_COARSE_STEP_S/PASS_FINE_STEP_S/_COARSE_STEP_S/_FINE_STEP_S`；`desktop/rf_sky_view.py:PASS_COARSE_STEP_S/PASS_FINE_STEP_S`（引用 `sat_passes`）/`_refresh_passes`；`desktop/new_spacetime_panel.py:refresh_passes`（`step_sec=PASS_COARSE_STEP_S`） | 是（`4faddb2` 两端收敛到同一常量；历史 300/30 已删） | **60 s 粗扫 + 2 s 细采样**（两侧同一常量） | 卫星线（`sat_passes.py`、`rf_sky_view.py`、`new_spacetime_panel.py`） | 已无 300/30 路径（历史差：粗扫 **240 s（5×）**、细采样 **28 s（15×）**）；窗口亦已两侧读设置（`886244d`，`PASS_WIN_HOURS` 已删） | 同一 TLE/站点/时刻比对两面板峰值仰角与 AOS/LOS：实测旧 300/30 峰值差 **13.1 s / 0.40°**、新 60/2 **0.9 s / 0.004°**（`tests/test_pass_step_alignment.py`，已入库 `4faddb2`；取证 `4faddb2` — `desktop/rf_sky_view.py:148` — `_SAT_PASS_COARSE_STEP_S`） | 统一 |
 | 11 状态提示时长 | `desktop/main_window.py` 的 `statusBar().showMessage(...)` 共 111 处 | 否 | 字面毫秒 88 处：`2 s`×1、`3 s`×15、`4 s`×25、`5 s`×16、`6 s`×13、`8 s`×14、`10 s`×3、`15 s`×1；16 处单参走 Qt `timeout=0`；7 处传变量 | 操作逻辑线（`desktop/main_window.py`） | 8 档时长：同一类"已保存"在 A 处 4 s、B 处 8 s；2 s 的错误提示抬头前就消失；15 s 那条压住随后 1–3 s 的新提示；16 处单参消息常驻状态栏，断连后仍可能挂"已连接" | 扫全部 `showMessage` 时长并断言只落在一个登记档位集合（如 2/4/8 s），未登记值或单参常驻一律红 | 未统一 |
 | 12 窗宽/高最小尺寸 | `scripts/ui_narrow_breakdown.py`（**建议唯一事实源**：以脚本输出为准）；`desktop/main_window.py:setMinimumSize`（1000×600）；`cpp/src/core/tokens.h:kMainMinW/kMainMinH`（960×600） | 否（双指纹两套数） | 验收口径：**两者都须 ≤1360×728**；记录值：offscreen **1625×729**、真屏 **1237×799**；`1726/736` 已判“未复现、不得据此验收” | 操作逻辑线（`scripts/ui_narrow_breakdown.py`、`desktop/main_window.py`）；C++ UI 线（`tokens.h`） | 1366×768 真机高度超 **71 px（799 > 728）**；按 offscreen 指纹宽度超 **265 px（1625 > 1360）**——同一窗口两套指纹两套数，取哪套都能得出相反验收结论 | 同一 HEAD、同一 DPR 跑 `scripts/ui_narrow_breakdown.py`，off screen 与真屏两份输出都断言 ≤1360×728 | 未统一（两套指纹两套数，验收口径已定：两者都须 ≤1360×728） |
 
@@ -71,7 +71,7 @@
 
 | # | 键 | 默认 | 范围/枚举 | 消费点（文件:符号） | 即时生效 |
 |---|---|---|---|---|---|
-| 1 | `ui_language` | zh | zh/en/ja | `desktop/main.py:117` → `l10n.install_translator(Qt)` | 否，重启（行内已标注） |
+| 1 | `ui_language` | zh | zh/en/ja | `desktop/main.py:1031` → `l10n.install_translator(Qt)` | 否，重启（行内已标注） |
 | 2 | `touch_mode` | auto | auto/on/off | `desktop/main_window.py:_set_touch_mode` → `touch_manager` | 是 |
 | 3 | `theme` | default | 5 枚举 | `desktop/main_window.py:_apply_theme` → `themes` | 是 |
 | 4 | `show_waterfall` | True | bool | `desktop/spectrum_widget.py:_PlotState.show_waterfall` → `toggle_waterfall/_draw_waterfall` | 是 |
@@ -150,7 +150,7 @@
 | B1 | 采样率 | `desktop/main_window.py` 采样率兜底项文案 `"2.048 MS/s"`（`addItem` 绑 `DEFAULT_SAMPLE_RATE_HZ`） | `desktop/constants.py:DEFAULT_SAMPLE_RATE_HZ` 与 `mbdsdr_ai/sdr_backend.py:DEFAULT_SAMPLE_RATE_HZ` = **2,400,000 Hz**；C++ `tokens.h:kSampleRatesHz` 含 2.048e6/2.4e6 | **352,000 Hz（17.19%，1.172×）**；档位 11 vs 4，差 **7 档** | 该项显示 2.048 实际下发 2.4；旧配置 2.048 与状态栏 2.4 并存直到手动切一次 | 默认值统一（取证 `6ed9ee7` — `desktop/constants.py:25` — `DEFAULT_SAMPLE_RATE_HZ = 2_400_000`）；文案与档位集合未统一 |
 | B2 | 静噪 | `mbdsdr_ai/squelch.py:margin_threshold_db`（-50→**6.0 dB 余量**；-20→16.0） | `cpp/src/dsp/spectrum_engine.cpp:setSquelchThreshold`（**绝对 dBFS**；-50→-20） | 同一滑杆 -50→-20：桌面余量 **+10.0 dB（更严）**，C++ 绝对门 **+30.0 dB（更松）** → 响应差 **40.0 dB 且方向相反** | 历史语义相反；现由 `domain` 守卫隔离，余量值不再直落绝对门 | 部分统一（原四拦点全落地；剩 legacy 绝对门命令绕过 auto 1 处；上述 40 dB 为历史差值） |
 | B3 | 峰值门 | `desktop/spectrum_widget.py:_PEAK_REL_DB_DEFAULT` = **6.0 dB**（C++ 显示 `tokens::kPeakRelDb` 同值） | `cpp/src/ui/calibration_dialog.cpp` 用 `tokens::kPeakThresholdDefault` = **15.0 dB** | **9.0 dB（2.5×）** | 合并任一侧都会坏：6→15 漏持续弱载波；15→6 噪声尖峰当校准参考 | 有意分开（`b8bc514`/`5ece441`） |
-| B4 | 过境采样 | `mbdsdr_ai/sat_passes.py:PASS_COARSE_STEP_S` = **60.0**、`PASS_FINE_STEP_S` = **2.0** | `desktop/rf_sky_view.py` HEAD 已引用同常量；历史为 300/30（`4faddb2` 前） | 历史：粗扫 **240 s（5×）**、细采样 **28 s（15×）**；现在 **0/0** | 历史两面板峰值时刻最多偏 15 s；实测（ISS，历史敏感站址已脱敏，24h）：旧 300/30 峰值差 **13.1 s / 0.40°**，新 60/2 **0.9 s / 0.004°**；新时空面板 AOS/LOS 对同源参考差 **+29.8 s / +39.6 s**（≤1 粗扫步长） | 统一（取证 `4faddb2` — `desktop/rf_sky_view.py:125` — `_SAT_PASS_COARSE_STEP_S`） |
+| B4 | 过境采样 | `mbdsdr_ai/sat_passes.py:PASS_COARSE_STEP_S` = **60.0**、`PASS_FINE_STEP_S` = **2.0** | `desktop/rf_sky_view.py` HEAD 已引用同常量；历史为 300/30（`4faddb2` 前） | 历史：粗扫 **240 s（5×）**、细采样 **28 s（15×）**；现在 **0/0** | 历史两面板峰值时刻最多偏 15 s；实测（ISS，历史敏感站址已脱敏，24h）：旧 300/30 峰值差 **13.1 s / 0.40°**，新 60/2 **0.9 s / 0.004°**；新时空面板 AOS/LOS 对同源参考差 **+29.8 s / +39.6 s**（≤1 粗扫步长） | 统一（取证 `4faddb2` — `desktop/rf_sky_view.py:148` — `_SAT_PASS_COARSE_STEP_S`） |
 | B5 | 频率步进死值 | `cpp/src/core/tokens.h:kFreqCoarseStepHz` = **10000.0**（全仓零消费点） | `desktop/spectrum_widget.py:_PlotState.keyPressEvent` ↑↓ = `snap_interval*0.1`，默认 **1,000 Hz** | **9,000 Hz（10×）**；←→ 整格 10,000 → 差 **0** | token 若接进细调会错 10 倍；C++ 7 档含 1 Hz vs Python 6 档最低 10 Hz（差 10,000×） | 跨语言未统一 |
 | B6 | FFT 档位 | `desktop/spectrum_widget.py:SpectrumDataGenerator.FFT_SIZES`（1024/2048/4096，**3 档**） | `cpp/src/ui/settings_dialog.cpp:fftCombo_` 与 `cpp/src/ai/tool_schema.cpp:set_fft_params`（同 3 档） | 现 **0**；历史 8192/16384 vs 4096 → bin 宽 **439.453125 Hz（4×）** | 旧值 8192/16384 回落最近档 4096 并提示 | 统一（档外回落最近档，bin 宽差 439.453125 → 0；取证 `e883a62b` — `desktop/spectrum_widget.py:218` — `FFT_SIZES`） |
 | B7 | 瀑布行数 | `desktop/spectrum_widget.py:WF_DEPTH_CHOICES`（6 档） | `cpp/src/core/tokens.h:kWaterfallDepthChoices`（同 6 档）与 `agent_tools.cpp` | 现在 **0**；历史 384 vs 256 = **128 行（1.5×）** | 档外值 384 回落 256，回看时长少 1.5 倍 | 统一（取证 `d4b2a807` — `desktop/spectrum_widget.py:169` — `WF_DEPTH_CHOICES`） |
@@ -167,7 +167,7 @@
 
 ### C.0 口径订正（两处，防误述）
 
-1. **落回不是“静默改写”**：`mbdsdr_ai/sdr_backend.py:_apply_sample_rate` 对“吸附到离散档”记 `logger.info`，对“死区/越界钳位”记 `logger.warning`；桌面恢复路径 `desktop/control_panel.py:set_sample_rate` 会把下拉回填到最近档（`blockSignals`），状态栏读 `backend.get_sample_rate()`（实际生效值）。**但“用户能看见”不等于“用户能接受”**——可见变化（日志/下拉/状态栏）只说明没有被无声吞掉，不构成对改写的认可。另有一条同频项：`desktop/main_window.py:_on_sample_rate_changed` 手动切换**不检查 `set_sample_rate()` 的 bool 返回值**，只在异常分支弹状态栏；后端返回 `False` 但未抛异常时，下拉停在用户所选项、状态栏回读真实值。该条当时登记在 C.3；**2026-11-06 已落地**（取证 `70429a02` — `desktop/main_window.py:10465` — `该采样率未被设备接受（保持`（基准 `70429a02`），见 C.10.1）。
+1. **落回不是“静默改写”**：`mbdsdr_ai/sdr_backend.py:_apply_sample_rate` 对“吸附到离散档”记 `logger.info`，对“死区/越界钳位”记 `logger.warning`；桌面恢复路径 `desktop/control_panel.py:set_sample_rate` 会把下拉回填到最近档（`blockSignals`），状态栏读 `backend.get_sample_rate()`（实际生效值）。**但“用户能看见”不等于“用户能接受”**——可见变化（日志/下拉/状态栏）只说明没有被无声吞掉，不构成对改写的认可。另有一条同频项：`desktop/main_window.py:_on_sample_rate_changed` 手动切换**不检查 `set_sample_rate()` 的 bool 返回值**，只在异常分支弹状态栏；后端返回 `False` 但未抛异常时，下拉停在用户所选项、状态栏回读真实值。该条当时登记在 C.3；**2026-11-06 已落地**（取证 `70429a02` — `desktop/main_window.py:10379` — `该采样率未被设备接受（保持`（基准 `70429a02`），见 C.10.1）。
 2. **“C++ 4 档”只是枚举面，不是 C++ 全部**：C++ 实际有 3 套数（见 C.1）。设备下拉由 `cpp/src/dsp/device_capabilities.cpp:buildSampleRateOptions` 从 `kCandidateRatesHz`（11 档）按设备量程过滤，**250k 早就在 C++ 设备下拉里**；`cpp/src/core/tokens.h:kSampleRatesHz` 的 4 档只约束 AI 工具枚举与设置对话框首选值。因此“C++ 缺 7 档”描述的是枚举面与首选值面，不是实时设备下拉面。
 
 ### C.1 现状：采样率档位共 6 处，其中 C++ 内部就 3 套
@@ -228,9 +228,9 @@
 | `desktop/config_schema.py:sample_rate_hz` / `desktop/constants.py:DEFAULT_SAMPLE_RATE_HZ` | 默认值是**另一物理量**（只影响首选值，不影响档位集合）：`cpp/src/core/tokens.h:kDefaultSampleRateHz`；`mbdsdr_ai/sdr_backend.py:DEFAULT_SAMPLE_RATE_HZ`；`tests/test_settings_schema.py`；`tests/test_desktop_constants.py`；`desktop/settings.py:DEFAULTS` 为消费点，不计数 | 6 |
 | 文档同步面（上述任一处改动后） | `docs/hardcoded-parameters.md`（§10-3 / A10）；`docs/redundancy-register.md`（§B B1–B8）；`docs/limitations-register.md`（L49 / L60）；`docs/settings-inventory.md`（§18 / `:767`）；本账本自身（C.1 / C.9 / C.10 / C.11 / C.12） | 4 |
 
-补充事实：手动切换路径的 bool 返回未校验（`desktop/main_window.py:_on_sample_rate_changed` 调 `set_sample_rate` 不判返回值）——这是 C.0 第 1 条的同频项，落地时必须一并补“返回 False 也走状态栏可见错误并回填实际档”，否则会出现“下拉停在 250k、实际仍是 1.024M”的新分叉（2026-11-06 已落地：`70429a02` — `desktop/main_window.py:10465` — `该采样率未被设备接受（保持`（基准 `70429a02`），见 C.10.1）。
+补充事实：手动切换路径的 bool 返回未校验（`desktop/main_window.py:_on_sample_rate_changed` 调 `set_sample_rate` 不判返回值）——这是 C.0 第 1 条的同频项，落地时必须一并补“返回 False 也走状态栏可见错误并回填实际档”，否则会出现“下拉停在 250k、实际仍是 1.024M”的新分叉（2026-11-06 已落地：`70429a02` — `desktop/main_window.py:10379` — `该采样率未被设备接受（保持`（基准 `70429a02`），见 C.10.1）。
 `desktop/settings_panel.py` **没有**独立采样率档位表（grep `sample_rate` 无命中），只经 `control_panel`/设置下发 → 同步面为 0，但它的文案若引用档位需跟随；`cpp/src/core/app_settings.*` **没有** sampleRate 键（grep 无命中），C++ 不持久化采样率，故 C 的旧配置迁移只在 Python 侧发生，C++ 侧按 `kDefaultSampleRateHz` 起档。
-**文案审计线口径（别撞车）**：桌面 `desktop/constants.py:37`（符号 `format_sample_rate`）已统一 `MS/s`、3 位小数（取证 `d0b585a0` — `desktop/constants.py:33` — `0.250 MS/s`，其中 `:33` 是该提交当时的历史行号；行号随重构漂，定位以符号名为准；回归锁 `ebc897fa` — `tests/test_copy_units_audit.py:28` — `0.250 MS/s`）；移动端 `d543c87d` — `mobile/lib/pages/spectrum_page.dart:389` — `toStringAsFixed(3)} MS/s`（同字面量亦在 `mobile/lib/widgets/device_info_card.dart:104`）。新增 250k 时**必须显示 `0.250 MS/s`，不得写 `250 kHz`**；`docs/copy-audit.md` 的 U-03 已是这条口径，文档里不要另立单位。
+**文案审计线口径（别撞车）**：桌面 `desktop/constants.py:37`（符号 `format_sample_rate`）已统一 `MS/s`、3 位小数（取证 `d0b585a0` — `desktop/constants.py:44` — `0.250 MS/s`，其中 `:44` 是该提交当时 `:33` 按符号 `format_sample_rate` 重定位后的现值；行号随重构漂，定位以符号名为准；回归锁 `ebc897fa` — `tests/test_copy_units_audit.py:28` — `0.250 MS/s`）；移动端 `d543c87d` — `mobile/lib/pages/spectrum_page.dart:429` — `toStringAsFixed(3)} MS/s`（同字面量亦在 `mobile/lib/widgets/device_info_card.dart:116`）。新增 250k 时**必须显示 `0.250 MS/s`，不得写 `250 kHz`**；`docs/copy-audit.md` 的 U-03 已是这条口径，文档里不要另立单位。
 
 **`device_panel` 采样率输入为什么保留 Hz（取舍记账）**：该输入框是**下发给后端**的原始量，后端接口与 `.cf32` 帧格式都以 Hz 计；若把它改成 `MS/s` 输入框，`2048000` 这类整数会被 3 位小数截断，而采样率在调谐/抽取链路上是要精确到 Hz 的参数。折中：**输入保持 Hz，旁边给等价值**——`desktop/device_panel.py:_update_sr_equiv`，输入 `2048000` 显示 `= 2.048 MS/s`，空/非数字/非正显示 `—`；等价值只走 `format_sample_rate`（与状态栏/内核同一读数口径），**不改写输入框、不进连接载荷**。回归：`tests/test_settings_semantics.py::TestE2bSampleRateHzInputWithMsPerSEquiv`。
 
@@ -328,7 +328,7 @@ mobile AppTokens.sampleRatesHz          : 4 档 {1.024M, 2.048M, 2.4M, 3.2M}
 
 **本轮已落/未落**：
 - 已落：`mbdsdr_ai/device_capabilities.py` 新增能力取档；`desktop/control_panel.py` 删除 `SAMPLE_RATES` 常量，改为下拉展开时按活跃后端刷新；新增 `tests/test_sample_rate_options.py`（7 条）。
-- 未落（有明确阻塞）：~~`desktop/main_window.py` 的连接对话框 `sr_combo`~~（**2026-11-06 已落地**：取证 `70429a02` — `desktop/main_window.py:10465` — `该采样率未被设备接受（保持`（基准 `70429a02`），见 C.10.1）；移动端 `AppTokens.sampleRatesHz`（内核**已下发** `sample_rate_options_hz`，Dart 未解析，见 C.12）；C++ 设置对话框 4 档表（未改，属内核侧，不在本轮前端收口范围）。
+- 未落（有明确阻塞）：~~`desktop/main_window.py` 的连接对话框 `sr_combo`~~（**2026-11-06 已落地**：取证 `70429a02` — `desktop/main_window.py:10379` — `该采样率未被设备接受（保持`（基准 `70429a02`），见 C.10.1）；移动端 `AppTokens.sampleRatesHz`（内核**已下发** `sample_rate_options_hz`，Dart 未解析，见 C.12）；C++ 设置对话框 4 档表（未改，属内核侧，不在本轮前端收口范围）。
 - 反证实跑（临时注入不可接受档后复位）：
 
 ```
@@ -418,7 +418,7 @@ constexpr double kCandidateRatesHz[] = {
 | 2,880,000 | True | 2,880,000 | 2,880,000 | 一致 |
 | 3,200,000 | True | 3,200,000 | 3,200,000 | 一致（内核档） |
 
-结论：12 档里 **11 档请求=回读=硬件实收**，1 档（2.800M，非任何一端可见档）被吸附到 2.880M，改后回读如实报 2.880M 并由界面提示「请求 2.800 MS/s → 实际 2.880 MS/s」。改前该档回读是 2.800M，属"静默接受后 DSP 按别的率跑"的 Python 侧实例——本轮已修（取证 `70429a02` — `desktop/main_window.py:10465` — `该采样率未被设备接受（保持`（基准 `70429a02`）；测试同断言 `70429a02`（`tests/test_sample_rate_options.py:222`，`未被设备接受`））。
+结论：12 档里 **11 档请求=回读=硬件实收**，1 档（2.800M，非任何一端可见档）被吸附到 2.880M，改后回读如实报 2.880M 并由界面提示「请求 2.800 MS/s → 实际 2.880 MS/s」。改前该档回读是 2.800M，属"静默接受后 DSP 按别的率跑"的 Python 侧实例——本轮已修（取证 `70429a02` — `desktop/main_window.py:10379` — `该采样率未被设备接受（保持`（基准 `70429a02`）；测试同断言 `70429a02`（`tests/test_sample_rate_options.py:257`，`未被设备接受`））。
 
 **新增测试**（`tests/test_sample_rate_options.py`，共 12 条）：11 档逐档回读一致 + 硬件侧一致；档外 2.800M 回读=2.880M；未连接返回 `False`；主窗口槽逐档下发后 `_record_sr`/持久化均为生效值；后端拒绝时 `_record_sr` 不变、下拉回填、状态栏含「未被设备接受」、**不写配置**。实测 `12 passed`（8.77s）。
 
@@ -433,7 +433,7 @@ constexpr double kCandidateRatesHz[] = {
 | `mobile/lib/services/control_hub_client.dart` | 移动 | **新增** `fetchCapabilities()`（现有只有 `fetchStatus`/`fetchPocsagMessages`/`fetchM17Calls`/`fetchVorRadial`，无 capabilities 请求），解析 `sample_rate_options_hz` / `sample_rate_options_status`，缺省 `unknown` | 待移动端实现（C.12） |
 | `mobile/lib/services/radio_controller.dart:233/323/819` | 移动 | `_sampleRateOptionsHz`（`:233` 声明、`:323` getter、`:819` 读取，**当前全文件无赋值**）→ 在 capabilities 成功回调里赋值；`setSampleRateHz` 校验并抛明确错误 | 待移动端实现（C.12） |
 | `mobile/lib/pages/spectrum_page.dart:762-770` | 移动 | 下拉项由 `sampleRateOptionsHz` 生成；未知则禁用并显示「未知」（现状已是这样，缺的是上游赋值） | 待移动端实现（C.12） |
-| `mobile/lib/widgets/device_info_card.dart:104` | 移动 | 文案不改（仍是实际值），仅注释来源 | 待移动端实现（C.12） |
+| `mobile/lib/widgets/device_info_card.dart:116` | 移动 | 文案不改（仍是实际值），仅注释来源 | 待移动端实现（C.12） |
 | `mobile/lib/app/tokens.dart:216-227` | 移动 | 删除 `AppTokens.sampleRatesHz`（已 `@Deprecated`、无人读取） | 待移动端实现（C.12） |
 
 影响端：桌面（新增字段，纯加性）、移动（解析+下拉+校验）、rtl_tcp 直连路径（协议无能力查询 → 只能是 unknown，不得造假档位）。
@@ -647,7 +647,7 @@ S_state 62、D_merge 0；R_region 用宽通道关闭实验拆为同格 303 / 仅
 
 | # | 定义点 | C++ 原文（文件:行） | Python 原文（文件:行） | 对 C++ 独有方向的作用 |
 |---|---|---|---|---|
-| 1 | 检测域 / 池化顺序 | `cpp/src/dsp/peak_detector.cpp:30-32`：`binHz = fs/(n-1)`，直接在 2048 原始帧上找峰，无池化 | `desktop/spectrum_widget.py:535-536`：`self.spectrum = self._resample_max(power_db)`（生产 4:1 → 512）；同栅格 2048 时 `:563-564` `if len(spec) == self.num_bins: return spec` | 基线两侧不同域；同栅格复跑已消除 |
+| 1 | 检测域 / 池化顺序 | `cpp/src/dsp/peak_detector.cpp:30-32`：`binHz = fs/(n-1)`，直接在 2048 原始帧上找峰，无池化 | `desktop/spectrum_widget.py:648-649`：`self.spectrum = self._resample_max(power_db)`（生产 4:1 → 512）；同栅格 2048 时 `:712-713` `if len(spec) == self.num_bins: return spec` | 基线两侧不同域；同栅格复跑已消除 |
 | 2 | 局部极大与平台边缘 | `peak_detector.cpp:40-41`：`v > dbfs[i-1] && v >= dbfs[i+1]`（平台取**左缘**） | `spectrum_widget.py:729-731`：`spectrum >= left && spectrum > right`（平台取**右缘**） | 平台宽 ≥2 bin 时代表点差 1..w-1 bin；1 bin=500.24 Hz，已超 500 Hz 配对容差 |
 | 3 | 门限基准与比较 | `peak_detector.cpp:21-24`：中位取 `sorted[n/2]`（偶数取上中位），`:40-41` 用严格 `v > levelGate` | `spectrum_widget.py:717`：`float(np.median(ss))`（偶数取均值）；`:729-731` 用非严格 `spectrum >= thresh` | 基准差实测 max 0.0294 dB / mean 0.0042 dB；只在恰好压门时翻转（方向多为 Python 独有） |
 | 4 | 宽通道 / 平滑合并 | 无宽通道；只有原始局部极大 | `spectrum_widget.py:734-738` 平滑窗 `win=max(3,(n//64)*2+1)`；`:750-756` 相邻宽峰合并；`:760-777` 支撑区内窄峰被一个宽峰代表吸收 | Python 可把窄峰整条丢弃/换成远处的宽峰代表；C++ 无此路径。**本轮主因之一** |
@@ -693,11 +693,11 @@ S_state 62、D_merge 0；R_region 用宽通道关闭实验拆为同格 303 / 仅
 - **判定**：保留字段名。数据源是 SDR 归一化 PSD（`|I/Q|²/Hz`）的相对比值，单位随后端（dBFS 或 dBµV），**不是 dBm**，不能按绝对功率换算。改名会破坏 `workflow_engine` 对 `rssi_by_azimuth` / `peak_az` 的回填与现有消费方，故按「字段名兼容 + 展示层明写」处理。
 - **展示口径**：平均功率 / 噪声基底 / 峰值功率 / 峰值RSSI 一律标「相对读数，非 dBm」。
 - 四元组：
-  - `84446a8d` — `mbdsdr_ai/gnss_monitor.py:49` — `平均功率（相对读数 dB，非 dBm）`
-  - `84446a8d` — `mbdsdr_ai/gnss_monitor.py:50` — `噪声基底（相对读数 dB，非 dBm）`
-  - `84446a8d` — `mbdsdr_ai/gnss_monitor.py:53` — `峰值功率（相对读数 dB，非 dBm）`
-  - `84446a8d` — `mbdsdr_ai/sdr_tools.py:6047` — `平均功率: {result.power_dbm:.1f} dB（相对读数，非 dBm）`
-  - `84446a8d` — `mbdsdr_ai/sdr_tools.py:6132` — `峰值RSSI: {result['peak_rssi_dbm']}（相对读数 dB，非 dBm）`
+  - `84446a8d` — `mbdsdr_ai/gnss_monitor.py:52` — `平均功率（相对读数 dB，非 dBm）`
+  - `84446a8d` — `mbdsdr_ai/gnss_monitor.py:53` — `噪声基底（相对读数 dB，非 dBm）`
+  - `84446a8d` — `mbdsdr_ai/gnss_monitor.py:56` — `峰值功率（相对读数 dB，非 dBm）`
+  - `84446a8d` — `mbdsdr_ai/sdr_tools.py:7494` — `平均功率: {result.power_dbm:.1f} dB（相对读数，非 dBm）`
+  - `84446a8d` — `mbdsdr_ai/sdr_tools.py:7579` — `峰值RSSI: {result['peak_rssi_dbm']}（相对读数 dB，非 dBm）`
 
 ### E.2 C++ RSSI 注释与头文件初值对齐
 

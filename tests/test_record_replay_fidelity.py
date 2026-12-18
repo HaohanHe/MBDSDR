@@ -18,6 +18,7 @@
   * 把 ``_record_segment_meta`` 的 complete/aborted_reason 删掉，半成品用例红。
 """
 import json
+import logging
 import os
 import sys
 
@@ -33,6 +34,8 @@ from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 import main_window as mw  # noqa: E402
 from mbdsdr_ai import baseband_io  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 SR = 1_024_000.0
 
@@ -146,12 +149,12 @@ def window(qtapp, isolated_profile, tmp_path_factory):
     yield w
     try:
         w._stop_replay()
-    except Exception:  # noqa: BLE001 - 收尾失败不掩盖用例结论
-        pass
+    except Exception as exc:  # noqa: BLE001 - 收尾失败不掩盖用例结论
+        _log.debug("用例收尾停回放失败（不影响断言结论）: %s", exc)
     try:
         w._teardown_connection()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("用例收尾拆连接失败（不影响断言结论）: %s", exc)
 
 
 def _record(window, iq, sr=SR, chunk=65_536):

@@ -49,6 +49,13 @@ android {
     kotlinOptions { jvmTarget = "11" }
 
     buildFeatures { compose = true }
+    androidResources {
+        // Spatial SDK 的模型加载器含 `Entity.load(AssetFileDescriptor)` 内存映射
+        // 路径（字节码已核对：用 getDeclaredLength/getStartOffset 建 MappedByteBuffer，
+        // 长度未知直接报错），而 Android 对压缩资产不能 openFd。把 .glb 原样存入
+        // APK，流式与 fd/mmap 两种加载路径都成立；代价约 1.2 MB。
+        noCompress.add("glb")
+    }
     // 单测没有 Robolectric：android.os.SystemClock 返回默认值 0，
     // 契约测试按仓库根目录解析 docs/gradle 文件。
     testOptions {

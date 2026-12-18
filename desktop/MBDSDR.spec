@@ -16,16 +16,22 @@ MBDSDR PyInstaller 打包配置（onedir 模式，无控制台窗口）。
 """
 
 import os
+import sys
 from PyInstaller.utils.hooks import collect_submodules, collect_data_files
-from PyInstaller.utils.win32.versioninfo import (
-    VSVersionInfo, FixedFileInfo, StringFileInfo, StringTable, StringStruct,
-    VarFileInfo, VarStruct,
-)
+if sys.platform.startswith('win'):
+    from PyInstaller.utils.win32.versioninfo import (
+        VSVersionInfo, FixedFileInfo, StringFileInfo, StringTable, StringStruct,
+        VarFileInfo, VarStruct,
+    )
 
 block_cipher = None
 
 here = os.path.abspath(os.path.dirname(SPEC))   # desktop/
 root = os.path.dirname(here)                    # 仓库根（mbdsdr_ai 包所在）
+# collect_data_files() 靠 import 包定位数据文件目录；spec 在 desktop/ 下执行时
+# 仓库根不在 sys.path，会返回 0 个文件（VERSION/locale/data/web 全丢）。
+if root not in sys.path:
+    sys.path.insert(0, root)
 
 # 版本单一事实源：mbdsdr_ai/VERSION（与 CMake / pyproject / Python 同源）
 import re as _re
@@ -191,19 +197,17 @@ a.binaries = [item for item in a.binaries
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
-exe = EXE(
-    pyz,
-    a.scripts,
-    [],
-    exclude_binaries=True,
-    name='MBDSDR',
+_is_win = sys.platform.startswith('win')
+_exe_options = dict(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=_is_win,
     console=False,  # --windowed：无控制台
-    icon=os.path.join(here, 'assets', 'icon.ico'),
-    version=VSVersionInfo(
+)
+if _is_win:
+    _exe_options['icon'] = os.path.join(here, 'assets', 'icon.ico')
+    _exe_options['version'] = VSVersionInfo(
         ffi=FixedFileInfo(
             filevers=tuple(_parts), prodvers=tuple(_parts),
             mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0,
@@ -220,7 +224,19 @@ exe = EXE(
                 StringStruct('LegalCopyright', 'MIT License'),
             ])]),
             VarFileInfo([VarStruct('Translation', [2052, 1200])]),
-        ]),
+        ])
+elif sys.platform == 'darwin':
+    _exe_options['icon'] = os.path.join(here, 'assets', 'icon.icns')
+else:
+    _exe_options['icon'] = os.path.join(here, 'assets', 'icon.png')
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name='MBDSDR',
+    **_exe_options,
 )
 
 coll = COLLECT(
@@ -229,7 +245,23 @@ coll = COLLECT(
     a.zipfiles,
     a.datas,
     strip=False,
-    upx=True,
+    upx=_is_win,
     upx_exclude=[],
     name='MBDSDR',
 )
+
+if sys.platform == 'darwin':
+    app = BUNDLE(
+        coll,
+        name='MBDSDR.app',
+        icon=os.path.join(here, 'assets', 'icon.icns'),
+        bundle_identifier='app.mbdsdr.desktop',
+        info_plist={
+            'CFBundleDisplayName': 'MBDSDR',
+            'CFBundleName': 'MBDSDR',
+            'CFBundleShortVersionString': '.'.join(str(p) for p in _parts[:3]),
+            'CFBundleVersion': '.'.join(str(p) for p in _parts[:4]),
+            'NSHighResolutionCapable': True,
+            'LSMinimumSystemVersion': '12.0',
+        },
+    )

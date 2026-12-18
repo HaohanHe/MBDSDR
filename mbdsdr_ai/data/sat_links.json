@@ -1,6 +1,6 @@
 {
   "_schema": "mbdsdr sat_links v1 —— 知名卫星下行链路目录（点星即听的数据底座）",
-  "_note": "只收公开常识级下行频点（听星用），不含任何上行：上行涉及发射，一律走 tc_uplink 的外部确认 token 门，不在本表。频点取值公开来源（见每条 source）；信道分配历史上会调整（尤其 METEOR 系列），正式依赖前按来源复核。文化注（culture）是一句话的星性注记——本项目把卫星当作当代星官来读。转发器可用 freq_range_hz=[低,高] 表达整个下行频段，freq_hz 仍给中心频率供现有调谐入口使用；频谱反查按频段命中，不把中心频率误当成唯一载波。",
+  "_note": "只收公开常识级下行频点（听星用），不含任何上行：上行涉及发射，一律走 tc_uplink 的外部确认 token 门，不在本表。频点取值公开来源（见每条 source）；信道分配历史上会调整（尤其 METEOR 系列），正式依赖前按来源复核。文化注（culture）是一句话的星性注记——本项目把卫星当作当代星官来读。转发器可用 freq_range_hz=[低,高] 表达整个下行频段，freq_hz 仍给中心频率供现有调谐入口使用；频谱反查按频段命中，不把中心频率误当成唯一载波。链路级可选 carrier_offset_hz（Hz，可为负、0 合法）是 SSB（usb/lsb）上 SSTV 所需的实际载波偏移（BFO）：SSB 图像不含载波，没有它就解不出正确基带，桌面接收链会如实降级为「仅录制」而不是猜 0 Hz；只有确实知道该转发器 BFO 时才填，宁缺勿猜。",
   "_machine": {
     "note": "可选机器字段（W92）：卫星级 norad_cat_id 是向 SatNOGS DB 拉取发射机的机器身份；链路级 low_hz/high_hz/status/service/source 由 mbdsdr_ai/sat_links_fetch.py 在运行时从本地机器缓存合并，是只读增量，不回写本文件，也不覆盖 freq_hz/mode/baud/note。机器库与人工值冲突时人工值优先，冲突记在 _machine.conflicts 供核对。",
     "cache_schema": "mbdsdr sat_links machine cache v1",

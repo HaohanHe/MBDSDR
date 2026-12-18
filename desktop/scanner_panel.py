@@ -19,10 +19,13 @@ MBDSDR 扫频面板（desktop/scanner_panel.py）
 """
 from __future__ import annotations
 
+import logging
 import time
 from typing import Optional
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 from constants import DEFAULT_SAMPLE_RATE_HZ
 
@@ -50,7 +53,9 @@ except Exception as _e:  # noqa: BLE001
 
 try:  # pragma: no cover - 失败消息整形（clean_exc 战役先例），缺失时退化原文
     from mbdsdr_ai.tool_registry import clean_exc as _clean_exc
-except Exception:  # noqa: BLE001
+except Exception as exc:  # noqa: BLE001
+    logger.debug("clean_exc 不可用，异常文本退化为原文: %s", exc)
+
     def _clean_exc(e):  # type: ignore[misc]
         return str(e)
 
@@ -111,7 +116,9 @@ class _ScanWorker(QThread):
 
         try:
             sr = float(be.get_sample_rate())
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("采样率读取失败，按默认值 %s 计算栅格: %s",
+                         DEFAULT_SAMPLE_RATE_HZ, exc)
             sr = float(DEFAULT_SAMPLE_RATE_HZ)
 
         n_steps = max(1, int(round((self._f1 - self._f0) / self._step)))
@@ -131,11 +138,13 @@ class _ScanWorker(QThread):
             try:
                 be.set_frequency(float(center_hz))
             except Exception as e:  # noqa: BLE001
+                logger.debug("扫频调谐失败（%.6f MHz）: %s", center_hz / 1e6, e)
                 return _read_failed("调谐失败: %s" % _clean_exc(e))
             time.sleep(0.03)  # 驻留让 AGC/滤波器稳定
             try:
                 iq = be.read_samples(int(self._dwell))
             except Exception as e:  # noqa: BLE001
+                logger.debug("扫频读样本失败（%.6f MHz）: %s", center_hz / 1e6, e)
                 return _read_failed("读取失败: %s" % _clean_exc(e))
             if iq is None:
                 return _read_failed("设备返回空采样（read_samples 为 None）")
@@ -169,7 +178,8 @@ class _ScanWorker(QThread):
         for seg in segments:
             try:
                 d = seg.to_dict()
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("活动段转 dict 失败，跳过该段: %s", exc)
                 continue
             d["suggested_mode"] = _KIND_TO_MODE.get(d.get("kind", "UNKNOWN"), "NFM")
             out.append(d)

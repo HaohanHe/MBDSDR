@@ -22,10 +22,13 @@ P25 控制信道消息处理思路实现，所有状态/转换都在注释里标
 from __future__ import annotations
 
 import json
+import logging
 import time
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -273,6 +276,8 @@ def register_sdrtrunk_tools(registry) -> None:
                    "source_ref": "sdrtrunk , "}
             return ToolResult(True, json.dumps(out, ensure_ascii=False), data=out)
         except Exception as e:
+            # 结论已带「grant 处理失败: 原因」（success=False），日志补同一份
+            logger.debug("sdrtrunk_adapter grant 处理失败: %s", e)
             return ToolResult(False, f"grant 处理失败: {e}")
 
     def _affiliation(args):
@@ -286,6 +291,8 @@ def register_sdrtrunk_tools(registry) -> None:
                    "source_ref": "sdrtrunk P25 TSBK affiliation handling"}
             return ToolResult(True, json.dumps(out, ensure_ascii=False), data=out)
         except Exception as e:
+            # 结论已带「affiliation 处理失败: 原因」（success=False），日志补同一份
+            logger.debug("sdrtrunk_adapter affiliation 处理失败: %s", e)
             return ToolResult(False, f"affiliation 处理失败: {e}")
 
     def _snapshot(args):
@@ -295,6 +302,8 @@ def register_sdrtrunk_tools(registry) -> None:
             snap["source_ref"] = "sdrtrunk-style-channel"
             return ToolResult(True, json.dumps(snap, ensure_ascii=False), data=snap)
         except Exception as e:
+            # 结论已带「snapshot 失败: 原因」（success=False），日志补同一份
+            logger.debug("sdrtrunk_adapter snapshot 失败: %s", e)
             return ToolResult(False, f"snapshot 失败: {e}")
 
     def _state_transition(args):
@@ -309,6 +318,8 @@ def register_sdrtrunk_tools(registry) -> None:
                    "source_ref": "sdrtrunk "}
             return ToolResult(True, json.dumps(out, ensure_ascii=False), data=out)
         except Exception as e:
+            # 结论已带「状态转换检查失败: 原因」（success=False），日志补同一份
+            logger.debug("sdrtrunk_adapter 状态转换检查失败: %s", e)
             return ToolResult(False, f"状态转换检查失败: {e}")
 
     registry.register(

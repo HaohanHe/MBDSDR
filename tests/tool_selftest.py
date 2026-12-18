@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import logging
 import sys
 import traceback
 from pathlib import Path
@@ -20,6 +21,8 @@ sys.path.insert(0, str(ROOT))
 
 from mbdsdr_ai.agent import MBDSDRAgent, AgentConfig  # noqa: E402
 from mbdsdr_ai.sdr_tools import register_sdr_tools  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 FRIENDLY_HINTS = (
     "无设备", "未连接", "没有设备", "设备不存在", "需要", "请先",
@@ -84,12 +87,14 @@ def main() -> int:
     for name in names:
         try:
             definition = tr.tools[name]["definition"]
-        except Exception:
+        except Exception as exc:  # noqa: BLE001
+            _log.debug("工具 %s 取不到 definition，按空参数继续: %s", name, exc)
             definition = {"function": {"parameters": {}}}
         args = _min_args(definition)
         try:
             res = tr.call(name, args)
         except Exception as e:  # noqa: BLE001
+            _log.debug("工具 %s 调用抛异常，记为 crash: %s", name, e)
             crash.append(name)
             crash_detail.append((name, "RAISED: " + repr(e)))
             continue

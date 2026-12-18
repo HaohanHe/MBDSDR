@@ -56,7 +56,13 @@ class SDRStatus:
     # 频率读数来源：request=只下发了请求值，设备未回执；readback=刚从驱动
     # 接口回读；空串=尚未调谐/未观测。界面与工具据此区分「设备确认」与
     # 「请求值」，不得把 request 冒充成设备实际频率。
+    # 文件回放源另用一套值（sidecar / wav_header / explicit / default），语义是
+    # 「这个数从哪来」，default 表示谁都没给、用的是构造默认值（不是文件元数据）。
     frequency_source: str = ""
+    # 采样率来源，词汇与 frequency_source 的文件侧值一致；空串=设备/未标注。
+    # 裸 IQ 文件（cu8/cf32/cs16/npy/csv）本身不带速率，只能靠 sidecar 或调用方给，
+    # 两者都没有时读数 2.4 MS/s 是默认值——状态里必须能看出来。
+    sample_rate_source: str = ""
     # None 表示"未选定，由后端子类决定"。各后端在 __init__ 里设自己的甜点档
     # （RTL 2.048M / HackRF 8M / USRP 1M / Pluto 2M，来源 gqrx ioconfig.cpp:266,279-302）；
     # connect() 时若仍为 None，用 2.048M 兜底。
@@ -88,6 +94,9 @@ class SDRStatus:
     recording: bool = False
     recording_path: str = ""
     recording_duration: float = 0.0
+    # 最近一次录制的失败/降级原因（空=无）。录制线程异常、收尾关闭失败、sidecar
+    # 写不进去，旧实现只 print 一眼就没了——工具侧只能说「文件没生成」却说不出原因。
+    recording_error: str = ""
     device_temp: float = 0.0
     samples_read: int = 0
     uptime_seconds: float = 0.0

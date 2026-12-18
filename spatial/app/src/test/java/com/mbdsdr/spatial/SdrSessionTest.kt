@@ -12,6 +12,7 @@ import com.mbdsdr.spatial.net.RtlTcpTransport
 import com.mbdsdr.spatial.sdr.DeviceGatewaySdrPort
 import com.mbdsdr.spatial.sdr.SdrGatewayPort
 import com.mbdsdr.spatial.sdr.SdrSession
+import com.mbdsdr.spatial.sdr.readSpectrumLoop
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -891,5 +892,52 @@ class SdrSessionTest {
         } catch (e: RtlTcpException) {
             assertTrue(e.message!!.contains("未启动"))
         }
+    }
+
+    private class StopAfterFrame : Exception()
+
+    /**
+     * 慢但成功的续租不能把整条接收链判成「拼帧超时」。
+     *
+     * 续租（最坏 6 s 连接 + 6 s 读）就发生在 `readIq` 里面；拼帧预算必须容得下
+     * 它，否则一次 11 s 的续租会让面板停掉一个**仍然健康**的会话，报的原因
+     * 还是假的（续租其实成功了）。这条用例把 `SdrSession` 与
+     * `readSpectrumLoop` 串起来，钉住跨模块的这条时间关系。
+     */
+    @Test
+    fun slowButSuccessfulRenewalInsideReadKeepsReceiving() = runBlocking {
+        val clock = MutableClock(100.0)
+        var responses = 0
+        val port = FakePort {
+            if (++responses == 1) {
+                leaseJson(expiresUnix = 110.0)      // 30 s 续租窗内，首次读取即续租
+            } else {
+                clock.nowUnix += 11.0               // 续租 HTTP 花了 11 s
+                leaseJson(expiresUnix = 200.0, renewed = true)
+            }
+        }
+        val frameBytes = SdrSession.DEFAULT_FFT_SIZE * 2
+        val conn = FakeConnection(listOf(header, ByteArray(frameBytes) { 127 }))
+        val session = SdrSession(port, FakeTransport(conn), clock::now)
+        session.start("tok-h", "headset", 100_000_000L, 2_400_000)
+
+        var frames = 0
+        val failure = runCatching {
+            readSpectrumLoop(
+                read = session::readIq,
+                onFrame = {
+                    frames++
+                    throw StopAfterFrame()
+                },
+                nowMs = { (clock.nowUnix * 1000.0).toLong() },
+            )
+        }.exceptionOrNull()
+
+        assertTrue("11 s 续租后应照常出帧，实际失败：$failure", failure is StopAfterFrame)
+        assertEquals(1, frames)
+        assertEquals("续租只发一次", listOf<String?>(null, "sdr-1"), port.acquireRenewLeaseIds)
+        assertTrue(session.isActive)
+        session.close()
+        assertEquals(listOf("sdr-1"), port.releaseLeaseIds)
     }
 }

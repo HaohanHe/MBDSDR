@@ -25,6 +25,7 @@
     QT_QPA_PLATFORM=offscreen python3 -m pytest tests/test_ui_stability_resources.py -v
 """
 import ast
+import logging
 import os
 import sys
 import threading
@@ -41,6 +42,8 @@ sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 from PySide6.QtCore import QEvent, QTimer, QThread  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QTabWidget  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 NAN = float("nan")
 INF = float("inf")
@@ -583,8 +586,8 @@ class TestNoBackendAndExtremeInputs:
              mw._gnss_auto_disabled) = saved
             try:
                 mw._apply_observer_location()
-            except Exception:  # noqa: BLE001 - 复原失败不影响断言结果
-                pass
+            except Exception as exc:  # noqa: BLE001 - 复原失败不影响断言结果
+                _log.debug("复原观测点后重套用站址失败（不影响断言）: %s", exc)
 
     def test_recording_snapshot_keeps_config_site_when_gnss_differs(
             self, mw, monkeypatch):
@@ -623,8 +626,8 @@ class TestNoBackendAndExtremeInputs:
              mw._observer_lon, mw._observer_from_gnss) = saved
             try:
                 mw._apply_observer_location()
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                _log.debug("复原观测点后重套用站址失败（不影响断言）: %s", exc)
 
     def test_startup_sample_rate_prefers_explicit_choice(self, mw):
         """启动自动连接沿用用户显式选过的采样率，性能档只做兜底。

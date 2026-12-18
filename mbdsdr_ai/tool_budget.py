@@ -26,10 +26,13 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Sequence, Tuple
 
 from .context_manager import estimate_tokens
+
+logger = logging.getLogger(__name__)
 
 # ---- 固定参数（测试逐项钉住，只许收紧；见 tests/test_ai_tool_budget.py） ----
 DEFAULT_BUDGET_RATIO = 0.25    # 工具 schema 最多占上下文窗口的 25%
@@ -127,7 +130,10 @@ def estimate_definitions_tokens(definitions: Sequence[Dict[str, Any]]) -> int:
         return 0
     try:
         blob = json.dumps(list(definitions), ensure_ascii=False)
-    except Exception:
+    except Exception as exc:
+        # 序列化失败按 0 token 计（不猜一个数），debug 留定义条数与原因
+        logger.debug("工具定义序列化失败（%d 条），按 0 token 计: %s",
+                     len(definitions), exc)
         return 0
     return estimate_tokens(blob)
 

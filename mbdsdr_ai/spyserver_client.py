@@ -286,7 +286,9 @@ class SpyServerClient:
                 out[k.decode("ascii", errors="replace").strip()] = v.decode(
                     "ascii", errors="replace"
                 ).strip()
-            except Exception:
+            except Exception as e:
+                # 单个键值对坏了不影响整体握手，但要能看到是哪一段。
+                logger.debug("SpyServer 握手段解析失败，跳过该段: %s", e)
                 continue
         return out
 
@@ -501,8 +503,10 @@ class SpyServerClient:
     def __del__(self):
         try:
             self.stop()
-        except Exception:
-            pass
+        except Exception as e:
+            # __del__ 里不抛是对的（解释器退出期），但不能完全无痕：
+            # 无痕会让「对象销毁后端口仍被占」查不到原因。
+            logger.debug("SpyServer 客户端析构时 stop 失败: %s", e)
 
 
 # ---------------------------------------------------------------------------
@@ -627,8 +631,9 @@ class SpyServerBackend(SDRBackend):
         if self._ring_reader is not None or self._client is not None:
             try:
                 self.disconnect()
-            except Exception:
-                pass
+            except Exception as e:
+                # 释放失败仍继续重建：旧句柄可能还占着连接，须留痕。
+                logger.debug("重连前释放旧 SpyServer 连接失败: %s", e)
         self.status.link_state = STATE_CONNECTING
         client = SpyServerClient(
             self._host, self._port, timeout=self._idle_timeout,
@@ -686,8 +691,10 @@ class SpyServerBackend(SDRBackend):
         detail = self.status.error or "对端拒绝该设置"
         try:
             self.disconnect()
-        except Exception:
-            pass
+        except Exception as e:
+            # 失败原因已由 status.error + 返回 False 上报，这里补
+            # 「断开本身也失败」这一层。
+            logger.debug("初始化失败后断开 SpyServer 连接也失败: %s", e)
         self.status.connected = False
         self.status.link_state = STATE_FAILED
         self.status.error = f"连接初始化{what}下发失败: {detail}"
@@ -815,13 +822,14 @@ class SpyServerBackend(SDRBackend):
             try:
                 # 只关 socket，不先置 None：避免生产者读到 None 的竞态
                 self._client.stop()
-            except Exception:
-                pass
+            except Exception as e:
+                # 关不掉时生产者可能继续存活，join 会超时收不到。
+                logger.debug("停止 SpyServer 客户端 socket 失败: %s", e)
         if self._ring_reader is not None:
             try:
                 self._ring_reader.stop()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("停止 SpyServer 环形读取线程失败: %s", e)
             self._ring_reader = None
         self._client = None
         self._last_ring_data_time = None

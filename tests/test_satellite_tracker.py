@@ -29,6 +29,9 @@ TLE_L1 = ("1 33591U 09005A   24001.50000000  .00000300  00000-0  16087-3 0  9990
 TLE_L2 = ("2 33591  99.1900 312.3500 0014200  80.0000 280.0000 14.11715000458920")
 # 2024-01-02 00:00:00 UTC
 T_TEST = 1704153600.0
+# ISS（多链路星）：同一历元，用来钉「多下行不默默取第一条」的口径。
+ISS_L1 = "1 25544U 98067A   24001.50000000  .00016717  00000-0  30303-3 0  9993"
+ISS_L2 = "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.49309023 42596"
 EXAMPLE_SITE = GroundStation(10.0, 20.0, 0.0, "Example")
 
 
@@ -141,6 +144,62 @@ def test_tune_command(tracker):
     out = tune_command(tracker, EXAMPLE_SITE, t_unix=T_TEST)
     assert out["base_freq_hz"] == DOWNLINK_FREQUENCIES["NOAA-19"]
     assert abs(out["tuned_freq_hz"] - out["base_freq_hz"]) < 5000
+    # 单链路：模式与歧义标记都要如实给，界面据此选解调方式。
+    assert out["link_mode"] == "apt"
+    # 目录没给 apt 声明调制：原样空串，界面按模式名映射，不在这里编。
+    assert out["link_demod"] == ""
+    assert out["link_ambiguous"] is False
+    assert out["link_note"] == ""
+
+
+def test_tune_command_carries_declared_demod():
+    """目录里写了 `demod` 的链路要原样带出来（SSTV 链路写的是 fm）。
+
+    界面上一轮的解调映射只认模式名，`sstv` 不含调制信息，只能掉进频率
+    启发式；把声明带出来，解调才有第一手依据。
+    """
+    iss = SatelliteTracker("ISS (ZARYA)", ISS_L1, ISS_L2, norad=25544)
+    out = tune_command(iss, EXAMPLE_SITE, t_unix=T_TEST)
+    demods = {o["mode"]: o.get("demod") for o in out["link_options"]}
+    assert demods["sstv"] == "fm"
+    # 第一条（nfm）没声明，就是空串——不替它补一个。
+    assert out["link_demod"] == ""
+
+
+def test_tune_command_honours_picked_link():
+    """用户挑定了某条下行（按频点认）就按它调，不再"按第一条"。
+
+    按频点而不是按模式名：ASRTU-1 有两条 bpsk，按模式选会再次变成替人挑。
+    """
+    iss = SatelliteTracker("ISS (ZARYA)", ISS_L1, ISS_L2, norad=25544)
+    out = tune_command(iss, EXAMPLE_SITE, t_unix=T_TEST,
+                       link_hz=145_825_000.0)
+    assert out["base_freq_hz"] == pytest.approx(145.825e6)
+    assert out["link_mode"] == "packet"
+    assert out["link_ambiguous"] is False
+    assert out["link_note"] == ""
+    # 容差 1 kHz：按 MHz 四位小数回填也能命中。
+    near = tune_command(iss, EXAMPLE_SITE, t_unix=T_TEST,
+                        link_hz=145_825_400.0)
+    assert near["base_freq_hz"] == pytest.approx(145.825e6)
+    # 对不上（目录刷新/老回执）→ 回落默认路径并如实说「按第一条」。
+    stale = tune_command(iss, EXAMPLE_SITE, t_unix=T_TEST,
+                         link_hz=100_000_000.0)
+    assert stale["base_freq_hz"] == pytest.approx(145.8e6)
+    assert stale["link_ambiguous"] is True
+    assert stale["link_note"]
+
+
+def test_tune_command_flags_multi_link_but_keeps_tuning():
+    """多链路星（ISS）仍给出可调频点，但必须说明「按第一条在调、还有别的」。"""
+    iss = SatelliteTracker("ISS (ZARYA)", ISS_L1, ISS_L2, norad=25544)
+    out = tune_command(iss, EXAMPLE_SITE, t_unix=T_TEST)
+    assert out["base_freq_hz"] == pytest.approx(145.8e6)
+    assert out["link_mode"] == "nfm"
+    assert out["link_ambiguous"] is True
+    assert "3 条公开下行" in out["link_note"]
+    assert "sstv" in out["link_note"]
+    assert len(out["link_options"]) == 3
 
 
 def test_tune_command_tle_spelling_resolves_via_catalog():

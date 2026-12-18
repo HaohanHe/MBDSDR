@@ -30,6 +30,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import sys
 import time
@@ -45,6 +46,8 @@ import common  # noqa: E402  （同目录公共层：结果信封 / 设备枚举
 from mbdsdr_ai.rtltcp_client import RtlTcpBackend        # noqa: E402
 from mbdsdr_ai.sdr_backend import RTLSDRBackend          # noqa: E402
 from mbdsdr_ai.spyserver_client import SpyServerBackend  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 #: 判据上限与来源。数字来自本机实测（docs/network-layer.md §0/§2/§7）：
 #: 进程被杀 RST 检出 0.000s；正常 FIN 0.103s(rtl)/0.098s(spy)；
@@ -136,7 +139,9 @@ def _first_frame(be, n: int = 4096, timeout: float = 5.0):
     while time.perf_counter() - t0 < timeout:
         try:
             s = be.read_samples(n)
-        except Exception:
+        except Exception as e:
+            # 拔线窗口内读失败是预期路径，但留痕才能区分「拔线」与「后端坏了」
+            logger.debug("hotplug 首帧轮询读失败: %s", e)
             s = None
         if s is not None and len(s) == n:
             return s, time.perf_counter() - t0
@@ -163,7 +168,9 @@ def _wait_cut(be, timeout: float):
     while time.perf_counter() - last_ok < timeout:
         try:
             s = be.read_samples(4096)
-        except Exception:
+        except Exception as e:
+            # 断开检测期间读失败是判据的一部分（持续静默），留痕便于对账
+            logger.debug("hotplug 断开检测读失败: %s", e)
             s = None
         now = time.perf_counter()
         if s is not None and len(s) == 4096:
@@ -192,14 +199,17 @@ def _wait_replug(be, timeout: float):
             last_try = now
             try:
                 ok = be.connect()
-            except Exception:
+            except Exception as e:
+                # 重连失败在插回窗口内是常态（设备还没枚举出来），留痕记录原因
+                logger.debug("hotplug 插回重连失败: %s", e)
                 ok = False
             if ok:
                 t_link = time.perf_counter()
                 reconnected = True
         try:
             s = be.read_samples(4096)
-        except Exception:
+        except Exception as e:
+            logger.debug("hotplug 插回首帧读失败: %s", e)
             s = None
         if s is not None and len(s) == 4096:
             now = time.perf_counter()
@@ -244,8 +254,9 @@ def main() -> int:
     if not ok:
         try:
             be.disconnect()
-        except Exception:
-            pass
+        except Exception as e:
+            # 建连失败后的清理失败不改变 SKIP 结论，但留痕（句柄未释放会挡住复跑）
+            logger.debug("hotplug 建连失败后清理失败: %s", e)
         return _skip(args.mode, "no_endpoint",
                      f"{args.mode} {args.host}:{args.port} 建连失败；"
                      "没有可拔的链路，不能产生数字", limits)
@@ -335,8 +346,9 @@ def main() -> int:
         notes="物理动作由操作者完成；脚本只观察与计时，判据上限见 limits.source。")
     try:
         be.disconnect()
-    except Exception:
-        pass
+    except Exception as e:
+        # 收尾失败不影响已测得的耗时，但 USB 句柄没释放会污染下一次插拔
+        logger.debug("hotplug 收尾断开失败: %s", e)
     return common.emit(res, common.artifact_dir(f"hotplug_{args.mode}"))
 
 

@@ -214,12 +214,13 @@ class Hook:
         self.last_error = detail
         try:
             print(f"[Hook Error] {detail}")
-        except Exception:
-            pass
-        try:
-            logger.warning("[Hook Error] %s", detail)
-        except Exception:
-            pass
+        except Exception as e:
+            # stdout 被重定向/已关闭：只剩 logger 这一路，必须留痕。
+            logger.debug("Hook Error 标准输出失败，仅写日志: %s", e)
+        # stdlib logging 的 handler 异常由 Handler.handleError 自己吞掉，
+        # 不会向上抛（raiseExceptions 只会打印到 stderr），这里再包一层
+        # try/except 只会把「日志没写出去」变成无痕失败。
+        logger.warning("[Hook Error] %s", detail)
 
 
 class HookManager:
@@ -367,8 +368,10 @@ class HookManager:
                 })
                 if len(self._diagnostics) > self._max_diagnostics:
                     self._diagnostics = self._diagnostics[-self._max_diagnostics:]
-        except Exception:
-            pass
+        except Exception as e:
+            # 诊断队列只是辅助：写不进去不影响主流程，但「钩子失败却查不到
+            # 诊断」会让排障无从下手，必须留痕。
+            logger.debug("钩子失败诊断入队失败: %s", e)
 
     def get_diagnostics(self, limit: int = 50) -> List[Dict[str, Any]]:
         """读取最近的钩子失败诊断（默认 50 条）。"""

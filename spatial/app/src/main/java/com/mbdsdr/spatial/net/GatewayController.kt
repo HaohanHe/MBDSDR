@@ -4,6 +4,7 @@ import android.os.SystemClock
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.mbdsdr.spatial.data.StationFormat
 import com.mbdsdr.spatial.sdr.SdrFormat
 import com.mbdsdr.spatial.ui.FriendlyError
 import java.time.Instant
@@ -55,6 +56,27 @@ data class GatewayUiState(
     /** 上次刷新失败但留有旧摘要：面板据此标注「未联网·上次结果」。 */
     val panoramaStale: Boolean = false,
     val passesStale: Boolean = false,
+    /**
+     * 返回过境里最旧一条 TLE 的历元距今小时数（`/passes.tle_age_hours`）。
+     *
+     * null = 老网关没给或解析不出——此时只能说「最新 TLE」（最新取到），
+     * 不能编一个年龄；负数是历元在未来，说明时钟可疑。
+     */
+    val tleAgeHours: Double? = null,
+    /**
+     * 最近一次成功 `/passes` 回执里带回的过境条数；null = 本段连接还没取到过。
+     *
+     * 「今晚」列表为空时必须分得清三种情况：还没取过 / 窗口内真的 0 条 /
+     * 取到的都不可追（已落地平线或缺 AOS 方位/峰值）。只看列表空，会把
+     * 「取到但都不可追」说成「还没数据」。
+     */
+    val passesReturned: Int? = null,
+    /** 同一回执的窗口内总数（`count`，截断前）；null = 老网关没给这个字段。 */
+    val passesCount: Int? = null,
+    /** 同一回执的过境窗口小时数（`hours`）；null = 老网关没给，不写窗口。 */
+    val passesHours: Double? = null,
+    /** 同一回执的最低仰角（`min_alt_deg`）；null = 老网关没给，不写筛选口径。 */
+    val passesMinAltDeg: Double? = null,
     /** 权威端当前天空视图一行（`mbdsdr.sky-view/1`）；未取到时为空。 */
     val skyText: String = "",
     /** 上次成功取到 `/sky` 的本机 Unix 秒；0 = 本段连接尚无快照。 */
@@ -103,6 +125,10 @@ data class GatewayUiState(
     val nextPassMaxAltDeg: Double? = null,
     val nextPassDownlinkHz: Double? = null,
     val nextPassDownlinkMode: String = "",
+    /** 下一条过境所属卫星的公开下行条数；多条时频点为空、界面写「未替你选」。 */
+    val nextPassDownlinkCount: Int? = null,
+    /** 下一条过境的公开下行候选（模式+频点）；用来把候选列出来而不只是报条数。 */
+    val nextPassDownlinkOptions: List<DownlinkOption> = emptyList(),
     val nextPassTrack: List<TrackPoint> = emptyList(),
     /** 本次 `/passes` 里所有仍可追的过境（升序）；HUD「换过境」在这里循环。 */
     val passChoices: List<PassTarget> = emptyList(),
@@ -110,8 +136,30 @@ data class GatewayUiState(
     /** 权威端 `/panorama` 的站址；头显无观测包时用它算天球（不是 0,0 假站）。 */
     val authorityLatDeg: Double? = null,
     val authorityLonDeg: Double? = null,
+    /** 权威端站址来源（gnss/manual/其它）；null = 回执没说，HUD 写来源未知。 */
+    val authoritySiteSource: String? = null,
+    /**
+     * 权威端 `/status.gnss.fix`：true 已定位 / false 只在线搜星 / null 未取到。
+     *
+     * 站址来源是 `gnss` 时，这个值决定 HUD 能不能写「GNSS」而不是
+     * 「GNSS（未定位）」——坐标可能是上一次定位留下的。
+     */
+    val gnssFix: Boolean? = null,
+    /**
+     * 权威端 `/status.gnss.fix_age_s`：这个解有多旧（秒）；null = 未取到。
+     *
+     * 与 [gnssFix] 配套：fix=true 只说明解过，年龄才说明它是不是此刻的。
+     */
+    val gnssFixAgeS: Double? = null,
     /** 权威端全景的云量/气温一行；未取到时为空。 */
     val weatherText: String = "",
+    /**
+     * 权威端全景里的云量百分比；缺测/越界为 null。
+     *
+     * 叙事层要一个真数字，但绝不能从 [weatherText] 里反解字符串：
+     * 这里与 [GatewayFormat.weatherLine] 共用同一套校验，二者不会打架。
+     */
+    val weatherCloudPct: Int? = null,
     /** 观星指数一行（含未知原因）；未取到时为空。HUD 直接显示，不重算分档。 */
     val stargazingText: String = "",
     /** 「今夜」一行：流星雨/极光；未取到时为空。 */
@@ -123,7 +171,9 @@ data class GatewayUiState(
 private data class PanoramaBits(
     val summary: String,
     val site: Pair<Double, Double>?,
+    val siteSource: String?,
     val weather: String,
+    val cloudPct: Int?,
     val stargazing: String,
     val tonight: String,
     val clock: String,
@@ -140,6 +190,12 @@ data class TrackPoint(
     val rangeRateKmS: Double? = null,
 )
 
+/**
+ * 一条公开下行的候选（`/passes` 的 `downlink_options`）：模式 + 频点。
+ * 频点缺测就是 null（不替它编一个能调的数字）。
+ */
+data class DownlinkOption(val mode: String, val freqHz: Double?)
+
 /** 一条可指向的过境：AOS 方位 + 最高仰角；不猜 AOS 以外的方位。 */
 data class PassTarget(
     val name: String,
@@ -150,6 +206,18 @@ data class PassTarget(
     val downlinkHz: Double?,
     val downlinkMode: String,
     val track: List<TrackPoint> = emptyList(),
+    /** LOS（落地平线）Unix 秒；老回执没有 set_unix 时为 0，由调用方退回轨迹末点。 */
+    val losUnix: Long = 0L,
+    /**
+     * 该星在目录里的公开下行条数；null = 老网关没给。
+     *
+     * 多条时网关不会替我们挑一条（`downlinkHz` 为 null），界面上要写明
+     * 「有 N 条公开下行，未替你选」——否则用户只看到没有「收听」入口，
+     * 会以为这颗星不能听。放在末尾是为了不打断既有按位置构造的调用点。
+     */
+    val downlinkCount: Int? = null,
+    /** 多下行时的候选清单（单链路一项、查不到为空）；用来把「哪几条」写出来。 */
+    val downlinkOptions: List<DownlinkOption> = emptyList(),
 )
 
 /**
@@ -495,6 +563,61 @@ object GatewayFormat {
         return lat to lon
     }
 
+    /**
+     * `/panorama` 的站址来源（`gnss` / `manual` / `none`）。
+     *
+     * 优先读新字段 `site.source_kind`（严格三态）；老网关只有 `site.source`
+     * 说明文字（如「桌面权威端」「GNSS COM6」），**只有它本身就是三态词时**才采用，
+     * 否则返回 null → HUD 写「来源未知」。不把说明文字硬翻译成 GNSS。
+     */
+    fun siteSource(json: JsonObject): String? {
+        val siteEl = json.get("site") ?: return null
+        if (siteEl.isJsonNull) return null
+        if (!siteEl.isJsonObject) throw IllegalArgumentException("site 不是 JSON 对象")
+        return sourceKindOf(siteEl.asJsonObject)
+    }
+
+    /**
+     * `/status` 的站址来源（`station.source_kind`）。
+     *
+     * 与 `/panorama` 同一严格三态与同一归一化（老网关的 `station.source`
+     * 只有本身是三态词时才采用）；缺字段/类型不对 → null，调用方写「未知」，
+     * **不默认 GNSS**。站址为 null 时也返回 null。
+     */
+    fun stationSource(json: JsonObject): String? {
+        val stationEl = json.get("station") ?: return null
+        if (stationEl.isJsonNull || !stationEl.isJsonObject) return null
+        return sourceKindOf(stationEl.asJsonObject)
+    }
+
+    /**
+     * `/status.gnss.fix`：true 已定位 / false 只在线搜星 / null 未知。
+     *
+     * 只有布尔才算数；缺字段、`null`、字符串 `"true"` 一律 null——「不知道」
+     * 不能被读成「已定位」，否则 HUD 会把上次定位的坐标当成此刻位置。
+     */
+    fun gnssFix(json: JsonObject): Boolean? = boolAt(objectAt(json, "gnss"), "fix")
+
+    /**
+     * `/status.gnss.fix_age_s`：定位年龄（秒）；非有限数值一律 null。
+     *
+     * 与 `gnssFix` 同源不同义：fix 说的是「有没有解」，这里是「这个解多旧」。
+     * 串口还连着但不再出 NMEA 时 fix 仍是 true、年龄一直涨——HUD 必须能看到它，
+     * 否则「已定位」会被读成「此刻就在这」。
+     */
+    fun gnssFixAgeS(json: JsonObject): Double? = num(objectAt(json, "gnss"), "fix_age_s")
+
+
+    /** 三态归一化：`source_kind` 优先，其次接受本身是三态词的老 `source`。 */
+    private fun sourceKindOf(source: JsonObject): String? {
+        val kind = stringAt(source, "source_kind")?.trim()?.lowercase()
+        if (kind != null && kind in SITE_SOURCE_KINDS) return kind
+        val legacy = stringAt(source, "source")?.trim()?.lowercase()
+        return legacy?.takeIf { it in SITE_SOURCE_KINDS }
+    }
+
+    private val SITE_SOURCE_KINDS = setOf("gnss", "manual", "none")
+
     fun stargazingIndexSummary(json: JsonObject): String {
         val index = objectAt(objectAt(json, "tonight"), "index")
         val reason = stringAt(index, "reason")
@@ -540,15 +663,29 @@ object GatewayFormat {
         return if (reason != null) "视宁度/透明度 未知 · $reason" else "视宁度/透明度 未知"
     }
 
-    /** 云量/气温一行；缺测写缺测并带权威端给出的原因，不按晴天假设。 */
-    fun weatherLine(json: JsonObject): String {
-        val weather = objectAt(json, "weather")
-            ?: return "云量缺测（回执缺 weather）"
+    /** 云量百分比；缺测、非布尔 known、越界一律 null，不填 0、不按晴天假设。 */
+    fun cloudPercent(json: JsonObject): Int? {
+        val weather = objectAt(json, "weather") ?: return null
+        val cloud = validCloud(weather) ?: return null
+        return Math.round(cloud).toInt()
+    }
+
+    /** weather 段的统一校验：known 必须为 true 且云量在 0..100。 */
+    private fun validCloud(weather: JsonObject): Double? {
         val known = weather.get("known")?.takeIf { it.isJsonPrimitive }
             ?.asJsonPrimitive?.isBoolean == true &&
             weather.getAsJsonPrimitive("known").asBoolean
         val cloud = num(weather, "cloud_cover_pct")
-        if (!known || cloud == null || cloud !in 0.0..100.0) {
+        if (!known || cloud == null || cloud !in 0.0..100.0) return null
+        return cloud
+    }
+
+    /** 云量/气温一行；缺测写缺测并带权威端给出的原因，不按晴天假设。 */
+    fun weatherLine(json: JsonObject): String {
+        val weather = objectAt(json, "weather")
+            ?: return "云量缺测（回执缺 weather）"
+        val cloud = validCloud(weather)
+        if (cloud == null) {
             val reason = stringAt(weather, "reason")
             return if (reason.isNullOrBlank()) "云量缺测" else "云量缺测（$reason）"
         }
@@ -677,10 +814,15 @@ object GatewayFormat {
         return "位姿 ${rows.size} 条：" + rows.joinToString(" / ")
     }
 
-    fun passesSummary(json: JsonObject, limit: Int = 3): String {
-        val passes = json.getAsJsonArray("passes") ?: return "无过境数据"
+    fun passesSummary(json: JsonObject, limit: Int = 3): String {        val passes = json.getAsJsonArray("passes") ?: return "无过境数据"
         val count = json.get("count")?.takeIf { it.isJsonPrimitive }?.asInt ?: passes.size()
-        if (passes.size() == 0) return "过境 0 条（检查 TLE 与站址）"
+        // 「0 条」没有窗口就是一句空话：未来 6 小时没有与未来 24 小时没有，
+        // 完全两回事。窗口取自回执的 hours（桌面默认 24），缺失才退回老文案。
+        if (passes.size() == 0) {
+            val hours = num(json, "hours")?.takeIf { it > 0.0 }
+            if (hours == null) return "过境 0 条（检查 TLE 与站址）"
+            return "未来 ${decimalText(hours)} 小时 0 条过境（检查 TLE 与站址）"
+        }
         val rows = mutableListOf<String>()
         for (i in 0 until minOf(limit, passes.size())) {
             val el = passes.get(i)
@@ -690,13 +832,55 @@ object GatewayFormat {
                 ?.takeIf { it.isNotBlank() } ?: "未命名"
             val rise = p.get("rise_utc")?.takeIf { it.isJsonPrimitive }?.asString
                 ?.substringAfter('T', "")?.take(5)?.takeIf { it.length == 5 } ?: "—"
+            // 这条是权威端给的 UTC 时刻（工作台「今晚」才用本机时区）：
+            // 不标 Z 会被读成本地时间（手机侧同一字段一直写 12:34Z）。
+            val riseText = if (rise == "—") rise else rise + "Z"
             val alt = num(p, "max_alt_deg")
             val altText = alt?.let { String.format(java.util.Locale.US, "%.0f°", it) } ?: "—"
-            rows.add("$name $rise 最高 $altText")
+            rows.add("$name $riseText 最高 $altText")
         }
-        val more = if (passes.size() > limit) " …" else ""
-        return "过境 $count 条：" + rows.joinToString(" / ") + more
+        // count 是窗口内的过境总数，rows 只是这次带回来的前几条：两者不等就要
+        // 加省略号，否则「过境 10 条：A / B / C」会让人以为只找到 3 次。
+        val more = if (count > rows.size) " …" else ""
+        // 筛选口径跟在条数后面：网关面板是用户核对「为什么只有这几条」的地方，
+        // 与工作台抬头同一信息；老网关没给就不写。
+        val criteria = passCriteria(json)?.let { "（$it）" }.orEmpty()
+        return "过境 $count 条$criteria：" + rows.joinToString(" / ") + more
     }
+
+    /** 列表筛选口径（「未来 24 小时 · 仰角 ≥10°」）；两项都没有返回 null。 */
+    private fun passCriteria(json: JsonObject): String? {
+        val window = passesHours(json)?.let { "未来 ${decimalText(it)} 小时" }
+        val minAlt = passesMinAltDeg(json)?.let { "仰角 ≥${decimalText(it)}°" }
+        val items = listOfNotNull(window, minAlt)
+        return if (items.isEmpty()) null else items.joinToString(" · ")
+    }
+
+    /**
+     * `/passes.tle_age_hours`：这批过境里最旧一条 TLE 的历元距今小时数。
+     *
+     * null = 老网关没给（或不是有限数）——此时只能说「最新 TLE」（指最新取到），
+     * 不能编一个年龄；负数是历元在未来，原样交给文案层说明时钟可疑。
+     */
+    fun tleAgeHours(json: JsonObject): Double? =
+        num(json, "tle_age_hours")?.takeIf { it.isFinite() }
+
+    /**
+     * `/passes.count`：窗口内过境总数（截断前）。
+     *
+     * null = 老网关没给或不是有限数——此时「回执只带回 N 条」这类话不能编
+     * 总数，只能按 [GatewayUiState.passesReturned] 说实话。
+     */
+    fun passesCount(json: JsonObject): Int? =
+        num(json, "count")?.takeIf { it.isFinite() }?.toInt()
+
+    /** `/passes.hours`：窗口小时数；非有限/≤0 视为缺测（不写窗口）。 */
+    fun passesHours(json: JsonObject): Double? =
+        num(json, "hours")?.takeIf { it.isFinite() && it > 0.0 }
+
+    /** `/passes.min_alt_deg`：列表的最低仰角；非有限视为缺测。 */
+    fun passesMinAltDeg(json: JsonObject): Double? =
+        num(json, "min_alt_deg")?.takeIf { it.isFinite() }
 
     /** `/sky` 信封：缺 schema/stars/view 的截断回执不显示成天空。 */
     fun isSkyViewEnvelope(json: JsonObject): Boolean =
@@ -803,13 +987,32 @@ object GatewayFormat {
                 ?.takeIf { it.isNotBlank() } ?: continue
             val rise = num(p, "rise_unix")?.toLong() ?: continue
             val peak = num(p, "peak_unix")?.toLong() ?: rise
+            // 是否「还能追」按 LOS（落地平线）判定，不是按峰值：过峰值后卫星
+            // 往往还在地平线上几分钟，按峰值砍会让跟到一半的过境在 HUD/SDR
+            // 里凭空消失。老回执没有 set_unix 时才退回峰值，保留原先的保守口径。
+            val los = num(p, "set_unix")?.toLong() ?: peak
             val riseAz = num(p, "rise_az_deg") ?: continue
             val maxAlt = num(p, "max_alt_deg") ?: continue
             if (!riseAz.isFinite() || !maxAlt.isFinite()) continue
-            if (peak < nowUnix - 60L) continue
+            if (los < nowUnix - 60L) continue
             val downlink = num(p, "downlink_hz")
             val mode = p.get("downlink_mode")?.takeIf { it.isJsonPrimitive }
                 ?.asString?.trim().orEmpty()
+            // 条数：老网关不给就 null（不当作 0）；多条时 hz 为空是「没替我们选」，
+            // 不是「没有下行」——这两个真相在界面上要分开写。
+            val downlinkCount = num(p, "downlink_count")?.toInt()
+                ?.takeIf { it >= 0 }
+            // 候选清单：多下行时把「哪几条」也带回来，界面才能列出来。
+            val downlinkOptions = ArrayList<DownlinkOption>()
+            p.getAsJsonArray("downlink_options")?.forEach { item ->
+                if (!item.isJsonObject) return@forEach
+                val o = item.asJsonObject
+                val mode = o.get("mode")?.takeIf { it.isJsonPrimitive }
+                    ?.asString?.trim().orEmpty()
+                val freq = num(o, "freq_hz")?.takeIf { it >= 1e5 && it <= 1e11 }
+                if (mode.isEmpty() && freq == null) return@forEach
+                downlinkOptions.add(DownlinkOption(mode, freq))
+            }
             val track = ArrayList<TrackPoint>()
             p.getAsJsonArray("track")?.forEach { item ->
                 if (!item.isJsonObject) return@forEach
@@ -825,7 +1028,11 @@ object GatewayFormat {
             }
             track.sortBy { it.unix }
             candidates.add(PassTarget(name, rise, peak, riseAz, maxAlt,
-                downlink?.takeIf { it >= 1e5 && it <= 1e11 }, mode, track))
+                downlink?.takeIf { it >= 1e5 && it <= 1e11 }, mode,
+                track = track,
+                losUnix = if (los > 0L) los else 0L,
+                downlinkCount = downlinkCount,
+                downlinkOptions = downlinkOptions))
         }
         return candidates.sortedBy { it.riseUnix }.take(limit)
     }
@@ -1041,7 +1248,9 @@ object GatewayFormat {
         val lat = num(station, "lat_deg")
         val lon = num(station, "lon_deg")
         val stationText = if (lat != null && lon != null) {
-            String.format(java.util.Locale.US, "%.2f, %.2f", lat, lon)
+            // 来源与 HUD/手机同一套叫法：手填不能被读成 GNSS 定位。
+            String.format(java.util.Locale.US, "%.2f, %.2f", lat, lon) +
+                "（" + StationFormat.sourceLabel(stationSource(json)) + "）"
         } else {
             "—"
         }
@@ -1073,18 +1282,45 @@ object GatewayFormat {
             null -> "—"
         }
         val reconnect = objectAt(sdr, "reconnect")
-        val reconnectText = if (connected == false &&
-            boolAt(reconnect, "enabled") == true
-        ) {
-            val attempts = intAt(reconnect, "attempts")
-            val retry = decimalText(num(reconnect, "next_retry_in_s"))
-            "·自动重连第 ${attempts?.toString() ?: "—"} 次（${retry}s 后）"
-        } else ""
+        // 重连失败的真实原因（网关已放行）：只报「第 N 次」等于让用户猜为什么
+        // 一直连不上。与桌面一句话版同口径——截断到 80 字符保留开头。
+        val reconnectError = stringAt(reconnect, "last_error")?.trim().orEmpty()
+        val reconnectWhy = when {
+            reconnectError.isEmpty() -> ""
+            reconnectError.length > 80 -> "（最近错误：${reconnectError.take(79)}…）"
+            else -> "（最近错误：$reconnectError）"
+        }
+        // 重连已停（达到上限/用户关闭/不可恢复）时还写「第 N 次、N s 后」，
+        // 会被读成「它还在试」。与桌面一句话版、手机设置页同口径：只说停与原因。
+        val stoppedReason = stringAt(reconnect, "stopped_reason")?.trim().orEmpty()
+        val reconnectText = when {
+            stoppedReason.isNotEmpty() -> "·重连已停（$stoppedReason）"
+            connected == false && boolAt(reconnect, "enabled") == true -> {
+                val attempts = intAt(reconnect, "attempts")
+                val retry = decimalText(num(reconnect, "next_retry_in_s"))
+                if (attempts != null) {
+                    "·自动重连第 $attempts 次（${retry}s 后）$reconnectWhy"
+                } else {
+                    // 只有原因、没有次数/等待时也要报，不能因为「没有第几次」就吞掉原因。
+                    "·等待重连$reconnectWhy"
+                }
+            }
+            else -> ""
+        }
         val details = mutableListOf<String>()
         if (connected == null && boolAt(sdr, "dongle_probed") == false) {
             details.add("未检测到 SDR 硬件")
         }
         stringAt(sdr, "device")?.let { details.add("设备 $it") }
+        // 「在线」还不够：给得出距上次真实数据的秒数，读停顿才是可核对的。
+        // 负数=权威端时钟回拨，照实写出来，不夹成 0 冒充新鲜。
+        num(sdr, "data_age_s")?.let {
+            details.add(if (it >= 0.0) {
+                "距上次数据 ${decimalText(it)} s"
+            } else {
+                "距上次数据 ${decimalText(it)} s（权威端时钟回拨）"
+            })
+        }
         if (connected == true && stalled == true) {
             details.add("读停顿原因 ${stringAt(sdr, "last_read_reason") ?: "—"}")
         } else if (connected != true) {
@@ -1126,14 +1362,53 @@ object GatewayFormat {
             }
             null -> "—"
         }
-        val satellites = intAt(gnss, "satellites")?.toString() ?: "—"
-        val hdop = decimalText(num(gnss, "hdop"))
+        // 卫星数是计数、HDOP 定义域是 (0, +∞)：小数/负数/0/NaN/Inf 都是坏
+        // 读数，写「—」而不是照抄——与桌面 `link_status_text`、手机摘要同口径。
+        val satellites = intAt(gnss, "satellites")
+            ?.takeIf { it >= 0 }?.toString() ?: "—"
+        val hdop = num(gnss, "hdop")
+            ?.takeIf { it.isFinite() && it > 0.0 }
+            ?.let { decimalText(it) } ?: "—"
         val details = mutableListOf(
             "端口 ${stringAt(gnss, "port") ?: "—"}",
             "卫星 $satellites",
             "HDOP $hdop",
-            "更新 ${stringAt(gnss, "last_update_utc") ?: "—"}",
         )
+        // 「离线」有两种真相：真的没连（插线/换口）与口开着却收不到数据（查波特率）。
+        // 权威端把后者放在 port_error；桌面面板/一句话版/手机摘要都已分开说，
+        // 头显若只写「离线」，用户会去拔一根其实插着的线。
+        val portError = stringAt(gnss, "port_error")?.trim().orEmpty()
+        if (connected != true && portError.isNotEmpty()) {
+            details.add(0, "串口开着但没数据：$portError")
+        }
+        // 天线开路/短路是「连着却永远等不到定位」的常见真因；两个字就能
+        // 把原因从「等定位」变成「去查馈线」。unknown 不占位（没测就少说）。
+        when (stringAt(gnss, "antenna")) {
+            "open" -> details.add("天线 开路（检查馈线与接头）")
+            "short" -> details.add("天线 短路（检查馈线与接头）")
+            "ok" -> details.add("天线 正常")
+        }
+        // 「已定位」没有年龄就分不出刚定位与一小时前的旧解：串口连着但
+        // 不再出 NMEA 时，这个数字会一直涨。负数=权威端时钟回拨，照实写。
+        num(gnss, "fix_age_s")?.let {
+            details.add(if (it >= 0.0) {
+                "定位 ${decimalText(it)} s 前"
+            } else {
+                "定位 ${decimalText(it)} s 前（权威端时钟回拨）"
+            })
+        }
+        details.add("更新 ${stringAt(gnss, "last_update_utc") ?: "—"}")
+        // 时基：GNSS 授时（PPS/NMEA）还是本机时钟——这决定站址/过境/多普勒
+        // 的时间轴可不可信；字段缺失不写，认不出的值写「—」不猜成授时。
+        when (stringAt(gnss, "time_source")) {
+            "pps" -> details.add("时基 GNSS-PPS")
+            "nmea" -> details.add("时基 GNSS-NMEA")
+            // 旧口径别名（gnss_timestamps 文档：gnss=nmea、system=none）。
+            "gnss" -> details.add("时基 GNSS-NMEA")
+            "ntp" -> details.add("时基 NTP")
+            "none", "system" -> details.add("时基 本机时钟（未授时）")
+            "unknown" -> details.add("时基 —")
+        }
         stringAt(gnss, "reason")?.let { details.add("原因 $it") }
         return state + "（${details.joinToString("，")}）"
     }
@@ -1155,6 +1430,26 @@ object GatewayFormat {
     }
 }
 
+/**
+ * `/passes` 一次回执里本控制器要落地的三样东西：摘要、可选过境、TLE 龄。
+ *
+ * TLE 龄只转述权威端给的 `tle_age_hours`，不在这里按本机时钟重算——网关
+ * 读的是同一份 TLE 文件，重算只会多一处漂移源。
+ */
+private data class PassesReply(
+    val summary: String,
+    val targets: List<PassTarget>,
+    val tleAgeHours: Double?,
+    /** 回执实际带回的条目数；0 是「真的没有」，与「没取到」（成功前）不同。 */
+    val returned: Int,
+    /** 窗口内总数（截断前）；老网关没给就是 null。 */
+    val count: Int?,
+    /** 窗口小时数（`hours`）；老网关没给就是 null。 */
+    val hours: Double?,
+    /** 最低仰角（`min_alt_deg`）；老网关没给就是 null。 */
+    val minAltDeg: Double?,
+)
+
 class GatewayController(
     private val clock: () -> Long = System::currentTimeMillis,
     private val elapsedClock: () -> Long = SystemClock::elapsedRealtime,
@@ -1173,6 +1468,11 @@ class GatewayController(
         const val STATUS_POLL_MS = 2_000L
         const val FUSE_POLL_MS = 2_000L
         const val PASSES_POLL_MS = 60_000L
+        /**
+         * 全景（站址/天气）5 分钟一次：站址来自桌面 GNSS/手填，必须自动流到头显，
+         * 否则「配对后仍用示例站址」；但天气上游调用不该按 2 s 的节奏打。
+         */
+        const val PANORAMA_POLL_MS = 300_000L
         /** 融合位姿可指向的最大年龄；HUD 与面板共用，不各写一个 10。 */
         const val FUSE_TTL_SEC = 10L
         /** 过境列表仍算新鲜的最大年龄：三个轮询周期，留出一次慢回执。 */
@@ -1280,6 +1580,17 @@ class GatewayController(
                     delay(PASSES_POLL_MS)
                 }
             },
+            pollScope.launch {
+                while (isActive) {
+                    if (state.paired && !state.busy) {
+                        pollMutex.withLock {
+                            // 站址自动跟随权威端（GNSS/手填），不要求用户手点「刷新全景」。
+                            if (state.paired && !state.busy) refreshPanorama(silent = true)
+                        }
+                    }
+                    delay(PANORAMA_POLL_MS)
+                }
+            },
         )
     }
 
@@ -1353,6 +1664,10 @@ class GatewayController(
         passesUpdatedUnix = 0L,
         panoramaStale = false,
         passesStale = false,
+        passesReturned = null,
+        passesCount = null,
+        passesHours = null,
+        passesMinAltDeg = null,
         skyText = "",
         skyUpdatedUnix = 0L,
         skyStale = false,
@@ -1363,12 +1678,16 @@ class GatewayController(
         nextPassMaxAltDeg = null,
         nextPassDownlinkHz = null,
         nextPassDownlinkMode = "",
+        nextPassDownlinkCount = null,
+        nextPassDownlinkOptions = emptyList(),
         nextPassTrack = emptyList(),
         passChoices = emptyList(),
         passChoiceIndex = 0,
         authorityLatDeg = null,
         authorityLonDeg = null,
+        authoritySiteSource = null,
         weatherText = "",
+        weatherCloudPct = null,
         stargazingText = "",
         tonightText = "",
         authorityClockText = "",
@@ -1578,12 +1897,18 @@ class GatewayController(
                 val store = synchronized(connectionLock) { pairingStore }
                 // 落盘失败只影响下次是否要重输地址，不能把已成功的配对改判为失败。
                 runCatching { store?.save(request.host, request.port.toString(), deviceId) }
-                // 生产环境已开轮询时，配对成功立刻抓一次过境，不用等 60s 的下个周期。
+                // 生产环境已开轮询时，配对成功立刻抓一次过境与全景：
+                // 站址不能等到下一个 5 分钟周期，否则首屏一直用示例站址。
                 val pollingNow = synchronized(connectionLock) { polling }
                 if (pollingNow) {
                     pollScope.launch {
                         pollMutex.withLock {
                             if (state.paired && !state.busy) refreshPasses(silent = true)
+                        }
+                    }
+                    pollScope.launch {
+                        pollMutex.withLock {
+                            if (state.paired && !state.busy) refreshPanorama(silent = true)
                         }
                     }
                 }
@@ -1656,38 +1981,65 @@ class GatewayController(
         return null
     }
 
-    fun refreshPanorama() {
+    /**
+     * 拉一次权威端全景（站址/天气/今夜）。
+     *
+     * [silent]=true 供后台轮询：不抢面板的 busy/状态文案，失败只把已有摘要标陈旧；
+     * 这样「站址自动跟随桌面 GNSS/手填」不会把用户正在看的操作提示刷掉。
+     */
+    fun refreshPanorama(silent: Boolean = false) {
         val request = requestSnapshot() ?: return
         val client = readyClient(request) ?: return
-        if (!begin(request, "读取全景中…")) return
+        if (!silent && !begin(request, "读取全景中…")) return
+        if (silent) {
+            // 静默轮询不进入 busy；面板正在操作时直接跳过这一轮。
+            val idle = synchronized(connectionLock) { !state.busy }
+            if (!idle) return
+        }
         val parsed = readAuthenticatedPayload(request, onFailure = { e ->
             commitIfCurrent(request) { current ->
-                staleOrFail(current, current.panoramaStale,
-                    current.panoramaText.isNotBlank(), "全景", e.message ?: "未知错误")
+                if (silent) {
+                    // 后台失败：有上次结果就只标陈旧；一次都没成功过则完全静默，
+                    // 不把「后台拿不到」写进用户可见的状态行（手动刷新才报原因）。
+                    if (current.panoramaText.isNotBlank()) {
+                        current.copy(busy = false, panoramaStale = true)
+                    } else {
+                        current
+                    }
+                } else {
+                    staleOrFail(current, current.panoramaStale,
+                        current.panoramaText.isNotBlank(), "全景", e.message ?: "未知错误")
+                }
             }
         }) {
             val json = client.panorama(request.token)
             PanoramaBits(
                 GatewayFormat.panoramaSummary(json),
                 GatewayFormat.siteFix(json),
+                GatewayFormat.siteSource(json),
                 GatewayFormat.weatherLine(json),
+                GatewayFormat.cloudPercent(json),
                 GatewayFormat.stargazingIndexSummary(json),
                 GatewayFormat.tonightLine(json),
                 GatewayFormat.authorityClockLine(json, clock() / 1000),
             )
         } ?: return
         commitIfCurrent(request) {
-            it.copy(
+            val next = it.copy(
                 busy = false,
                 panoramaText = parsed.summary,
                 panoramaStale = false,
                 authorityLatDeg = parsed.site?.first,
                 authorityLonDeg = parsed.site?.second,
+                authoritySiteSource = parsed.siteSource,
                 weatherText = parsed.weather,
+                weatherCloudPct = parsed.cloudPct,
                 stargazingText = parsed.stargazing,
                 tonightText = parsed.tonight,
                 authorityClockText = parsed.clock,
-                status = "全景已更新")
+            )
+            // 静默成功也不覆盖状态行：那条文案可能属于用户正在做的另一件事。
+            if (silent) next else next.copy(status = "全景已更新")
         }
     }
 
@@ -1791,7 +2143,15 @@ class GatewayController(
             }) {
                 val json = client.passes(request.token)
                 val targets = GatewayFormat.passTargets(json, nowUnix)
-                Triple(GatewayFormat.passesSummary(json), targets, targets.firstOrNull())
+                PassesReply(
+                    summary = GatewayFormat.passesSummary(json),
+                    targets = targets,
+                    tleAgeHours = GatewayFormat.tleAgeHours(json),
+                    returned = json.getAsJsonArray("passes")?.size() ?: 0,
+                    count = GatewayFormat.passesCount(json),
+                    hours = GatewayFormat.passesHours(json),
+                    minAltDeg = GatewayFormat.passesMinAltDeg(json),
+                )
             }
         } finally {
             // 协程取消等未进入常规失败回调的路径也不能留下永久 busy=true。
@@ -1799,19 +2159,45 @@ class GatewayController(
                 if (current.busy) current.copy(busy = false) else current
             }
         } ?: return
-        val (summary, targets, first) = parsed
-        commitIfCurrent(request) {
+        val (summary, targets) = parsed
+        commitIfCurrent(request) { current ->
+            // 刷新不得把「当前选中过境」重置回第一条：用户可能正用它跟多普勒。
+            // 同名同升起时刻还在新列表里就继续选中它；它真的消失了才退回第一条，
+            // 并在手动刷新时说明换了哪一条。
+            val previousName = current.nextPassName
+            val previousRise = current.nextPassRiseUnix
+            val keep = if (previousName.isBlank()) -1 else targets.indexOfFirst {
+                it.name == previousName && it.riseUnix == previousRise
+            }
+            val index = if (keep >= 0) keep else 0
+            val droppedNote = when {
+                keep > 0 -> "过境已更新（仍选中 $previousName）"
+                keep < 0 && previousName.isNotBlank() && targets.isNotEmpty() ->
+                    "过境已更新（原来选中的 $previousName 不在新列表里，改选第一条）"
+                keep < 0 && previousName.isNotBlank() ->
+                    "过境已更新（原来选中的 $previousName 已不可追）"
+                parsed.returned == 0 -> "过境已更新：这次窗口内 0 条过境"
+                targets.isEmpty() ->
+                    "过境已更新：取到的 ${parsed.returned} 条都不可追" +
+                        "（已落地平线或缺方位/峰值）"
+                else -> "过境已更新"
+            }
             withPassChoice(
-                it.copy(
+                current.copy(
                     busy = false,
                     passesText = summary,
                     passesUpdatedUnix = nowUnix,
                     passesStale = false,
+                    tleAgeHours = parsed.tleAgeHours,
+                    passesReturned = parsed.returned,
+                    passesCount = parsed.count,
+                    passesHours = parsed.hours,
+                    passesMinAltDeg = parsed.minAltDeg,
                     passChoices = targets,
-                    status = if (silent) it.status else "过境已更新",
+                    status = if (silent) current.status else droppedNote,
                 ),
-                first,
-                index = 0,
+                targets.getOrNull(index),
+                index = index,
             )
         }
     }
@@ -1820,14 +2206,58 @@ class GatewayController(
      * 在已取到的过境列表里切到下一条（HUD「换过境」）。
      * 不足两条时什么都不做；切换后扁平字段整体换新，多普勒/轨迹/SDR 预填
      * 自然跟着换，不保留上一条的残留。
+     *
+     * 只在**仍可追**的过境里循环：列表要等刷新才更新，里面可能还留着已经
+     * 落地平线的过境；「换过境」不该把用户带到一条已经结束的卫星上。全部
+     * 都已结束时保持现选中项不动（界面按行状态如实标注）。
      */
     fun selectNextPass() {
         synchronized(connectionLock) {
             val current = state
             val choices = current.passChoices
             if (choices.size <= 1) return
-            val next = (current.passChoiceIndex + 1) % choices.size
-            state = withPassChoice(current, choices[next], next)
+            val nowUnix = clock() / 1000L
+            var index = current.passChoiceIndex
+            repeat(choices.size) {
+                index = (index + 1) % choices.size
+                if (passUsableAt(choices[index], nowUnix)) {
+                    state = withPassChoice(current, choices[index], index)
+                    return
+                }
+            }
+        }
+    }
+
+    /**
+     * 这条过境此刻是否还值得追：按 LOS（`losUnix` → 轨迹末点 → 峰值兜底）
+     * 与 60 s 容差判断，与 [GatewayFormat.passTargets] 的筛选同口径。
+     */
+    private fun passUsableAt(pass: PassTarget, nowUnix: Long): Boolean {
+        val los = when {
+            pass.losUnix > 0L -> pass.losUnix
+            pass.track.isNotEmpty() -> pass.track.last().unix
+            else -> pass.peakUnix
+        }
+        return los >= nowUnix - 60L
+    }
+
+    /**
+     * 选中指定的那一条过境（工作台「今晚」按行点「收听」时用）。
+     *
+     * 光把频点预填进面板不够：面板里的「下一条过境」轨迹/多普勒仍会被
+     * 上一条选中项带走，结果是用第 2 条过境的频率跟第 1 条过境的轨迹。
+     * 这里按「同名 + 同一升起时刻」在现有列表里定位，定位不到就不改状态
+     * （返回 false），绝不凭空塞一条列表里没有的过境。
+     */
+    fun selectPass(pass: PassTarget): Boolean {
+        synchronized(connectionLock) {
+            val current = state
+            val index = current.passChoices.indexOfFirst {
+                it.name == pass.name && it.riseUnix == pass.riseUnix
+            }
+            if (index < 0) return false
+            state = withPassChoice(current, current.passChoices[index], index)
+            return true
         }
     }
 
@@ -1845,6 +2275,8 @@ class GatewayController(
         nextPassMaxAltDeg = target?.maxAltDeg,
         nextPassDownlinkHz = target?.downlinkHz,
         nextPassDownlinkMode = target?.downlinkMode.orEmpty(),
+        nextPassDownlinkCount = target?.downlinkCount,
+        nextPassDownlinkOptions = target?.downlinkOptions.orEmpty(),
         nextPassTrack = target?.track.orEmpty(),
     )
 
@@ -1969,6 +2401,8 @@ class GatewayController(
                 GatewayFormat.hardwareSummary(data),
                 updatedAtMs,
                 updatedElapsedMs,
+                GatewayFormat.gnssFix(data),
+                GatewayFormat.gnssFixAgeS(data),
             )
         } ?: return
         commitIfCurrent(request) {
@@ -1979,6 +2413,8 @@ class GatewayController(
                 statusUpdatedAtMs = snapshot.updatedAtMs,
                 statusUpdatedElapsedMs = snapshot.updatedElapsedMs,
                 statusStale = false,
+                gnssFix = snapshot.gnssFix,
+                gnssFixAgeS = snapshot.gnssFixAgeS,
                 // 后台轮询不覆盖用户正在看的操作提示。
                 status = if (silent) it.status else "桌面状态已更新")
         }
@@ -1989,6 +2425,8 @@ class GatewayController(
         val hardwareText: String,
         val updatedAtMs: Long,
         val updatedElapsedMs: Long,
+        val gnssFix: Boolean?,
+        val gnssFixAgeS: Double?,
     )
 
     fun refreshSdrStatus() {

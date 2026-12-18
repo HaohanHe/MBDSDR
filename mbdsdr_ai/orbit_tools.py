@@ -14,10 +14,14 @@
 """
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 
 from .tool_registry import ToolResult, clean_exc
 from . import orbit_dynamics as od
+
+logger = logging.getLogger(__name__)
 
 
 def _arr(x) -> list:
@@ -46,6 +50,7 @@ def _doppler_from_frequency(args):
             f"观测频率 {f:.3f} Hz -> 伪距率 {rr:.3f} km/s，多普勒频移 {dop:.3f} Hz"
         ), data={"range_rate_mps": rr, "doppler_hz": dop})
     except Exception as e:  # noqa: BLE001
+        logger.debug("轨道积木计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -59,6 +64,7 @@ def _doppler_to_frequency(args):
             f"伪距率 {rr:.3f} km/s -> 接收频率 {f:.3f} Hz（多普勒 {dop:.3f} Hz）"
         ), data={"frequency_hz": f, "doppler_hz": dop})
     except Exception as e:  # noqa: BLE001
+        logger.debug("轨道积木计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -73,6 +79,7 @@ def _tle_state(args):
             f"v=({st[3]:.3f},{st[4]:.3f},{st[5]:.3f}) km/s"
         ), data={"state_ecef": _arr(st)})
     except Exception as e:  # noqa: BLE001
+        logger.debug("轨道积木计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -89,6 +96,7 @@ def _propagate_state_stm(args):
             f"传播 {t_to - t_from:.3f}s -> 末态 r=({out[0]:.1f},{out[1]:.1f},{out[2]:.1f}) km"
         ), data={"state_ecef": _arr(out), "stm": _arr(stm)})
     except Exception as e:  # noqa: BLE001
+        logger.debug("轨道积木计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -104,6 +112,7 @@ def _pseudorange_rate_model(args):
             f"预测伪距率 {rate:.3f} km/s（雅可比 7 维已返回）"
         ), data={"range_rate_mps": rate, "jacobian": _arr(jac)})
     except Exception as e:  # noqa: BLE001
+        logger.debug("轨道积木计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -133,6 +142,7 @@ def _rls_update(args):
             "postfit_residual": out["postfit_residual"],
         })
     except Exception as e:  # noqa: BLE001
+        logger.debug("轨道积木计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -151,6 +161,7 @@ def _calibrate_time_offset(args):
             f"去偏 RMS {cal['centered_rms_mps']:.3f} m/s"
         ), data=cal)
     except Exception as e:  # noqa: BLE001
+        logger.debug("轨道积木计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -162,6 +173,7 @@ def _coord_geodetic_to_ecef(args):
         p = od.geodetic_to_ecef(float(args["lat_deg"]), float(args["lon_deg"]), float(args["alt_m"]))
         return ToolResult(success=True, content=f"ECEF: {_arr(p)}", data={"ecef": _arr(p)})
     except Exception as e:  # noqa: BLE001
+        logger.debug("轨道积木计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -172,6 +184,7 @@ def _coord_ecef_to_geodetic(args):
             f"经纬高: ({lon:.6f}°, {lat:.6f}°, {alt:.3f} m)"
         ), data={"lon_deg": lon, "lat_deg": lat, "alt_m": alt})
     except Exception as e:  # noqa: BLE001
+        logger.debug("轨道积木计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -181,6 +194,7 @@ def _coord_ecef_to_enu(args):
                              np.asarray(args["receiver_ecef"], dtype=float))
         return ToolResult(success=True, content=f"ENU: {_arr(enu)}", data={"enu": _arr(enu)})
     except Exception as e:  # noqa: BLE001
+        logger.debug("轨道积木计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -191,6 +205,7 @@ def _coord_enu_to_az_el(args):
             f"方位 {az:.3f}°, 仰角 {el:.3f}°"
         ), data={"azimuth_deg": az, "elevation_deg": el})
     except Exception as e:  # noqa: BLE001
+        logger.debug("轨道积木计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -203,6 +218,7 @@ def _coord_ecef_to_eci(args):
             f"ECI: r={_arr(p)}, v={_arr(v)}"
         ), data={"pos_eci": _arr(p), "vel_eci": _arr(v)})
     except Exception as e:  # noqa: BLE001
+        logger.debug("轨道积木计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 
@@ -215,6 +231,7 @@ def _coord_eci_to_ecef(args):
             f"ECEF: r={_arr(p)}, v={_arr(v)}"
         ), data={"pos_ecef": _arr(p), "vel_ecef": _arr(v)})
     except Exception as e:  # noqa: BLE001
+        logger.debug("轨道积木计算失败（已返回结构化错误信封）: %s", e)
         return _err(e)
 
 

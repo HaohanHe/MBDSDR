@@ -167,6 +167,8 @@ class FunctionProtocolAdapter(ProtocolLayer):
                 out = {"result": out}
             return out
         except Exception as e:  # 单个协议解码失败不影响其它
+            # 返回带 error 的结果（协议名保留在字段里），日志补同一份
+            logger.debug("protocol_stack 协议 %s 解码失败: %s", self.name, e)
             return {"error": str(e), "protocol": self.name}
 
 
@@ -339,6 +341,7 @@ def register_protocol_stack_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            logger.debug("protocol_stack 列出协议失败: %s", e)
             return ToolResult(False, f"列出协议失败: {e}")
 
     def _decode_protocol(args):
@@ -360,6 +363,7 @@ def register_protocol_stack_tools(registry) -> None:
                     "source": "URH ProtocolAnalyzer.py"}
             return ToolResult(True, json.dumps(data, ensure_ascii=False, default=str), data=data)
         except Exception as e:
+            logger.debug("protocol_stack 协议解码工具失败 name=%r: %s", name, e)
             return ToolResult(False, f"协议解码失败: {e}")
 
     def _bits_to_frames(args):

@@ -19,9 +19,12 @@
 
 反证：任一处改回旧行为，对应用例必红。
 """
+import logging
 import os
 import sys
 from types import SimpleNamespace
+
+_log = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -48,8 +51,8 @@ def mw(qtapp):
     yield w
     try:
         w._disconnect()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("夹具收尾断开主窗口失败（不影响回退显示断言）: %s", exc)
     w.close()
 
 

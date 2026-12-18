@@ -81,6 +81,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Tuple, Set
 
 from mbdsdr_ai.time_format import resolve_tz_info
+from mbdsdr_ai.link_status_text import fix_dimension_short
 
 from PySide6.QtCore import Qt, QTimer, QPointF, QRectF, Signal, QEvent
 from PySide6.QtGui import (
@@ -166,14 +167,20 @@ except ImportError:  # pragma: no cover - 兼容 desktop 目录直接上 sys.pat
     )
 
 from themes import relative_luminance, qss_font_size
-from tokens import tokens
+from tokens import tokens, ui_font_families, ui_mono_families
+
+#: 天空图没有卫星可画时的空态文案。判据只有「GSV 有没有进来」，而串口可能
+#: 连着、只吐 GGA/RMC（有的模块默认关 GSV）——所以只报「没有卫星数据」，
+#: 不写「未连接」（那是另一件事，且这里没有连接状态可依据）。
+_GNSS_NO_DATA_TEXT = "GNSS 无卫星数据（未收到 GSV）"
 
 _log = logging.getLogger(__name__)
 
 # 触屏手势：双指捏合缩放 FOV + 单指拖动平移视角（Surface/平板）。
 try:
     from touch_helpers import PinchZoomMixin
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    _log.debug("触屏手势助手不可用，星图退回无捏合缩放: %s", exc)
     PinchZoomMixin = object  # type: ignore
 
 # 情境音效（FR-11）：认出目标时按类别播自制短音；缺 QtMultimedia 时静默降级。
@@ -520,7 +527,8 @@ def star_catalog_status_text(selection, daylight_hidden: bool = False,
         n = int(selection.returned)
         avail = int(selection.available)
         limit = float(selection.limit_mag)
-    except Exception:
+    except Exception as exc:
+        _log.debug("星等门统计字段读取失败，按未知显示: %s", exc)
         return "—"
     if bool(getattr(selection, "truncated", False)):
         return f"已按上限显示 {n} / 可用 {avail}"
@@ -1331,7 +1339,8 @@ def star_catalog_credit_text() -> str:
     try:
         from mbdsdr_ai.skyengine.star_catalog import get_catalog
         meta = get_catalog().meta
-    except Exception:
+    except Exception as exc:
+        _log.debug("星表 meta 不可用，署名写「来源不可用」: %s", exc)
         return "来源不可用"
     src = str(meta.get("source") or "").strip()
     lic = str(meta.get("source_license") or "").strip()
@@ -1423,7 +1432,8 @@ def dso_axis_ratio(entry) -> Optional[float]:
     """
     try:
         raw = getattr(entry, "axis_ratio", None)
-    except Exception:
+    except Exception as exc:
+        _log.debug("轴比字段读取失败，按未声明处理: %s", exc)
         raw = None
     if raw is not None:
         try:
@@ -1459,7 +1469,8 @@ def dso_axis_ratio_source(entry) -> str:
     ratio = dso_axis_ratio(entry)
     try:
         declared = str(getattr(entry, "axis_ratio_source", "") or "").strip().lower()
-    except Exception:
+    except Exception as exc:
+        _log.debug("轴比来源字段读取失败，按未声明处理: %s", exc)
         declared = ""
     if declared == AXIS_RATIO_SOURCE_UNKNOWN:
         return AXIS_RATIO_SOURCE_UNKNOWN
@@ -1475,7 +1486,8 @@ def dso_label_text(entry) -> str:
     for attr in ("display_name", "zh_name", "name"):
         try:
             val = getattr(entry, attr, None)
-        except Exception:
+        except Exception as exc:
+            _log.debug("DSO 名称字段 %s 读取失败，尝试下一个: %s", attr, exc)
             val = None
         if val is None:
             continue
@@ -1923,7 +1935,8 @@ def _load_celestrak_tle_catalog() -> List[Dict[str, object]]:
     catalog: List[Dict[str, object]] = []
     try:
         from mbdsdr_ai import orbit
-    except Exception:
+    except Exception as exc:
+        _log.debug("卫星轨道内核不可用，星图不带卫星: %s", exc)
         return catalog
 
     # 目录真值只在 `mbdsdr_ai/sat_catalog.py`：本函数不再抄一份名字/CATNR 表，
@@ -1946,21 +1959,17 @@ def _load_celestrak_tle_catalog() -> List[Dict[str, object]]:
         catnr = int(entry.catnr)
         try:
             line1, line2 = orbit.fetch_tle(catnr)
-        except Exception:
+        except Exception as exc:
             # Celestrak 不可用且无缓存：跳过此卫星，不造假
+            _log.debug("卫星 %s（CATNR %s）取 TLE 失败，跳过: %s", name, catnr, exc)
             continue
         # 下行频点优先取链路目录 sat_links（进了配置，源码表只留兜底）；
         # 缓存发现的星表里没有频率，`entry.freq_mhz` 就是 None——
         # 下游已按 None 处理（`_positive_mhz_or_none` / frequency_hz=None），
         # **不要在这里猜一个 137.x 顶上**：猜错频点会让用户按错频去听。
-        freq_mhz = entry.freq_mhz
-        try:
-            from mbdsdr_ai.sat_links import find_tuning_for
-            found = find_tuning_for(name)
-            if found is not None:
-                freq_mhz = float(found["downlink"]["freq_hz"]) / 1e6
-        except Exception:
-            pass
+        # 多链路星（ISS 三条下行）不给单一频点：天际点标签只画星名，
+        # 候选与「未替你选」由信息卡说明，避免两个入口给出不同事实。
+        freq_mhz = _catalog_freq_mhz(name, entry.freq_mhz)
         builtin = catnr in _SAT_BUILTIN_CATNRS
         catalog.append({
             "name": name,
@@ -2065,7 +2074,8 @@ def _incomplete_asterism_count() -> int:
     """
     try:
         data = _xingguan.get_xingguan()
-    except Exception:
+    except Exception as exc:
+        _log.debug("星官数据不可用，未解析计数按 0: %s", exc)
         return 0
     count = 0
     for region in getattr(data, "regions", ()) or ():
@@ -2227,8 +2237,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             try:
                 self.pinch_scale_changed.connect(self._on_touch_pinch_zoom)
                 self.pan_changed.connect(self._on_touch_pan)
-            except Exception:
-                pass
+            except Exception as exc:
+                _log.debug("触屏手势信号接线失败，退回纯鼠标操作: %s", exc)
 
         # 图层开关 (Stellarium core.lines / landscapes / atmosphere)
         self._show_atmosphere: bool = True
@@ -2503,6 +2513,11 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._pending_time_jump: Optional[str] = None
         # 选中卫星名（None=未选卫星）；定时器刷新多普勒读数
         self._tune_sat_name: Optional[str] = None
+        # 用户在多链路星里挑定的那条下行（Hz）；None=没挑，按目录第一条并在
+        # note 里说明。按频点认不按模式名认：有星的两条链路模式名相同。
+        self._tune_link_hz: Optional[float] = None
+        # 「调到该星」的候选菜单（多链路星才有），复用一个实例，不每次新建。
+        self._tune_menu: Optional[QMenu] = None
         # 跟踪环目标星名（跟踪中防止换星残留假状态）
         self._track_target_name: Optional[str] = None
         # 调谐环诚实通知（外部拒启/自动停止时说明「只有视角、未在调谐」）
@@ -2568,17 +2583,11 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
 
         # 字体
         self._font = QFont()
-        self._font.setFamilies([
-            "MiSans", "MiSans Normal", "Noto Sans CJK SC",
-            "PingFang SC", "Microsoft YaHei", "sans-serif",
-        ])
+        self._font.setFamilies(ui_font_families())
         self._font.setPointSize(9)
 
         self._mono_font = QFont()
-        self._mono_font.setFamilies([
-            "JetBrains Mono", "Fira Code", "Source Code Pro",
-            "Consolas", "monospace",
-        ])
+        self._mono_font.setFamilies(ui_mono_families())
         self._mono_font.setPointSize(9)
 
         self._gnss_label_font = QFont(self._font)
@@ -2683,7 +2692,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             return True
         try:
             return abs(self._time_rate() - 1.0) > 1e-9
-        except Exception:
+        except Exception as exc:
+            _log.debug("时间倍率读取失败，按「忙」处理: %s", exc)
             return True
 
     def _adapt_refresh_interval(self) -> None:
@@ -2718,7 +2728,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         try:
             from mbdsdr_ai.new_spacetime import get_time_engine
             return float(get_time_engine().get_rate())
-        except Exception:
+        except Exception as exc:
+            _log.debug("时间引擎不可用，倍率按 1.0: %s", exc)
             return 1.0
 
     def _view_satrec(self, name: str, line1: str, line2: str):
@@ -2729,7 +2740,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         try:
             from sgp4.api import Satrec
             sat = Satrec.twoline2rv(line1, line2)
-        except Exception:
+        except Exception as exc:
+            _log.debug("TLE 解算失败，撤掉该轨迹: %s", exc)
             self._view_satrec_cache.pop(name, None)
             return None
         self._view_satrec_cache[name] = (line1, line2, sat)
@@ -2759,7 +2771,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             return
         try:
             from mbdsdr_ai import orbit
-        except Exception:
+        except Exception as exc:
+            _log.debug("轨道内核不可用，撤掉卫星点与轨迹: %s", exc)
             return
         t_unix = self._engine_unix()
         jd = t_unix / 86400.0 + 2440587.5
@@ -2781,7 +2794,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 st = orbit._state_from_satrec(
                     sat, obj.name, jd, obs["lat"], obs["lon"],
                     observer_alt_m(obs) / 1000.0)
-            except Exception:
+            except Exception as exc:
+                _log.debug("卫星 %s 状态解算失败，本拍不画: %s", obj.name, exc)
                 st = None
             if st is None:
                 obj.visible = False
@@ -2830,7 +2844,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                     st = orbit._state_from_satrec(
                         sat, name, jd_k, obs["lat"], obs["lon"],
                         observer_alt_m(obs) / 1000.0)
-                except Exception:
+                except Exception as exc:
+                    _log.debug("轨迹采样点解算失败，跳过该点: %s", exc)
                     st = None
                 if st is not None:
                     pts.append((float(st["azimuth"]), float(st["elevation"])))
@@ -2998,6 +3013,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 obs["lat"], obs["lon"], observer_alt_m(obs),
                 source="user"))
         except Exception as e:  # noqa: BLE001 - 守卫失败要留痕，不能默认可信
+            _log.debug("站址可信度守卫失败，按不可信处理: %s", e)
             return f"站址校验失败（{type(e).__name__}: {e}）"
         if ev["trusted"]:
             self._station_warning = ev.get("station_warning") or ""
@@ -3029,7 +3045,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             st = orbit._state_from_satrec(
                 sat, name, self._current_jd(),
                 obs["lat"], obs["lon"], observer_alt_m(obs) / 1000.0)
-        except Exception:
+        except Exception as exc:
+            _log.debug("锁定目标解算失败，按无目标处理: %s", exc)
             return None
         if st is None:
             return None
@@ -3463,8 +3480,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         try:
             from mbdsdr_ai.runtime_sources import get_runtime_sources
             get_runtime_sources().record_fix(fix_dict)
-        except Exception:  # 模块缺失或记录失败都不得打断星图绘制
-            pass
+        except Exception as exc:  # 模块缺失或记录失败都不得打断星图绘制
+            _log.debug("运行时快照记录站址失败，星图继续绘制: %s", exc)
 
     def get_observer(self) -> Optional[Dict[str, float]]:
         return self._observer
@@ -3557,6 +3574,16 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
 
         self._gnss_connected = len(self._gnss_satellites) > 0
         self.update()
+
+    def _gnss_fix_text(self) -> str:
+        """卡片上的「固定: …」：3D/2D/无，**没收到 GSA 时写「未知」**。
+
+        旧实现用 ``{3:"3D",2:"2D"}.get(..., "无")``，把「没收到 GSA」（0）与
+        「接收机报无定位」（1）画成同一个「无」——不少模块根本不吐 GSA，于是
+        明明已定位，天空图卡片却说没定位。短标签词汇收口在
+        ``link_status_text.fix_dimension_short``，不再本文件自写一份映射。
+        """
+        return fix_dimension_short(self._gnss_fix_type)
 
     def add_object(self, obj: SkyObject):
         self._objects.append(obj)
@@ -3937,7 +3964,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             eng = get_time_engine()
             eng.tick()
             return _jtime.unix_to_jd(eng.now_unix())
-        except Exception:
+        except Exception as exc:
+            _log.debug("时间引擎不可用，儒略日按墙钟: %s", exc)
             return _jtime.unix_to_jd(time.time())
 
     def _engine_unix(self) -> float:
@@ -3947,7 +3975,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             eng = get_time_engine()
             eng.tick()
             return float(eng.now_unix())
-        except Exception:
+        except Exception as exc:
+            _log.debug("时间引擎不可用，模拟秒按墙钟: %s", exc)
             return time.time()
 
     def _ground_station(self) -> Optional[GroundStation]:
@@ -4150,6 +4179,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                     "con": cs.con, "spect": cs.spect,
                 })
         except Exception as exc:      # 星表不可用不该让整个搜索失效
+            _log.debug("全天星表不可用，只搜亮星表: %s", exc)
             self._camera_notice = (
                 f"全天星表不可用（{type(exc).__name__}）：只能搜亮星表")
             self._camera_notice_until = time.time() + 4.0
@@ -4195,6 +4225,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                     "con": e.constellation,
                 })
         except Exception as exc:      # 目录坏掉时明确说，不静默退成「没找到」
+            _log.debug("深空目录不可用，仅卫星/恒星/行星可搜: %s", exc)
             self._camera_notice = (
                 f"深空目录不可用（{type(exc).__name__}）：仅卫星/恒星/行星可搜")
             self._camera_notice_until = time.time() + 4.0
@@ -4265,7 +4296,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                             np.asarray([int(hyg_id)]), table)
                         ra, dec = proper_motion.propagate_radec_many(
                             float(ra), float(dec), pmra[0], pmdec[0], jd)
-                except Exception:
+                except Exception as exc:
+                    _log.debug("自行运动改正不可用，退回 J2000 坐标: %s", exc)
                     ra, dec = r["ra"], r["dec"]
             v = j2000_to_altaz(vec_from_radec(ra, dec), gs, jd)
             from mbdsdr_ai.celestial_geometry import azalt_from_vec
@@ -4329,6 +4361,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             "ra": None, "dec": None, "mag": None,
             "rise": None, "set": None,
             "downlink_mhz": None, "downlink_mode": "",
+            "downlink_note": "",
             "downlink_machine": "",
             "culture": "",
         }
@@ -4342,23 +4375,32 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             info["tle_source"] = str(meta.get("tle_source") or "")
             info["tle_epoch"] = str(meta.get("tle_epoch") or "")
         # 链路目录 sat_links：下行频点/体制 + 一句话星性注记（点星即听
-        # 的文化层；目录没有的星如实缺省，不编造）。
+        # 的文化层；目录没有的星如实缺省，不编造）。多链路星不写「就是这一条」，
+        # 只列候选——卡片上写死第一条，等于替人把链路选了。
         try:
             from mbdsdr_ai import sat_links as _sat_links
-            link = _sat_links.find_tuning_for(obj.name)
-        except Exception:
+            advice = _sat_links.tuning_advice(obj.name)
+        except Exception as exc:
+            _log.debug("链路目录不可用，信息卡不写下行: %s", exc)
             _sat_links = None
-            link = None
-        if link is not None:
-            dl = link["downlink"]
+            advice = None
+        if advice is not None and advice.get("found"):
+            dl = advice["downlink"]
             info["downlink_mhz"] = float(dl["freq_hz"]) / 1e6
             info["downlink_mode"] = dl.get("mode", "")
-            info["culture"] = link["entry"].get("culture", "")
+        if advice is not None and (advice.get("found") or advice.get("ambiguous")):
+            entry = advice.get("entry") or {}
+            if not info["culture"]:
+                info["culture"] = entry.get("culture", "")
             # 机器库数据龄：界面唯一一处状态，失败也只在信息卡说一句
-            info["downlink_machine"] = _sat_links.machine_entry_text(
-                link["entry"])
+            info["downlink_machine"] = _sat_links.machine_entry_text(entry)
             # 首次用到机器库时补一次后台刷新；离线/已有新鲜缓存则不起线程
             _sat_links.ensure_machine_refresh()
+        if advice is not None and advice.get("ambiguous"):
+            info["downlink_note"] = " / ".join(
+                f"{o.get('mode')} {float(o['freq_hz']) / 1e6:.3f}"
+                for o in advice.get("downlink_options") or []
+                if isinstance(o.get("freq_hz"), (int, float)))
         # Ra/Dec: 地平 -> 当前赤道 -> J2000
         gs = self._ground_station()
         if gs is not None:
@@ -4369,8 +4411,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 vj = altaz_to_j2000(v, gs, jd)
                 ra, dec = radec_from_vec(vj)
                 info["ra"], info["dec"] = ra, dec
-            except Exception:
-                pass
+            except Exception as exc:
+                _log.debug("卫星方位反解赤经赤纬失败，信息卡不写 RA/DEC: %s", exc)
             # Visibility: 未来 24h 升落
             if meta and meta.get("line1"):
                 try:
@@ -4381,8 +4423,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                                              self._observer["lon"], alt_km, jd)
                     info["rise"] = rs["rise_jd"]
                     info["set"] = rs["set_jd"]
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _log.debug("卫星升落预测失败，信息卡不写升落: %s", exc)
         self._selected_info = info
         # 选中后刷新「调到该星」按钮可用性（无 TLE/无观测站则置灰）
         self._update_tune_button(obj)
@@ -4415,6 +4457,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             self._stop_track_ui()  # 选中失效：跟踪同步停，不残留假状态
             self._stop_gimbal_ui()  # 云台跟随随跟踪一起停
             self._tune_sat_name = None
+            self._tune_link_hz = None
             self._tune_btn.hide()
             self._track_btn.hide()
             self._receive_btn.hide()
@@ -4451,10 +4494,15 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         self._camera_btn.setEnabled(True)
         self._gimbal_btn.setEnabled(self._gimbal_available)
         self._doppler_label.show()
+        # 换星先清掉上一颗的链路选择：同一次会话里 ISS→QO-100 还带着旧频点，
+        # 会在新星候选里匹配不到而静默退回第一条（等于又替人拍板）。
+        self._tune_link_hz = None
         # 下行频点解析不了（目录外卫星）→ 置灰，诚实空态不画饼
-        tunable = self._compute_tune() is not None
+        tune_res = self._compute_tune()
+        tunable = tune_res is not None
         self._tune_btn.setEnabled(tunable)
         self._receive_btn.setEnabled(tunable)
+        self._apply_tune_link_menu(tune_res)
         # 跟踪中不随瞬时解析失败抖动禁用（环内多普勒已经接管）
         if not self._track_btn.isChecked():
             self._track_btn.setEnabled(tunable)
@@ -4531,22 +4579,25 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                        "或联网获取后再试）")
             else:
                 why = ("观测地点未设置，无法计算跟踪频点"
-                       "（点浮层「📍 地点」，或 设置 → 卫星与多普勒 → 观测地点纬度/经度）")
+                       "（点浮层「📍 地点」，或 设置 → 天文观测 → 观测地点纬度/经度）")
             self._track_notice = f"无法跟踪：{why}"
             self._track_notice_until = time.time() + 4.0
             self.update()
             return
         name = str(res.get("satellite") or self._tune_sat_name or "")
         self._track_target_name = name
-        self._track_notice = ""
-        self._track_notice_until = 0.0
+        # 多链路星：把「现在按哪一条」写在 HUD 上，别让人以为目录里只有这一条。
+        note = str(res.get("link_note") or "")
+        self._track_notice = note
+        self._track_notice_until = (time.time() + 6.0) if note else 0.0
         self.track_toggled.emit(True, name, float(res.get("base_freq_hz", 0.0)))
 
     def _on_receive_toggled(self, checked: bool):
         if not checked:
             self.receive_toggled.emit(False)
             return
-        if self._compute_tune() is None:
+        res = self._compute_tune()
+        if res is None:
             self._receive_btn.blockSignals(True)
             self._receive_btn.setChecked(False)
             self._receive_btn.blockSignals(False)
@@ -4555,6 +4606,11 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             self._track_notice_until = time.time() + 4.0
             self.update()
             return
+        note = str(res.get("link_note") or "")
+        if note:
+            self._track_notice = note
+            self._track_notice_until = time.time() + 6.0
+            self.update()
         self.receive_toggled.emit(True)
 
     def set_receive_checked(self, on: bool) -> None:
@@ -4625,7 +4681,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                     or "SAT"),
                 str(meta["line1"]), str(meta["line2"]),
                 norad=int(meta.get("norad") or 0))
-        except Exception:
+        except Exception as exc:
+            _log.debug("选中卫星 TLE 构造失败，按无 TLE 处理: %s", exc)
             return None
 
     def _compute_tune(self):
@@ -4639,31 +4696,38 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         try:
             from mbdsdr_ai.satellite.tracker import (
                 GroundStation, tune_command, DOWNLINK_FREQUENCIES)
-        except Exception:
+        except Exception as exc:
+            _log.debug("卫星跟踪内核不可用，不能算调谐: %s", exc)
             return None
         gs = GroundStation(float(self._observer["lat"]),
                            float(self._observer["lon"]),
                            float(observer_alt_m(self._observer)) / 1000.0)
         try:
-            res = tune_command(tr, gs)
-        except Exception:
+            # 用户在工作台上挑过链路（按频点认）就按那条算；没挑过传 None，
+            # tune_command 走「第一条 + note 说明」的默认路径。
+            res = tune_command(tr, gs, link_hz=self._tune_link_hz)
+        except Exception as exc:
+            _log.debug("调谐计算失败，按钮保持不可用: %s", exc)
             return None
         if not res or "error" in res:
             return None
-        # 解调模式：优先按链路目录的体制给（apt/lrpt=宽带图像 WFM），
-        # 目录没有的星回落到频率启发式。
+        # 解调模式：按「实际在调的这条链路」给（tune_command 已把 link_mode
+        # 带回来，不在这里另查一遍目录——另查会取到第一条，和真正调的频点
+        # 可能不是同一条）。目录没有的星回落到频率启发式。
+        #
+        # 三级判据，越靠前越有依据：
+        #   ① 目录**声明**的 `demod`（SSTV 链路写的就是 fm，别按模式名去猜）；
+        #   ② 模式名 → 解调（覆盖 sat_links.json 里全部下行模式，含 usb/cw/
+        #      bpsk/raw——旧表漏了它们，QO-100 窄带被频率启发式判成 NFM、
+        #      CW 星被判成 NFM，是把目录里写清楚的事又猜错一遍）；
+        #   ③ 只有目录外/老回执才用频率启发式。
         mode = ""
-        try:
-            from mbdsdr_ai.sat_links import find_tuning_for
-            link = find_tuning_for(str(res.get("satellite")
-                                       or self._tune_sat_name or ""))
-            if link is not None:
-                mode = {"apt": "WFM", "lrpt": "WFM", "nfm": "NFM",
-                        "fm": "NFM", "packet": "NFM",
-                        "bpsk": "NFM"}.get(
-                            str(link["downlink"].get("mode", "")).lower(), "")
-        except Exception:
-            pass
+        link_mode = str(res.get("link_mode") or "").lower()
+        link_demod = str(res.get("link_demod") or "").lower()
+        if link_demod in _LINK_DEMOD_TO_PANEL:
+            mode = _LINK_DEMOD_TO_PANEL[link_demod]
+        elif link_mode in _LINK_MODE_TO_PANEL:
+            mode = _LINK_MODE_TO_PANEL[link_mode]
         if not mode:
             f_down = res.get("base_freq_hz", 0.0)
             mode = "WFM" if f_down and f_down < 200e6 else "NFM"
@@ -4695,6 +4759,70 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             "mode": res.get("mode", "NFM"),
         })
 
+    def _apply_tune_link_menu(self, res: Optional[dict]) -> None:
+        """多链路星：把候选做成「调到该星」按钮的菜单，选哪条就调哪条。
+
+        在此之前按钮只会按目录第一条调、再在 HUD 说明「按第一条在调」——
+        用户看得到三条候选却没有入口，桌面这一侧仍是替人拍板。这里把选择
+        入口补上（与头显工作台的候选 chip 同一件事）。
+
+        单链路/目录外：清掉菜单、文字复原，行为与以前完全一致。
+        """
+        pairs: List[Tuple[str, float]] = []
+        for option in ((res or {}).get("link_options") or []):
+            if not isinstance(option, dict):
+                continue
+            try:
+                hz = float(option.get("freq_hz"))
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(hz) or hz <= 0.0:
+                continue
+            pairs.append((str(option.get("mode") or ""), hz))
+        if len(pairs) < 2:
+            self._tune_btn.setMenu(None)
+            self._tune_btn.setText("📡 调到该星")
+            return
+        # 复用同一个菜单：每次重建会让 QMenu 越攒越多（都是本控件的子对象）。
+        if self._tune_menu is None:
+            self._tune_menu = QMenu(self)
+        self._tune_menu.clear()
+        menu = self._tune_menu
+        picked_label = None
+        for mode, hz in pairs:
+            label = f"{mode} {hz / 1e6:.4f}" if mode else f"{hz / 1e6:.4f}"
+            action = menu.addAction(label)
+            action.triggered.connect(
+                lambda _checked=False, freq=hz: self._on_tune_link_picked(freq))
+            if (self._tune_link_hz is not None
+                    and abs(hz - self._tune_link_hz) <= 1000.0):
+                picked_label = label
+        self._tune_btn.setMenu(menu)
+        # 已挑过就写清「现在按哪条」；还没挑就明确这是待选（▾）。
+        self._tune_btn.setText(
+            "📡 调到该星 ▾" if picked_label is None else f"📡 {picked_label}")
+
+    def _on_tune_link_picked(self, freq_hz: float) -> None:
+        """候选菜单里挑了一条：按它调，并把按钮文字改成这条。"""
+        self._tune_link_hz = float(freq_hz)
+        tracking = self._track_btn.isChecked()
+        if tracking:
+            # 多普勒环按旧频点算频移：换链路必须让环按新频点重开，否则会
+            # 「用 145.8 的多普勒跟 145.825」——两个数字都真实，只是配错了。
+            self._track_btn.blockSignals(True)
+            self._track_btn.setChecked(False)
+            self._track_btn.blockSignals(False)
+            self.track_toggled.emit(False, self._track_target_name or "", 0.0)
+            self._track_target_name = None
+        self._on_tune_satellite()
+        self._apply_tune_link_menu(self._compute_tune())
+        self._refresh_tune_doppler()
+        if tracking:
+            self._track_btn.blockSignals(True)
+            self._track_btn.setChecked(True)
+            self._track_btn.blockSignals(False)
+            self._on_track_toggled(True)
+
     def sky_action_context(self, action: str) -> Optional[Dict[str, object]]:
         """为一次天空动作收集真实目标上下文（按钮 → agent 能力协商）。
 
@@ -4708,7 +4836,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         meta = self._selected_sat_tle() or {}
         try:
             from mbdsdr_ai.sky_negotiation import jd_to_utc_iso
-        except Exception:
+        except Exception as exc:
+            _log.debug("时间格式化助手不可用，上下文里 UTC 留空: %s", exc)
             jd_to_utc_iso = lambda _jd: ""  # noqa: E731
         ctx: Dict[str, object] = {
             "action": str(action),
@@ -4756,7 +4885,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             try:
                 from mbdsdr_ai.sat_links import find_tuning_options
                 found = find_tuning_options(name)
-            except Exception:
+            except Exception as exc:
+                _log.debug("链路候选读取失败，上下文不写 link_choices: %s", exc)
                 found = None
             ctx["link_choices"] = [
                 {
@@ -4795,8 +4925,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             cx = gx + gw + 6
             self._camera_btn.setGeometry(cx, y, cw, h)
             self._doppler_label.setGeometry(cx + cw + 6, y, max(dw, 90), h)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("底部按钮栏几何计算失败，保持默认布局: %s", exc)
 
     # ========================================================================
     # 坐标转换：统一委托给 sky_interaction.sky_to_screen / screen_to_sky
@@ -6214,7 +6344,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             from mbdsdr_ai.skyengine.star_catalog import naked_eye_limit_mag
             base = naked_eye_limit_mag(int(bortle))
             lim = float(limit_mag)
-        except Exception:
+        except Exception as exc:
+            _log.debug("裸眼极限星等不可用，按不画暗星处理: %s", exc)
             return 0.0, 0.0, 0.0, 0
         if float(mag_eff) > lim + 1e-9:
             return 0.0, 0.0, 0.0, 0
@@ -6239,7 +6370,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 from mbdsdr_ai.skyengine.star_catalog import naked_eye_limit_mag
                 base = float(naked_eye_limit_mag(int(bortle)))
                 lim = float(limit_mag)
-            except Exception:
+            except Exception as exc:
+                _log.debug("裸眼极限星等不可用，按隐藏暗星处理: %s", exc)
                 r = np.where(lod, 0.0, r)
                 alpha = np.where(lod, np.int64(0), alpha)
             else:
@@ -6641,7 +6773,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             return
         try:
             from mbdsdr_ai.astronomy import meteor_showers as _ms
-        except Exception:
+        except Exception as exc:
+            _log.debug("流星雨星历不可用，辐射点整层不画: %s", exc)
             return
         now = datetime.fromtimestamp(self._engine_unix(), timezone.utc)
         active = _ms.active_showers(now, min_fraction=_ms.DRAW_MIN_ACTIVITY)
@@ -6693,7 +6826,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             return                      # 白天：与恒星同一门，整层不画
         try:
             from mbdsdr_ai.astronomy import dso as _dso
-        except Exception:
+        except Exception as exc:
+            _log.debug("深空目录不可用，DSO 整层不画: %s", exc)
             return
         jd = self._current_jd()
         # 整张 DSO 表一次批量赤道->地平（岁差/章动/地平矩阵每帧只建一次），
@@ -6707,7 +6841,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         for e in _dso.BUILTIN_CATALOG:
             try:
                 vecs.append(vec_from_radec(e.ra_deg, e.dec_deg))
-            except Exception:
+            except Exception as exc:
+                _log.debug("深空条目坐标非法，跳过 %s: %s",
+                           getattr(e, "name", "?"), exc)
                 continue
             entry_index = len(entries)
             entries.append(e)
@@ -6724,7 +6860,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                         e.ra_deg, e.dec_deg)
                     n_vec = vec_from_radec(n_ra, n_dec)
                     ea_vec = vec_from_radec(ea_ra, ea_dec)
-                except Exception:
+                except Exception as exc:
+                    _log.debug("星系朝向基点计算失败，该条退回椭圆: %s", exc)
                     continue
                 rot_slots[entry_index] = len(rot_vecs) // 2
                 rot_vecs.extend((n_vec, ea_vec))
@@ -7322,7 +7459,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         if self._ground_station() is not None:
             return True
         self._camera_notice = (
-            "未设置观测地点：无法计算方位（点浮层「📍 地点」，或 设置 → 卫星与多普勒 → 观测地点纬度/经度）")
+            "未设置观测地点：无法计算方位（点浮层「📍 地点」，或 设置 → 天文观测 → 观测地点纬度/经度）")
         self._camera_notice_until = time.time() + 6.0
         self.update()
         return False
@@ -7347,7 +7484,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         for sid in ids:
             try:
                 tags.append(str(_constel.system_info(sid).get("tag", sid)))
-            except Exception:
+            except Exception as exc:
+                _log.debug("星座系统名读取失败，标签退回 id %s: %s", sid, exc)
                 tags.append(sid)
         return " + ".join(tags) + self._constellation_status_suffix()
 
@@ -7531,14 +7669,27 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         """本帧标签统一绘制：按优先级做二维碰撞剔除（label_boxes_keep）。
 
         块的外接框 = 所有行的并集，因此块内各行永远同进同退。
+
+        淡入（S6(b)）：身份 = 各行文本（同一卫星三行算一块）。新出现的标签
+        从 0 起按 150 ms 抬到 1，避免平移/缩放时名字「啪」地跳出。**首帧不打
+        动画**（视图刚建好时全部按 1.0 起），否则截图类用例会撞上中间态。
+        只做淡入不做淡出：淡出得按旧位置继续画，而本视图标签是逐帧重排的，
+        鬼影会和新的避让结果叠字——那正是这层要防的事，所以消失保持即时。
         """
         items = self._label_items
         self._label_items = []
         if not self._show_labels:
             # 标签层关掉：本帧排队的标签直接丢弃（不清空会让下一帧把旧标签
-            # 重新吐出来，变成"关了还在"）。
+            # 重新吐出来，变成"关了还在"），淡入状态一并清掉。
+            _label_fade_forget(self)
             return
+        st = _label_fade_state(self)
+        now = time.monotonic()
+        dt = 0.0 if st["t"] is None else max(0.0, now - float(st["t"]))
+        first = st["t"] is None
+        st["t"] = now
         if not items:
+            st["alpha"].clear()
             return
         # 先按档限流（每档只留 N 条），再做二维避让。限流先于避让：否则远处
         # 座名会先占掉像素位，把近处名字挤没。宽 FOV 改用屏幕分桶摊开名额
@@ -7565,12 +7716,20 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             boxes.append((prio, float(x0), float(y0), float(x1), float(y1)))
         painter.save()
         painter.setRenderHint(QPainter.TextAntialiasing, True)
-        for i in label_boxes_keep(boxes):
+        drawn = set()
+        for i in (label_boxes_keep(boxes) if boxes else []):
             _prio, pos, lines, color = items[i]
-            painter.setPen(color)
-            for text, small, dy in lines:
-                painter.setFont(fonts[small])
-                painter.drawText(QPointF(pos.x(), pos.y() + dy), text)
+            key = tuple(t for t, _s, _dy in lines)
+            drawn.add(key)
+            prev = st["alpha"].get(key)
+            base = 0.0 if prev is None else float(prev)
+            alpha = 1.0 if (prev is None and first) \
+                else min(1.0, base + dt / LABEL_FADE_S)
+            st["alpha"][key] = alpha
+            _paint_label_block(painter, fonts, pos, lines, color, alpha)
+        # 消失即清态（不做淡出：鬼影会和新的避让结果叠字，见方法说明）
+        for key in [k for k in st["alpha"] if k not in drawn]:
+            st["alpha"].pop(key, None)
         painter.restore()
 
     # ------------------------------------------------------------------ #
@@ -7817,7 +7976,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                                  for ra, dec in zip(ras_deg, decs_deg)], dtype=float)
                 altaz = j2000_to_altaz_many(vecs, gs, jd)
                 azs, alts = azalt_from_vec_many(altaz)
-            except Exception:
+            except Exception as exc:
+                _log.debug("赤道网格环投影失败，本环不画: %s", exc)
                 return None
             path = QPainterPath()
             first = True
@@ -8452,6 +8612,9 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             if info.get("downlink_mode"):
                 dl += f" ({info['downlink_mode']})"
             kv.append(("Downlink", dl))
+        elif info.get("downlink_note"):
+            # 多链路星：列出候选并写明未替你选，卡片不冒充「只有一个频点」。
+            kv.append(("Downlink", f"{info['downlink_note']}（未替你选）"))
         if info.get("downlink_machine"):
             kv.append(("发射机库", str(info["downlink_machine"])))
         # TLE 可追溯（B2）：来源 + 历元（有则画，无则如实缺省不画）
@@ -8703,7 +8866,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         painter.setFont(self._font)
         try:
             positions = self._planet_positions(jd)
-        except Exception:
+        except Exception as exc:
+            _log.debug("行星位置计算失败，本帧不画行星: %s", exc)
             positions = {}
         for key, style in _PLANET_STYLE.items():
             pos_eph = positions.get(key)
@@ -8713,7 +8877,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 v = j2000_to_altaz(vec_from_radec(pos_eph.ra_deg,
                                                   pos_eph.dec_deg), gs, jd)
                 az, alt = azalt_from_vec(v)
-            except Exception:
+            except Exception as exc:
+                _log.debug("行星 %s 坐标换算失败，本帧跳过: %s", key, exc)
                 continue
             alt_draw = self._display_alt_deg(alt)
             if alt_draw < 0.0:
@@ -9066,6 +9231,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         # 选中体不可调谐: 隐藏卫星三件套, 不残留假状态
         self._info_action_rects = {}
         self._tune_sat_name = None
+        self._tune_link_hz = None
         self._stop_track_ui()
         self._track_btn.hide()
         self._stop_gimbal_ui()
@@ -9108,7 +9274,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             try:
                 from mbdsdr_ai.celestial_geometry import azalt_from_vec
                 az, alt = azalt_from_vec(j2000_to_altaz(v, gs, jd))
-            except Exception:
+            except Exception as exc:
+                _log.debug("升降扫描单点换算失败，跳过该采样: %s", exc)
                 continue
             above = alt > threshold_alt_deg
             if prev_above is False and above and out["rise_jd"] is None:
@@ -9142,7 +9309,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             from mbdsdr_ai.skyengine.sky_culture import names_for_hip
             enabled = set(self.constellation_systems())
             all_names = names_for_hip(hip) or {}
-        except Exception:
+        except Exception as exc:
+            _log.debug("文化星名查询失败，卡片少一行: %s", exc)
             return ""
         if not isinstance(all_names, dict):
             return ""
@@ -9173,7 +9341,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 continue
             try:
                 tag = str(_constel.system_info(pack_id).get("tag") or pack_id)
-            except Exception:
+            except Exception as exc:
+                _log.debug("文化系统名读取失败，标签退回 id %s: %s", pack_id, exc)
                 tag = str(pack_id)
             bits.append(f"{tag}：{name}")
             if len(bits) >= limit:
@@ -9447,7 +9616,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                 # None = 选中天体在视轴背面：不兜到中心画假环，信息卡照常出。
                 pos = self._sky_to_screen_finite(
                     az, max(self._display_alt_deg(alt), -2.0))
-            except Exception:
+            except Exception as exc:
+                _log.debug("选中高亮环位置换算失败，本帧不画环: %s", exc)
                 pos = None
             if pos is not None:
                 # 选中环同样是静态的：不再按 2s 呼吸缩放（理由同上）。
@@ -9485,7 +9655,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                                     gs, self._current_jd())
                 az, alt = azalt_from_vec(vv)
                 azalt_text = f"{format_azimuth(az)}  {self._format_alt_pair(alt)}"
-            except Exception:
+            except Exception as exc:
+                _log.debug("信息卡实时方位/高度换算失败，显示占位: %s", exc)
                 azalt_text = "—"
         kv = [
             ("星等 (mag)", "—" if info.get("mag") is None
@@ -9877,7 +10048,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
         """左下读数卡当前占用矩形（布局避让用；尺寸随窗口变，随时可算）。"""
         try:
             return QRectF(self._immersive_card_geometry()["rect"])
-        except Exception:  # pragma: no cover - 字体/历表异常不外溢到布局
+        except Exception as exc:  # pragma: no cover - 字体/历表异常不外溢到布局
+            _log.debug("沉浸卡几何计算失败，按空矩形避让: %s", exc)
             return QRectF()
 
     def _draw_immersive_card(self, painter: QPainter) -> None:
@@ -10633,8 +10805,12 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             # 这行字直接画在天光渐变上，没有卡片底：固定 gray_300 夜间
             # 1.65–3.19:1、白天（天顶 #3F6E9E 起）低到 1.18:1。改用昼夜自适应墨色。
             painter.setPen(self._ink())
+            # 只写「没有卫星数据」。这里唯一的判据是 GSV 有没有进来，而串口
+            # 完全可能连着、只吐 GGA/RMC（有的模块默认关 GSV）——写「未连接」
+            # 就把「没数据」说成了「没插/没开」。
             painter.drawText(QRectF(0, self.height() * 0.30, self.width(), 60),
-                             Qt.AlignHCenter | Qt.AlignVCenter, "GNSS 未连接")
+                             Qt.AlignHCenter | Qt.AlignVCenter,
+                             _GNSS_NO_DATA_TEXT)
             painter.restore()
             return
 
@@ -10644,7 +10820,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
 
         n_vis = len(self._gnss_satellites)
         n_used = len(self._gnss_sats_used)
-        fix_txt = {3: "3D", 2: "2D"}.get(self._gnss_fix_type, "无")
+        fix_txt = self._gnss_fix_text()
 
         cons_order = ["GPS", "BeiDou", "GLONASS", "Galileo", "未知"]
         rows = [c for c in cons_order if counts.get(c, 0) > 0]
@@ -10909,8 +11085,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
                       if center_pos is not None else None)
             self.zoom_at_cursor(num_steps, cursor)
             self._note_sky_manual_adjust()
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("双指捏合缩放处理失败，本拍不动视角: %s", exc)
 
     def _on_touch_pan(self, dx: float, dy: float) -> None:
         """单指拖动平移：复用 SkyInteractionHandler 的 screen_to_sky 反投影平移。"""
@@ -10935,8 +11111,8 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             self.view_state.pan(daz, dalt)
             self.on_view_changed()
             self._note_sky_manual_adjust()
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("单指拖动平移处理失败，本拍不动视角: %s", exc)
 
     # ------------------------------------------------------------------ 钩子
     def on_view_changed(self) -> None:
@@ -10956,6 +11132,7 @@ class RFSkyView(PinchZoomMixin, QWidget, SkyInteractionHandler):
             self._body_info = None
             # 取消选中：隐藏调谐按钮 + 停跟踪（发信号让主窗口停环）
             self._tune_sat_name = None
+            self._tune_link_hz = None
             self._stop_track_ui()
             self._track_btn.hide()
             self._stop_gimbal_ui()
@@ -11196,8 +11373,8 @@ class RFSkyViewPanel(QFrame):
             eng.set_unix(eng.now_unix() + seconds)
             # 告知锁定逻辑：这是一次性跳时，不是正常时间推进
             self.sky_view.notify_time_jump(jump)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("跳时通知失败，锁定逻辑本拍不更新: %s", exc)
         self._update_label()
 
     def _reset_time(self):
@@ -11212,8 +11389,8 @@ class RFSkyViewPanel(QFrame):
             label = ("跳到此刻" if abs(delta) < 1.0
                      else f"跳到此刻 {format_duration_s(delta)}")
             self.sky_view.notify_time_jump(label)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("回到此刻失败，时间基准保持原状: %s", exc)
         self._update_label()
 
     def _set_rate(self, rate: float):
@@ -11235,8 +11412,8 @@ class RFSkyViewPanel(QFrame):
                 if eng._sim_jd is None:
                     eng.set_unix(eng.now_unix())
                 eng.set_rate(float(rate))
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("设置时间倍率失败，按钮状态仍按请求值刷新: %s", exc)
         for label, btn in self._rate_buttons.items():
             want = {"⏸": 0.0, "▶": 1.0}.get(label)
             if want is not None:
@@ -11262,14 +11439,16 @@ class RFSkyViewPanel(QFrame):
             else:
                 suffix = f" · 倒放 ×{abs(rate):g} 模拟时间"
             self.time_label.setText(format_utc_datetime(t) + suffix)
-        except Exception:
+        except Exception as exc:
+            _log.debug("时间标签刷新失败，退回「实时」: %s", exc)
             self.time_label.setText("实时")
 
     def get_sim_time(self) -> float:
         try:
             from mbdsdr_ai.new_spacetime import get_time_engine
             return get_time_engine().now_unix()
-        except Exception:
+        except Exception as exc:
+            _log.debug("时间引擎不可用，模拟时刻按墙钟: %s", exc)
             return time.time()
 
     def set_objects(self, objects):
@@ -11323,7 +11502,8 @@ def compute_pass_peaks(catalog, lat, lon, alt_km, t0_unix, *,
         name = str(entry["name"])
         try:
             sat = Satrec.twoline2rv(str(entry["line1"]), str(entry["line2"]))
-        except Exception:
+        except Exception as exc:
+            _log.debug("过境预测中卫星 %s TLE 无效，跳过: %s", name, exc)
             continue
 
         def _el_at(sec: float):
@@ -11331,7 +11511,8 @@ def compute_pass_peaks(catalog, lat, lon, alt_km, t0_unix, *,
                 st = orbit._state_from_satrec(
                     sat, name, (t0_unix + sec) / 86400.0 + 2440587.5,
                     lat, lon, alt_km)
-            except Exception:
+            except Exception as exc:
+                _log.debug("过境仰角采样失败，按无解处理: %s", exc)
                 return None
             return None if st is None else float(st["elevation"])
 
@@ -11496,7 +11677,8 @@ class SatelliteTracker:
             return False
         try:
             rows = provider()
-        except Exception:
+        except Exception as exc:
+            _log.debug("卫星目录提供方失败，保留上一份目录: %s", exc)
             return False
         if rows is None:
             return False
@@ -11518,7 +11700,8 @@ class SatelliteTracker:
         try:
             from sgp4.api import Satrec
             sat = Satrec.twoline2rv(line1, line2)
-        except Exception:
+        except Exception as exc:
+            _log.debug("卫星 %s 的 TLE 解算失败，缓存里不留旧值: %s", name, exc)
             return None
         self._satrec_cache[name] = sat
         return sat
@@ -11530,7 +11713,8 @@ class SatelliteTracker:
             eng = get_time_engine()
             eng.tick()
             return eng.now_unix()
-        except Exception:
+        except Exception as exc:
+            _log.debug("时间引擎不可用，模拟秒按墙钟: %s", exc)
             return time.time()
 
     def _compute_sun_moon(self, t_unix: float) -> Tuple[Optional[Dict], Optional[Dict], float]:
@@ -11542,7 +11726,8 @@ class SatelliteTracker:
             from mbdsdr_ai import atmosphere
             sun_alt = atmosphere.sun_altitude_deg(jd, self.lat, self.lon)
             brightness = atmosphere.sky_brightness_factor(sun_alt)
-        except Exception:
+        except Exception as exc:
+            _log.debug("天色亮度因子不可用，按 0 处理: %s", exc)
             sun_alt = None
         try:
             from mbdsdr_ai.atmosphere import _sun_ra_dec_deg, _gmst_deg
@@ -11561,8 +11746,8 @@ class SatelliteTracker:
             sin_az = -math.cos(dec_r) * math.sin(ha) / cos_alt
             az = (math.degrees(math.atan2(sin_az, cos_az)) + 360.0) % 360.0
             sun = {"az": az, "alt": alt}
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("太阳低精度坐标计算失败，本拍不带太阳: %s", exc)
         try:
             from mbdsdr_ai import solar_system as _sol
             sp = _sol.get_sun_position(
@@ -11575,8 +11760,8 @@ class SatelliteTracker:
                        "ra_deg": sp.ra_deg, "dec_deg": sp.dec_deg,
                        "distance_au": sp.distance_au,
                        "diameter_deg": sp.angular_diameter_deg}
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("太阳视直径历表不可用，保留仅方位/高度的太阳: %s", exc)
         try:
             from mbdsdr_ai import solar_system
             mp = solar_system.get_moon_position(
@@ -11589,7 +11774,8 @@ class SatelliteTracker:
                         "illum": mp.illumination,
                         "phase_angle_deg": mp.phase_angle_deg,
                         "diameter_deg": mp.angular_diameter_deg}
-        except Exception:
+        except Exception as exc:
+            _log.debug("月球历表计算失败，本拍不带月亮: %s", exc)
             moon = None
         return sun, moon, brightness
 
@@ -11644,8 +11830,8 @@ class SatelliteTracker:
         try:
             sun, moon, brightness = self._compute_sun_moon(t_unix)
             self.sky_view.set_celestial_bodies(sun, moon, brightness)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("日月与天色计算失败，本拍保留旧值: %s", exc)
 
         # TLE 目录为空 -> 不计算卫星（过期轨迹/过境也要撤掉，不冒充现行数据）
         if not self._catalog:
@@ -11686,7 +11872,8 @@ class SatelliteTracker:
                     sat, name, jd_utc,
                     self.lat, self.lon, self.alt_km,
                     epoch=line1[18:32].strip() if len(line1) > 32 else "")
-            except Exception:
+            except Exception as exc:
+                _log.debug("过境扫描中卫星 %s 状态解算失败，跳过: %s", name, exc)
                 continue
 
             if state is None:
@@ -11731,7 +11918,8 @@ class SatelliteTracker:
                         self.lat, self.lon, self.alt_km)
                     if st is not None:
                         pts.append((float(st["azimuth"]), float(st["elevation"])))
-                except Exception:
+                except Exception as exc:
+                    _log.debug("轨迹点解算失败，跳过该点（卫星 %s）: %s", name, exc)
                     continue
             if pts:
                 # 带锚点：快转下视图侧据此重算完整曲线，不画过期轨迹
@@ -11746,15 +11934,16 @@ class SatelliteTracker:
         # 未来过境列表（best-effort；快转下按模拟时间差重算，见 _maybe_refresh_passes）
         try:
             self._maybe_refresh_passes(jd_utc, t_unix)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("过境列表刷新失败，本拍保留旧列表: %s", exc)
 
     def _engine_rate(self) -> float:
         """当前时间倍率（取不到引擎按 1.0）。"""
         try:
             from mbdsdr_ai.new_spacetime import get_time_engine
             return float(get_time_engine().get_rate())
-        except Exception:
+        except Exception as exc:
+            _log.debug("时间引擎不可用，倍率按 1.0: %s", exc)
             return 1.0
 
     def _maybe_refresh_passes(self, jd_utc: float, t_unix: float):
@@ -11780,7 +11969,8 @@ class SatelliteTracker:
         """取宿主（主窗口）的 settings 实例；取不到时用 schema 默认值。"""
         try:
             return getattr(self.sky_view.window(), "settings", None)
-        except Exception:
+        except Exception as exc:
+            _log.debug("宿主导出设置取不到，按 schema 默认值: %s", exc)
             return None
 
     def _refresh_passes(self, jd_utc: float):
@@ -11824,3 +12014,114 @@ class SatelliteTracker:
             _log.warning("过境预测失败，列表清空：%s: %s",
                          type(exc).__name__, exc)
             self.sky_view.set_upcoming_passes([])
+
+
+# ---------------------------------------------------------------------------
+# 目录展示频点（放在文件末尾：本文件有大量被 docs 四元组引用的行号，
+# 在中间插入函数会让那些引用整体前移，闸门当场变红）。
+# ---------------------------------------------------------------------------
+def _catalog_freq_mhz(name: str, fallback: Optional[float]) -> Optional[float]:
+    """目录构建时给这颗星的展示频点（天际点标签/多普勒读数用）。
+
+    多链路星（ISS/QO-100）**不给单一频点**：目录里第一条只是「其中一条」，
+    写上去会让天际点看起来「这颗星就在 145.8」。候选由信息卡用
+    `tuning_advice` 列出；这里返回 None，标签就只画星名。
+    单链路照给；目录外回落到调用方给的兜底值。
+    """
+    try:
+        from mbdsdr_ai.sat_links import tuning_advice
+        advice = tuning_advice(name)
+    except Exception as exc:  # noqa: BLE001 - 目录缺失时用兜底值，不让目录崩坏天空
+        _log.debug("链路目录不可用，下行频率退回兜底值: %s", exc)
+        return fallback
+    if advice.get("found"):
+        return float(advice["downlink"]["freq_hz"]) / 1e6
+    if advice.get("ambiguous"):
+        return None
+    return fallback
+
+
+# ---------------------------------------------------------------------------
+# 链路调制 → 面板解调（同样放文件末尾，理由同上：别让被引用行号整体前移）
+# ---------------------------------------------------------------------------
+# ① 目录里**声明**的调制（目前只有 SSTV 链路的 `demod: fm`）。有声明就用声明，
+#    不拿模式名二次猜——「sstv」本身不含调制信息，猜 FM 还是 SSB 都会错一半。
+_LINK_DEMOD_TO_PANEL = {
+    "fm": "NFM",
+    "nfm": "NFM",
+    "am": "AM",
+    "usb": "USB",
+    "lsb": "LSB",
+    "cw": "CW",
+}
+
+# ② 模式名 → 面板解调，覆盖 `sat_links.json` 里全部下行模式。
+#    旧表只有 apt/lrpt/nfm/fm/packet/bpsk，漏掉的 usb/cw 会掉进频率启发式：
+#    QO-100 窄带（10.4895 GHz，目录写 usb）被当成 NFM、JINGAN DREAM STAR
+#    （目录写 cw）也被当成 NFM——把目录里写清楚的事又猜错一遍。
+#    bpsk 走线性转发器，常规用 USB 收（不确定可手动改）；raw 是宽带原始 IQ，
+#    没有「解调」可给，写 IQ 表示只录不解。
+_LINK_MODE_TO_PANEL = {
+    "apt": "WFM",
+    "lrpt": "WFM",
+    "sstv": "NFM",
+    "nfm": "NFM",
+    "fm": "NFM",
+    "packet": "NFM",
+    "usb": "USB",
+    "lsb": "LSB",
+    "cw": "CW",
+    "bpsk": "USB",
+    "raw": "IQ",
+}
+
+
+# ---------------------------------------------------------------------------
+# 标签淡入淡出（S6(b)，参考 stellarium-web-engine `labels.c` 的 fader.target）
+# ---------------------------------------------------------------------------
+#: 淡入/淡出时长（秒）。参考侧是每帧朝目标 alpha 逼近的 fader，等价于一段
+#: 150 ms 的线性过渡；这里把时长写死，不引入「每帧固定步长」那种与帧率
+#: 耦合的口径（33 ms tick 与偶发掉帧都按真实 dt 折算）。
+LABEL_FADE_S = 0.15
+
+
+def _label_fade_state(view) -> Dict[str, object]:
+    """惰性创建某视图的标签淡入淡出状态（S6(b)）。
+
+    放在模块尾部而不是 ``__init__``：``rf_sky_view`` 的 ``__init__`` 在文件
+    中部，动它会平移下文全部行号，而 ``docs/`` 里有带 hash 的四元组按行号
+    引用本文件（§7.7）。状态按视图实例挂载，跨帧保留。
+
+    返回 dict：``alpha``（身份 → 当前 alpha）、``t``（上一帧单调时钟，秒）。
+    """
+    st = getattr(view, "_label_fade_state", None)
+    if st is None:
+        st: Dict[str, object] = {"alpha": {}, "t": None}
+        view._label_fade_state = st
+    return st
+
+
+def _label_fade_forget(view) -> None:
+    """丢掉淡入状态（标签层关闭时用，避免下次开启「诈尸」旧标签）。"""
+    st = getattr(view, "_label_fade_state", None)
+    if st is None:
+        return
+    st["alpha"].clear()
+    st["t"] = None
+
+
+def _paint_label_block(painter, fonts, pos, lines, color, alpha) -> None:
+    """按给定 alpha 画一整块标签（多行同进同退）。
+
+    ``alpha >= 0.999`` 时直接用原色走旧绘制路径——满不透明帧与加动画前的
+    像素逐位相同，截图类用例不受影响。
+    """
+    if alpha >= 0.999:
+        col = color
+    else:
+        col = QColor(color)
+        col.setAlphaF(max(0.0, min(1.0, float(alpha))) * color.alphaF())
+    painter.setPen(col)
+    for text, small, dy in lines:
+        painter.setFont(fonts[small])
+        painter.drawText(QPointF(pos.x(), pos.y() + dy), text)

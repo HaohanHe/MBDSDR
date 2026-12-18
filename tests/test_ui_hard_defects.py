@@ -21,10 +21,13 @@ tests/test_ui_hard_defects.py
 运行:
     QT_QPA_PLATFORM=offscreen python -m pytest tests/test_ui_hard_defects.py -v
 """
+import logging
 import os
 import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+_log = logging.getLogger(__name__)
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
@@ -78,8 +81,8 @@ def clean_window_settings(isolated_profile):
                 data.pop("window")
                 with open(gui_cfg, "w", encoding="utf-8") as f:
                     _json.dump(data, f, indent=2, ensure_ascii=False)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("测试前置清理窗口几何失败，继续: %s", exc)
     yield
     for k, v in backup.items():
         if v is None:
@@ -95,8 +98,8 @@ def _stop_startup_timers(win):
     for t in getattr(win, "_startup_timers", []):
         try:
             t.stop()
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("停启动定时器失败，继续: %s", exc)
 
 
 # ---------------------------------------------------------------------------
@@ -267,8 +270,8 @@ class TestThreeColumnLayout:
         sizes = list(win._main_splitter.sizes())
         try:
             win._disconnect()
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("测试收尾断开 SDR 失败，继续: %s", exc)
         win.close()
         return sizes
 
@@ -341,6 +344,6 @@ class TestTwoWidthsSmoke:
         assert out.exists() and out.stat().st_size > 10_000
         try:
             win._disconnect()
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("测试收尾断开 SDR 失败，继续: %s", exc)
         win.close()

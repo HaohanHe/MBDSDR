@@ -37,6 +37,7 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 import os
 import time
@@ -54,6 +55,8 @@ from PySide6.QtNetwork import (
     QNetworkAccessManager, QNetworkProxyFactory, QNetworkReply, QNetworkRequest,
 )
 from PySide6.QtWidgets import QWidget
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "TILE_SIZE", "ATTRIBUTION", "STYLES", "DEFAULT_STYLE", "TileStyle",
@@ -376,8 +379,8 @@ def _use_system_proxy() -> None:
         return
     try:
         QNetworkProxyFactory.setUseSystemConfiguration(True)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("系统代理探测开启失败，需要代理的网络下瓦片会超时: %s", exc)
 
 
 def _make_request(url: str) -> QNetworkRequest:
@@ -392,8 +395,9 @@ def _make_request(url: str) -> QNetworkRequest:
             QNetworkRequest.RedirectPolicy.NoLessSafeRedirectPolicy)
         # 必须显式设超时：默认 0 = 永不超时，离线时请求会一直挂在 inflight 里
         req.setTransferTimeout(TILE_TIMEOUT_MS)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        # 头/超时没设上：请求仍会发出，只是可能永不超时挂在在途表里。
+        logger.debug("瓦片请求头/超时设置失败（%s）: %s", url, exc)
     return req
 
 
@@ -679,8 +683,9 @@ class TileLoader(QObject):
         if self.style.filter != "none":
             try:
                 self.cache.store_image(z, x, y, img)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("暗色瓦片写盘失败（%d/%d/%d），仅内存可用: %s",
+                             z, x, y, exc)
         self.ok_count += 1
         self.last_error = ""
         self.last_activity_t = time.monotonic()
@@ -864,7 +869,9 @@ class RegionDownloader(QObject):
 # --------------------------------------------------------------------------- #
 try:  # 触屏手势可选：缺了不影响鼠标使用
     from touch_helpers import PinchZoomMixin as _PinchMixin
-except Exception:  # noqa: BLE001
+except Exception as exc:  # noqa: BLE001
+    logger.debug("触屏手势 mixin 不可用，地图退回鼠标操作: %s", exc)
+
     class _PinchMixin:  # type: ignore
         def init_pinch_zoom(self) -> None:
             return
@@ -950,8 +957,8 @@ class OsmMapView(QWidget, _PinchMixin):
             self.init_pinch_zoom()
             self.pinch_scale_changed.connect(self._on_pinch)
             self.pan_changed.connect(self._on_touch_pan)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("触屏手势信号连接失败，捏合/拖动不可用: %s", exc)
 
     # ------------------------------------------------------------ 状态
     def zoom(self) -> int:
@@ -1151,7 +1158,9 @@ class OsmMapView(QWidget, _PinchMixin):
             for _name, cb in self._layers:
                 try:
                     cb(p, self.project)
-                except Exception:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001
+                    # 单层画崩不能拖累底图；记下是哪一层。
+                    logger.debug("地图图层绘制失败（%s），跳过该层: %s", _name, exc)
                     continue
             self._draw_marker(p)
             self._draw_pick_marker(p)
@@ -1170,7 +1179,8 @@ class OsmMapView(QWidget, _PinchMixin):
         if self._tile_source is not None:
             try:
                 got = self._tile_source(z, x, y)
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("注入瓦片源读取失败（%d/%d/%d）: %s", z, x, y, exc)
                 return None
             return got if isinstance(got, QPixmap) else None
         return self._loader.peek(z, x, y)

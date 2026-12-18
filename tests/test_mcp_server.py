@@ -12,11 +12,14 @@ MCP 接口确定性测试。
 from __future__ import annotations
 
 import json
+import logging
 
 import pytest
 
 from mbdsdr_ai.core import SDRController
 from mbdsdr_ai.core.mcp_server import MCPToolSet, _build_tool_table
+
+_log = logging.getLogger(__name__)
 
 
 # 任务书点名必须暴露的核心工具
@@ -35,8 +38,8 @@ def toolset(tmp_path):
     yield ts, c
     try:
         c.shutdown()
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("用例收尾关闭控制器失败（不影响断言结论）: %s", exc)
 
 
 def test_tool_list_complete(toolset):

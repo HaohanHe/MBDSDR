@@ -20,6 +20,7 @@ MBDSDR AI - r2cloud 卫星接收任务调度器实现
 """
 from __future__ import annotations
 
+import logging
 import math
 import time
 import uuid
@@ -30,6 +31,8 @@ from .gpredict_adapter import (
     TLEParser, TLEData, GeoStation, SatPassPredictor, PassEvent,
     unix_to_jd,
 )
+
+logger = logging.getLogger(__name__)
 
 
 # =====================================================================
@@ -376,6 +379,8 @@ def register_r2cloud_tools(registry) -> None:
                 content=f"r2cloud 调度完成：{data['task_count']} 个过境任务",
                 data=data)
         except Exception as e:
+            # 调度没排出来：正文与 error 码已给出「schedule_failed」，日志补原始异常
+            logger.debug("r2cloud 调度失败: %s", e)
             return ToolResult(success=False, content=f"r2cloud 调度失败: {e}",
                               error="schedule_failed")
 
@@ -384,6 +389,8 @@ def register_r2cloud_tools(registry) -> None:
             data = tool_r2cloud_recording_meta(args)
             return ToolResult(success=True, content="录制元数据已生成", data=data)
         except Exception as e:
+            # 元数据没生成：error 码「meta_failed」已可见，日志补原始异常
+            logger.debug("r2cloud 录制元数据生成失败: %s", e)
             return ToolResult(success=False, content=f"元数据生成失败: {e}",
                               error="meta_failed")
 

@@ -58,12 +58,15 @@ schema v1
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import tempfile
 from datetime import datetime, timezone
 from typing import (Any, Callable, Dict, List, Mapping, Optional, Sequence,
                     Tuple)
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "MAX_CALIBRATION_RESIDUAL_DEG",
@@ -367,6 +370,9 @@ def _apply_migration(version: int,
     try:
         migrated = migration(dict(profile))
     except Exception as exc:  # noqa: BLE001 - 迁移来自注册表，失败须降级
+        # 迁移函数自己炸了 → 返回「迁移失败 + 原因」，日志补同一份
+        logger.debug("sky_calibration 档案迁移失败 from=%s: %s: %s",
+                     version, type(exc).__name__, exc)
         return None, (f"从版本 {version} 迁移失败："
                       f"{type(exc).__name__}: {exc}")
     if not isinstance(migrated, Mapping):

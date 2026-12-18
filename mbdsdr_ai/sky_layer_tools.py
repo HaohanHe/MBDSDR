@@ -18,9 +18,12 @@ sky_tools.py — 天文/定位/指向层的 agent 工具注册
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from .tool_registry import ToolResult
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["register_sky_layer_tools"]
 
@@ -52,8 +55,9 @@ def _station_args(args: Dict[str, Any],
         fix = resolve_station(config=station_from_config())
         if fix.lat is not None and fix.lon is not None:
             return float(fix.lat), float(fix.lon), float(fix.alt_m or 0.0)
-    except Exception:  # noqa: BLE001 - 配置读取失败按缺参处理
-        pass
+    except Exception as e:  # noqa: BLE001 - 配置读取失败按缺参处理
+        # 兜底链第 1 环失败：继续看 agent 自身观测者；留痕便于解释「为什么缺坐标」。
+        logger.debug("站点配置读取失败（转用 agent 观测者兜底）: %s", e)
 
     # agent 自身观测者兜底（用户此前用 astro_set_observer 设置过）
     try:
@@ -61,8 +65,8 @@ def _station_args(args: Dict[str, Any],
         if obs is not None and (obs.latitude_deg or obs.longitude_deg):
             return (float(obs.latitude_deg), float(obs.longitude_deg),
                     float(getattr(obs, "height_m", 0.0) or 0.0))
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as e:  # noqa: BLE001
+        logger.debug("agent 观测者坐标读取失败（按缺参处理）: %s", e)
 
     raise ValueError(
         "缺少观测者坐标：请传 observer_lat/observer_lon（可选 altitude_m），"
@@ -176,6 +180,7 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
         except ValueError as e:
             return _fail(str(e))
         except Exception as e:  # noqa: BLE001
+            logger.debug("天空层工具失败（已返回结构化错误信封）: %s", e)
             return _fail(f"可见天体计算失败: {e}")
 
     registry.register(
@@ -238,6 +243,7 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
         except ValueError as e:
             return _fail(str(e))
         except Exception as e:  # noqa: BLE001
+            logger.debug("天空层工具失败（已返回结构化错误信封）: %s", e)
             return _fail(f"指向反查失败: {e}")
 
     registry.register(
@@ -290,6 +296,7 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
                 when_unix=args.get("when_unix"),
                 include_satellites=bool(args.get("include_satellites", True)))
         except Exception as e:  # noqa: BLE001
+            logger.debug("天空层工具失败（已返回结构化错误信封）: %s", e)
             return _fail(f"天体解析失败: {e}")
         if not payload.get("found"):
             return _fail(payload.get("error") or f"未找到 {name!r}", **payload)
@@ -347,6 +354,7 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
         except ValueError as e:
             return _fail(str(e))
         except Exception as e:  # noqa: BLE001
+            logger.debug("天空层工具失败（已返回结构化错误信封）: %s", e)
             return _fail(f"今晚观测计划失败: {e}")
 
     registry.register(
@@ -404,6 +412,7 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
         except ValueError as e:
             return _fail(str(e))
         except Exception as e:  # noqa: BLE001
+            logger.debug("天空层工具失败（已返回结构化错误信封）: %s", e)
             return _fail(f"天气查询失败: {e}")
 
     registry.register(
@@ -458,6 +467,9 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
                                                           False)))
                         passes.extend(_pass_to_dict(p) for p in plist)
                     except Exception as e:  # noqa: BLE001 - 单条坏 TLE 不拖垮全部
+                        # degraded 里如实记原因（对调用方可见），debug 留 TLE 头
+                        logger.debug("TLE 过境预测失败，计入 degraded（%s）: %s",
+                                     rec[:2], e)
                         degraded.append({"reason": "tle_predict_failed",
                                          "detail": str(e),
                                          "tle_head": rec[:2]})
@@ -484,6 +496,7 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
         except ValueError as e:
             return _fail(str(e))
         except Exception as e:  # noqa: BLE001
+            logger.debug("天空层工具失败（已返回结构化错误信封）: %s", e)
             return _fail(f"卫星过境预测失败: {e}")
 
     registry.register(
@@ -539,6 +552,7 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
         try:
             payload = gnss_orientation.gnss_sky_view(lines)
         except Exception as e:  # noqa: BLE001
+            logger.debug("天空层工具失败（已返回结构化错误信封）: %s", e)
             return _fail(f"GNSS 解析失败: {e}")
         return _ok(payload)
 
@@ -575,6 +589,7 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
         try:
             payload = gnss_orientation.estimate_heading_from_matches(matches)
         except Exception as e:  # noqa: BLE001
+            logger.debug("天空层工具失败（已返回结构化错误信封）: %s", e)
             return _fail(f"航向估计失败: {e}")
         if not payload.get("ok"):
             return _fail(payload.get("error") or "航向估计失败", **payload)
@@ -612,6 +627,7 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
             payload = gnss_orientation.orientation_from_reference(
                 refs, args.get("measured"))
         except Exception as e:  # noqa: BLE001
+            logger.debug("天空层工具失败（已返回结构化错误信封）: %s", e)
             return _fail(f"姿态解算失败: {e}")
         if not payload.get("ok"):
             return _fail(payload.get("error") or "姿态解算失败", **payload)
@@ -653,13 +669,15 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
             try:
                 view = gnss_orientation.gnss_sky_view(lines)
             except Exception as e:  # noqa: BLE001
-                return _fail(f"GNSS 天空视图解析失败: {e}")
+                logger.debug("天空层工具失败（已返回结构化错误信封）: %s", e)
+            return _fail(f"GNSS 天空视图解析失败: {e}")
         measured = args.get("measured")
         if not isinstance(measured, list) or not measured:
             return _fail("缺少 measured：需要设备自身测得的卫星 az/el 列表")
         try:
             payload = gnss_orientation.orientation_from_gnss_view(view, measured)
         except Exception as e:  # noqa: BLE001
+            logger.debug("天空层工具失败（已返回结构化错误信封）: %s", e)
             return _fail(f"GNSS 朝向推导失败: {e}")
         if not payload.get("ok"):
             return _fail(payload.get("error") or "GNSS 朝向推导失败", **payload)
@@ -721,6 +739,7 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
         except ValueError as e:
             return _fail(str(e))
         except Exception as e:  # noqa: BLE001
+            logger.debug("天空层工具失败（已返回结构化错误信封）: %s", e)
             return _fail(f"指向解算失败: {e}")
 
     registry.register(
@@ -775,6 +794,7 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
                     server=str(args.get("server", "ntp.aliyun.com")),
                     timeout=float(args.get("timeout", 3.0)))
         except Exception as e:  # noqa: BLE001
+            logger.debug("天空层工具失败（已返回结构化错误信封）: %s", e)
             return _fail(f"校时失败: {e}")
         if not payload.get("ok"):
             return ToolResult(success=False,
@@ -813,6 +833,7 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
         try:
             return _ok(get_time_baseline().status())
         except Exception as e:  # noqa: BLE001
+            logger.debug("天空层工具失败（已返回结构化错误信封）: %s", e)
             return _fail(f"时间基准状态读取失败: {e}")
 
     registry.register(
@@ -834,6 +855,7 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
                 timeout=float(args.get("timeout", 3.0)))
             return _ok(payload)
         except Exception as e:  # noqa: BLE001
+            logger.debug("天空层工具失败（已返回结构化错误信封）: %s", e)
             return _fail(f"启动后台校时失败: {e}")
 
     registry.register(
@@ -861,6 +883,7 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
             return _ok(get_time_baseline().stop(
                 timeout=float(args.get("timeout", 2.0))))
         except Exception as e:  # noqa: BLE001
+            logger.debug("天空层工具失败（已返回结构化错误信封）: %s", e)
             return _fail(f"停止后台校时失败: {e}")
 
     registry.register(
@@ -894,6 +917,7 @@ def register_sky_layer_tools(registry, agent_ref: Any = None) -> None:
                 "status": baseline.status(),
             })
         except Exception as e:  # noqa: BLE001
+            logger.debug("天空层工具失败（已返回结构化错误信封）: %s", e)
             return _fail(f"读取校正时间失败: {e}")
 
     registry.register(

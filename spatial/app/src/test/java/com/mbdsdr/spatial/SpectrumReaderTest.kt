@@ -10,13 +10,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlinx.coroutines.runBlocking
 
-/** 离线确定性拼帧：短读、完整帧 TTL、时钟回退与无数据失败。 */
+/**
+ * 离线确定性拼帧：短读、完整帧 TTL、时钟回退与无数据失败。
+ *
+ * 机制用例一律显式传 [timeoutMs]，不靠生产默认值；默认预算本身由末尾两例钉住
+ * （必须容得下 12 s 的最坏授权续租，理由见 `SpectrumReader` 注释）。
+ */
 class SpectrumReaderTest {
     private class StopAfterFrame : Exception()
 
     private val frameBytes = SdrSession.DEFAULT_FFT_SIZE * 2
     private val timeoutMs = 10_000L
-    private val timeoutMessage = "超过 10 秒未凑满频谱帧"
+    private val timeoutMessage = "超过 ${timeoutMs / 1000} 秒未凑满频谱帧"
 
     @Test
     fun completeFrameFromShortReadsEmitsOneFrame() = runBlocking {
@@ -40,6 +45,7 @@ class SpectrumReaderTest {
                     frames += it.copyOf()
                     throw StopAfterFrame()
                 },
+                frameTimeoutMs = timeoutMs,
                 nowMs = { 0L },
             )
         }.exceptionOrNull()
@@ -80,6 +86,7 @@ class SpectrumReaderTest {
                 onIq = { buffer, offset, length ->
                     for (i in 0 until length) recorded += buffer[offset + i]
                 },
+                frameTimeoutMs = timeoutMs,
                 nowMs = { 0L },
             )
         }.exceptionOrNull()
@@ -89,7 +96,7 @@ class SpectrumReaderTest {
     }
 
     @Test
-    fun partialByteTrickleExceedsTenSecondsBeforeEmitting() = runBlocking {
+    fun partialByteTrickleExceedsBudgetBeforeEmitting() = runBlocking {
         var elapsedMs = 0L
         var readCalls = 0
         var frameCalls = 0
@@ -103,6 +110,7 @@ class SpectrumReaderTest {
                     1
                 },
                 onFrame = { frameCalls++ },
+                frameTimeoutMs = timeoutMs,
                 nowMs = { elapsedMs },
             )
         }.exceptionOrNull()
@@ -130,6 +138,7 @@ class SpectrumReaderTest {
                     frameCalls++
                     throw StopAfterFrame()
                 },
+                frameTimeoutMs = timeoutMs,
                 nowMs = { elapsedMs },
             )
         }.exceptionOrNull()
@@ -152,6 +161,7 @@ class SpectrumReaderTest {
                     1
                 },
                 onFrame = { frameCalls++ },
+                frameTimeoutMs = timeoutMs,
                 nowMs = { elapsedMs },
             )
         }.exceptionOrNull()
@@ -169,6 +179,7 @@ class SpectrumReaderTest {
                 readSpectrumLoop(
                     read = { _, _, _ -> result },
                     onFrame = { frameCalls++ },
+                    frameTimeoutMs = timeoutMs,
                     nowMs = { 0L },
                 )
             }.exceptionOrNull()
@@ -192,12 +203,66 @@ class SpectrumReaderTest {
                     1
                 },
                 onFrame = { frameCalls++ },
+                frameTimeoutMs = timeoutMs,
                 nowMs = { elapsedMs },
             )
         }.exceptionOrNull()
 
         assertTrue(failure is RtlTcpException)
         assertTrue(failure?.message?.contains(timeoutMessage) == true)
+        assertEquals(0, frameCalls)
+    }
+
+    /**
+     * 默认预算必须容得下一次「慢但成功」的授权续租。
+     *
+     * 续租（`SdrSession.readIq` → HTTP 连接 6 s + 读 6 s）就跑在 `read` 里面：
+     * 默认预算若还是 10 s，一次 11 s 的续租会把健康会话按「拼帧超时」停掉，
+     * 而真实原因（续租已成功）永远看不到。
+     */
+    @Test
+    fun defaultBudgetToleratesElevenSecondRenewalInsideRead() = runBlocking {
+        var elapsedMs = 0L
+        var frameCalls = 0
+
+        val failure = runCatching {
+            readSpectrumLoop(
+                read = { buffer, offset, length ->
+                    elapsedMs += 11_000L      // 模拟续租耗时 11 s
+                    buffer.fill(127.toByte(), offset, offset + length)
+                    length
+                },
+                onFrame = {
+                    frameCalls++
+                    throw StopAfterFrame()
+                },
+                nowMs = { elapsedMs },
+            )
+        }.exceptionOrNull()
+
+        assertTrue("11 s 续租后必须照常出帧，不能判成拼帧超时", failure is StopAfterFrame)
+        assertEquals(1, frameCalls)
+    }
+
+    @Test
+    fun defaultBudgetStillFailsPastFifteenSeconds() = runBlocking {
+        var elapsedMs = 0L
+        var frameCalls = 0
+
+        val failure = runCatching {
+            readSpectrumLoop(
+                read = { buffer, offset, length ->
+                    elapsedMs += 16_000L
+                    buffer.fill(127.toByte(), offset, offset + length)
+                    length
+                },
+                onFrame = { frameCalls++ },
+                nowMs = { elapsedMs },
+            )
+        }.exceptionOrNull()
+
+        assertTrue(failure is RtlTcpException)
+        assertTrue(failure?.message?.contains("超过 15 秒未凑满频谱帧") == true)
         assertEquals(0, frameCalls)
     }
 }

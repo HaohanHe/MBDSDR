@@ -493,7 +493,26 @@ desktop/` 无命中），所以真实策略是**断了就放弃**：自动重试
 - `sdr.connected/stalled/last_read_reason/last_update_utc/reconnect` 来自主窗当前 `_active_sdr_backend`，不是“配置过 rtl_tcp”或进程内另一个控制器的旧状态；`rtl_tcp/lease_active/lease` 仍只表示授权配置。
 - `gnss.connected/fix/port/satellites/hdop/antenna/last_update_utc/reason` 来自主窗当前 GNSS 监视器；`connected=true, fix=false` 只表示在线搜星，不表示定位有效。
 - GNSS 经纬度/海拔不进入 `/status` 的 `gnss` 段；站址仍走既有 `station` 字段与配对鉴权，不新增未鉴权硬件端点。
+- `station.source_kind` 与 `/panorama` 的 `site.source_kind` 同一严格三态（`gnss`/`manual`/`none`）：
+  CLI 的 `--gnss-port` 发 `gnss`、显式 `--lat/--lon` 发 `manual`、只读配置文件与读取失败发 `none`；
+  老网关（无该字段）在客户端按 `none` 处理——手机端据此不把手填站址读成 GNSS 定位。
+  桌面传的是**每次现读的提供者**：运行中把来源从手填换成 GNSS（或反过来），
+  `/panorama` 与 `/status` 下一次请求就跟着变，不需要重启网关；提供者抛错按 `none`。
 - 无实时快照、快照读取失败或形状错误时，`sdr/gnss` 为 `null`，`missing` 明确列出 `sdr.live`/`gnss` 或具体错误；不得回退成 `connected=true`。
+- `gnss.port_error`（2026-12-16 新增）：串口侧「为什么连不上/没数据」的原文
+  （如「串口 COM6 已打开，但 5 s 内没有收到任何数据…」或「重连 COM6@9600 失败：…」），
+  来自 `SerialGNSSReader.last_error`；没有原因时**不写**该字段（不拿空串冒充）。
+  客户端据此把「未连接」细分成「口开着但没数据」与「真的没连」——两者用户要做的
+  事不同（查波特率/换口 vs 插线）。当前五处已按此实现：桌面状态面板（标题 +
+  tooltip）、桌面一句话版（配对对话框两行）、手机设置页摘要、头显状态摘要、
+  主界面星座图（无 GSV 时状态行 + tooltip）；已连接时都不贴旧原因（自愈后不该
+  继续吓人）。
+- `sdr.reconnect.last_error`：重连失败的真实原因（握手/权限/打开超时等原文），
+  只在 `reconnect.enabled=true` 时有意义；客户端必须在「第 N 次 / N s 后重试」
+  之外把它写出来（长原因截断保留开头），且**只有原因、没有次数与等待时也要报**
+  （head 退成「等待重连」），不许因为「没有第几次」整段吞掉。桌面一句话版
+  （`mbdsdr_ai/link_status_text.py`，配对对话框那两行）、手机设置页摘要、
+  头显状态摘要三处同口径。
 
 真实硬件探针 `D:/mbdsdr/output/realtime_gateway_status_1126.json` 验证：启动后 SDR/GNSS 在线且 GNSS 有 fix；模拟 SDR 掉线后排定重连并恢复；恢复前后 `/status` 均 HTTP 200、`missing=[]`，GNSS 状态不含坐标。Android 15 模拟器装机 `D:/mbdsdr/output/mobile_realtime_status_acceptance_1126.json` 进一步验证：配对后自动刷新，暂停网关监听后旧摘要标“未联网·上次结果”，恢复后自动清除 stale 且无需重新配对。探针与截图未记录 token 或真实坐标。
 

@@ -436,7 +436,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('panorama failure degrades to unknown without hiding the sky', (
+  testWidgets('panorama failure says not fetched instead of claiming unknown', (
     tester,
   ) async {
     final SettingsService settings = SettingsService(
@@ -455,7 +455,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('ISS'), findsOneWidget);
-    expect(find.text('观测条件: 云量 未知 · 太阳高度 — · 观星指数 未知'), findsOneWidget);
+    // 从没取到过：如实说未联网、自动重试；不能把「没取到」写成「云量 未知」。
+    expect(find.text('观测条件未联网：还没取到（不是云量未知）'), findsOneWidget);
+    expect(find.text('观测条件: 云量 未知 · 太阳高度 — · 观星指数 未知'),
+        findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -476,6 +479,7 @@ void main() {
       passesPayload: <String, dynamic>{
         'schema': 'mbdsdr.sat-passes/1',
         'count': 1,
+        'tle_age_hours': 2.5,
         'passes': <Map<String, dynamic>>[
           <String, dynamic>{
             'name': 'ISS',
@@ -491,9 +495,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(client.passesCalls, greaterThan(0));
-    expect(find.textContaining('下一过境：ISS'), findsOneWidget);
+    expect(find.textContaining('下一过境: ISS'), findsOneWidget);
     expect(find.textContaining('10 分钟后'), findsOneWidget);
     expect(find.textContaining('最高 43°'), findsOneWidget);
+    // TLE 龄与头显/设置页同口径：知道多旧就写出来。
+    expect(find.textContaining('TLE 距今 2.5 小时'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -519,7 +525,7 @@ void main() {
       _wrap(RemoteSkyPage(client: empty), settings, empty),
     );
     await tester.pumpAndSettle();
-    expect(find.text('下一过境：未来 24 小时无过境'), findsOneWidget);
+    expect(find.text('下一过境: 未来 24 小时无过境'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
 
     final _FakeClient failed = _FakeClient(
@@ -530,7 +536,89 @@ void main() {
       _wrap(RemoteSkyPage(client: failed), settings, failed),
     );
     await tester.pumpAndSettle();
-    expect(find.text('下一过境：未知（桌面端未提供数据）'), findsOneWidget);
+    // 失败 ≠ 没有过境：说未取到并说明会自动重试，不写「无过境数据」。
+    expect(find.text('下一过境: 未取到（过境未联网，稍后自动重试）'), findsOneWidget);
+    expect(find.text('下一过境: 无过境数据'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('empty pass list states the window from the receipt', (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    // 回执说窗口是 6 小时：不能照写死文案说「未来 24 小时无过境」。
+    final _FakeClient sixHour = _FakeClient(_sky, passesPayload: <String, dynamic>{
+      'schema': 'mbdsdr.sat-passes/1',
+      'count': 0,
+      'hours': 6.0,
+      'passes': <Map<String, dynamic>>[],
+    });
+    await tester.pumpWidget(
+        _wrap(RemoteSkyPage(client: sixHour), settings, sixHour));
+    await tester.pumpAndSettle();
+    expect(find.text('下一过境: 未来 6 小时无过境'), findsOneWidget);
+    expect(find.text('下一过境: 未来 24 小时无过境'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('ended first pass is skipped instead of mocked as next',
+      (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final double nowSec =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
+      'schema': 'mbdsdr.sat-passes/1',
+      'count': 2,
+      'passes': <Map<String, dynamic>>[
+        // 已落地平线 5 分钟：不能再当「下一过境」。
+        <String, dynamic>{
+          'name': 'ALREADY GONE',
+          'rise_unix': nowSec - 900,
+          'set_unix': nowSec - 300,
+          'max_alt_deg': 30.0,
+        },
+        <String, dynamic>{
+          'name': 'REAL NEXT',
+          'rise_unix': nowSec + 600,
+          'set_unix': nowSec + 900,
+          'max_alt_deg': 43.0,
+        },
+      ],
+    });
+    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('下一过境: REAL NEXT'), findsOneWidget);
+    expect(find.textContaining('ALREADY GONE'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('all passes ended says so instead of no-data', (tester) async {
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final double nowSec =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
+      'schema': 'mbdsdr.sat-passes/1',
+      'count': 1,
+      'passes': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'name': 'GONE',
+          'rise_unix': nowSec - 900,
+          'set_unix': nowSec - 300,
+          'max_alt_deg': 30.0,
+        },
+      ],
+    });
+    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pumpAndSettle();
+    // 数据在、只是过期：不能说「无过境数据」，也不能装作还有下一过境。
+    expect(find.text('下一过境: 列出的过境都已结束（等刷新）'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -594,7 +682,7 @@ void main() {
       _wrap(RemoteSkyPage(client: client), settings, client),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('下一过境：ISS'), findsOneWidget);
+    expect(find.textContaining('下一过境: ISS'), findsOneWidget);
     expect(find.textContaining('过境未联网'), findsNothing);
 
     client.passesError = const SocketException('offline');
@@ -602,9 +690,9 @@ void main() {
     await tester.pumpAndSettle();
 
     // 取不到新过境时不能把上次结果说成「没有过境」。
-    expect(find.textContaining('下一过境：ISS'), findsOneWidget);
+    expect(find.textContaining('下一过境: ISS'), findsOneWidget);
     expect(find.textContaining('过境未联网 · 上次结果'), findsOneWidget);
-    expect(find.text('下一过境：未知（桌面端未提供数据）'), findsNothing);
+    expect(find.text('下一过境: 未知（桌面端未提供数据）'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -832,6 +920,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(alerts.shown, isEmpty);
     expect(alerts.cancelled, isNotEmpty);
+    // 正在过境就不能再叫「下一过境」：前缀随状态改口，与头显一致。
+    expect(find.textContaining('正在过境: ISS'), findsOneWidget);
+    expect(find.textContaining('下一过境: ISS'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -867,6 +958,35 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('下行 145.800 MHz SSTV'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('multiple downlinks say they were not picked', (tester) async {
+    // 网关对多链路卫星不给频点：手机端不能静默不显示，否则会被读成「没有下行」。
+    final SettingsService settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final double nowSec =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final _FakeClient client = _FakeClient(_sky, passesPayload: <String, dynamic>{
+      'schema': 'mbdsdr.sat-passes/1',
+      'count': 1,
+      'passes': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'name': 'ISS',
+          'rise_unix': nowSec + 600,
+          'set_unix': nowSec + 900,
+          'max_alt_deg': 43.0,
+          'downlink_hz': null,
+          'downlink_mode': null,
+          'downlink_count': 3,
+        },
+      ],
+    });
+    await tester.pumpWidget(_wrap(RemoteSkyPage(client: client), settings, client));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('下行 3 条（未替你选）'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

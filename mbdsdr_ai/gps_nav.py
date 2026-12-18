@@ -26,6 +26,7 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -33,6 +34,8 @@ import numpy as np
 
 from .geodesy import CoordinateConverter
 from .gnss_environment import uncorrected_error_budget
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "nav_bits_to_subframes", "subframes_to_ephemeris",
@@ -664,6 +667,8 @@ def register_tool_registry(registry) -> None:
             sfs = nav_bits_to_subframes([int(b) & 1 for b in bits])
             eph = subframes_to_ephemeris(sfs)
         except Exception as e:  # noqa: BLE001
+            # 结论已带「导航电文解码失败: 原因」（success=False），日志补同一份
+            logger.debug("gps_nav 导航电文解码失败: %s", e)
             return ToolResult(success=False,
                               content=f"导航电文解码失败: {clean_exc(e)}")
         return ToolResult(
@@ -680,6 +685,8 @@ def register_tool_registry(registry) -> None:
                 raise ValueError("ephemeris 必须提供（gps_nav_decode 的输出 dict）")
             r = ephemeris_sat_pos(eph, float(args.get("t_s", 0.0)))
         except Exception as e:  # noqa: BLE001
+            # 结论已带「星历解算失败: 原因」（success=False），日志补同一份
+            logger.debug("gps_nav 星历解算失败: %s", e)
             return ToolResult(success=False,
                               content=f"星历解算失败: {clean_exc(e)}")
         p = r["pos_ecef_m"]
@@ -700,6 +707,8 @@ def register_tool_registry(registry) -> None:
                           max_iter=int(args.get("max_iter", 12)),
                           conv_m=float(args.get("conv_m", 1e-6)))
         except Exception as e:  # noqa: BLE001
+            # 结论已带「PVT 解算失败: 原因」（success=False），日志补同一份
+            logger.debug("gps_nav PVT 解算失败: %s", e)
             return ToolResult(success=False,
                               content=f"PVT 解算失败: {clean_exc(e)}")
         p = r["pos_ecef_m"]

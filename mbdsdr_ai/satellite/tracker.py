@@ -17,10 +17,13 @@ SatDump、gpredict 等开源项目仅作技术参考与致谢，本仓未包含�
 """
 from __future__ import annotations
 
+import logging
 import math
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 try:
     from sgp4.api import Satrec
@@ -156,7 +159,9 @@ def _engine_unix() -> float:
     try:
         from ..new_spacetime import get_time_engine
         return float(get_time_engine().now_unix())
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        # 时间引擎不可用 → 退墙钟；日志留痕，避免「模拟时刻」与「系统时刻」混淆
+        logger.debug("satellite/tracker 时间引擎不可用（退墙钟）: %s", exc)
         return time.time()
 
 
@@ -290,29 +295,106 @@ def auto_detect_satellite(freq_hz: float, tol_hz: float = 15e3) -> Optional[Dict
     return None
 
 
-def _resolve_downlink_hz(sat_name: str) -> Optional[float]:
-    """下行频点解析顺序：sat_links 目录（皮进配置）→ 本表兜底。
+def _resolve_downlink(sat_name: str,
+                      link_hz: Optional[float] = None) -> dict:
+    """解析该星的下行：优先 sat_links 目录（皮进配置），回落本表兜底。
 
-    天空视图手里的 TLE 名与两表的键拼法都不保证一致（"NOAA 19" vs
-    "NOAA-19"），sat_links.find_tuning_for 已做归一化匹配。目录查不到
-    的（如 METOP 系 L 波段 HRPT）回落到本表；都没有如实 None。
+    目录里的多链路星（ISS 话音/分组/SSTV、QO-100 窄带/宽带）不替用户挑：
+    `ambiguous=True` 时仍按第一条给出可调频率（跟踪/接收按钮不能因此变灰），
+    但把条数、候选和「按哪一条在调」写进 note，让界面能如实说明。
+
+    ``link_hz`` 是**用户已经选定的那条链路**（按频点认，不按模式名认——
+    ASRTU-1 有两条第模式都叫 bpsk，按模式选会再次变成替人挑）。命中后
+    按该条给出频点/模式/调制，`ambiguous=False`，note 清空。
+
+    返回 ``{freq_hz, mode, demod, ambiguous, options, note}``；都没有则
+    ``freq_hz`` 为 None（如实缺测，不猜）。``demod`` 是目录里**声明**的调制
+    （目前只有 SSTV 链路写了 ``demod: fm``），空串表示目录没声明——调用方
+    据此决定「按声明解调」还是「按模式名映射」，不自己另编一张表。
     """
     try:
-        from ..sat_links import find_tuning_for
-        found = find_tuning_for(sat_name)
-        if found is not None:
-            return float(found["downlink"]["freq_hz"])
-    except Exception:
-        pass
-    return DOWNLINK_FREQUENCIES.get(sat_name)
+        from ..sat_links import tuning_advice
+        advice = tuning_advice(sat_name)
+        if advice.get("found"):
+            link = advice["downlink"]
+            return {"freq_hz": float(link["freq_hz"]),
+                    "mode": str(link.get("mode") or ""),
+                    "demod": str(link.get("demod") or ""),
+                    "ambiguous": False,
+                    "options": advice.get("downlink_options") or [],
+                    "note": ""}
+        if advice.get("ambiguous"):
+            options = advice.get("downlink_options") or []
+            picked = _pick_option_by_hz(options, link_hz)
+            if picked is not None:
+                return {"freq_hz": float(picked["freq_hz"]),
+                        "mode": str(picked.get("mode") or ""),
+                        "demod": str(picked.get("demod") or ""),
+                        "ambiguous": False,
+                        "options": options,
+                        "note": ""}
+            first = options[0]
+            modes = " / ".join(sorted({str(o.get("mode") or "") for o in options} - {""}))
+            return {
+                "freq_hz": float(first["freq_hz"]),
+                "mode": str(first.get("mode") or ""),
+                "demod": str(first.get("demod") or ""),
+                "ambiguous": True,
+                "options": options,
+                "note": (f"该星有 {advice.get('downlink_count')} 条公开下行（{modes}）；"
+                         f"这里按第一条 {modes.split(' / ')[0]} "
+                         f"{float(first['freq_hz']) / 1e6:.3f} MHz 调谐，"
+                         "要收别的链路请先在工作台按 link_mode 选定"),
+            }
+    except Exception as e:  # noqa: BLE001 - 目录缺失/格式异常时回落本表
+        # 回落本表是既定语义（结果里 note 为空），但目录异常必须留痕
+        logger.debug("卫星下行目录查询失败，回落内置频点表: %s", e)
+    freq = DOWNLINK_FREQUENCIES.get(sat_name)
+    return {"freq_hz": float(freq) if freq is not None else None,
+            "mode": "", "demod": "", "ambiguous": False, "options": [], "note": ""}
+
+
+def _pick_option_by_hz(options, link_hz: Optional[float]):
+    """在候选里按频点找用户选的那条（容差 1 kHz，目录值是精确的）。
+
+    找不到/没给返回 None——调用方继续走「按第一条 + 说明」的默认路径，
+    不因为一个对不上的数字就报错（老回执/目录刷新都可能让它对不上）。
+    """
+    if link_hz is None:
+        return None
+    try:
+        want = float(link_hz)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(want) or want <= 0.0:
+        return None
+    for option in options:
+        try:
+            freq = float(option.get("freq_hz"))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if abs(freq - want) <= 1000.0:
+            return option
+    return None
+
+
+def _resolve_downlink_hz(sat_name: str) -> Optional[float]:
+    """下行频点（兼容旧调用方）；多链路的歧义说明见 :func:`_resolve_downlink`。"""
+    return _resolve_downlink(sat_name)["freq_hz"]
 
 
 def tune_command(tracker: SatelliteTracker, gs: GroundStation,
-                 t_unix: Optional[float] = None) -> Dict[str, Any]:
-    """与 rf_sky_view 联动：选中卫星 → 返回应调谐频率（含实时多普勒）。"""
+                 t_unix: Optional[float] = None,
+                 link_hz: Optional[float] = None) -> Dict[str, Any]:
+    """与 rf_sky_view 联动：选中卫星 → 返回应调谐频率（含实时多普勒）。
+
+    ``link_hz`` 是用户在界面上挑定的那条下行（按频点认）：给了就按它调，
+    不再只按目录第一条；对不上时回落默认路径并在 ``link_note`` 里说清楚。
+    """
     if t_unix is None:
         t_unix = _engine_unix()
-    f_down = _resolve_downlink_hz(tracker.name)
+    link = _resolve_downlink(tracker.name, link_hz=link_hz)
+    f_down = link["freq_hz"]
     if f_down is None:
         return {"error": f"未知卫星 {tracker.name} 的下行频率"}
     d = tracker.doppler_at(t_unix, gs, f_down)
@@ -325,4 +407,11 @@ def tune_command(tracker: SatelliteTracker, gs: GroundStation,
         "tuned_freq_hz": d["tuned_freq_hz"],
         "elevation_deg": d["elevation_deg"],
         "azimuth_deg": d["azimuth_deg"],
+        # 链路上下文：解调模式按「实际在调的这条」给，不另查一遍目录；
+        # 多链路时让人看得见「现在按哪一条、还有哪些可选」。
+        "link_mode": link["mode"],
+        "link_demod": link["demod"],
+        "link_ambiguous": link["ambiguous"],
+        "link_options": link["options"],
+        "link_note": link["note"],
     }

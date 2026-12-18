@@ -96,7 +96,10 @@ def test_pass_timeline_rise_max_set():
             if p.rise_time and p.max_time and p.set_time
             and p.rise_time < p.max_time < p.set_time]
     assert well, "应至少有一次 rise<max<set 时间有序的过境"
-    p = well[0]
+    # 取轨迹采样最完整的那次：掠射过境（峰值≈5° 门限）在 60 s 采样下可能只有
+    # 1 个点，`well[0]` 会随墙钟此刻落在哪次过境而变——本用例钉的是「完整过境
+    # 有逐点轨迹」，不是「第一条恰好是多点过境」。
+    p = max(well, key=lambda q: len(q.trajectory))
     assert p.max_elevation >= 5.0
     assert p.duration_sec > 0.0
     assert len(p.trajectory) >= 2

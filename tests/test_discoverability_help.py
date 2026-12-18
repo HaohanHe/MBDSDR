@@ -11,9 +11,12 @@
 给 shortcuts.py 的条目改名而不改面板、或让 PTT 能力失去 `tx_button`，
 本文件都会红。
 """
+import logging
 import os
 import re
 import sys
+
+_log = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -44,8 +47,8 @@ def main_window(qtapp, isolated_profile):
     yield w
     try:
         w._disconnect()
-    except Exception:  # noqa: BLE001 - 收尾失败不拖垮用例
-        pass
+    except Exception as exc:  # noqa: BLE001 - 收尾失败不拖垮用例
+        _log.debug("夹具收尾断开主窗口失败（不影响可发现性断言）: %s", exc)
     w.close()
 
 

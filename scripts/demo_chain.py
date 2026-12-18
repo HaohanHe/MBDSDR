@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import os
 import sys
 import time
@@ -36,6 +37,8 @@ from typing import Any, Dict, List, Optional, Tuple
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+logger = logging.getLogger(__name__)
 
 EXIT_OK = 0
 #: 与 ``scripts/sdr_diag.py`` 的 ``EXIT_NO_DEVICE`` 同值，不自创退出码。
@@ -102,6 +105,8 @@ def _station():
         from mbdsdr_ai.station import station_from_config
         return station_from_config()
     except Exception as exc:  # noqa: BLE001 - 演示脚本如实报错
+        # 观测站读不到会以 _StationError 出现在演示输出里，日志留一份原始异常
+        logger.debug("demo_chain 观测站读取失败: %s", exc)
         return _StationError(f"{type(exc).__name__}: {exc}")
 
 
@@ -121,6 +126,7 @@ def _catalog_counts() -> Tuple[Optional[int], Optional[int], str]:
         cat = get_catalog()
         return int(cat.count), int(cat.count_below(6.5)), ""
     except Exception as exc:  # noqa: BLE001 - 缺星表就明说
+        logger.debug("demo_chain 星表读取失败（按缺数据展示）: %s", exc)
         return None, None, f"{type(exc).__name__}: {exc}"
 
 
@@ -129,6 +135,7 @@ def _xingguan_count() -> Tuple[Optional[int], str]:
         from mbdsdr_ai.skyengine.xingguan import get_xingguan
         return len(get_xingguan()), ""
     except Exception as exc:  # noqa: BLE001
+        logger.debug("demo_chain 星官索引读取失败: %s", exc)
         return None, f"{type(exc).__name__}: {exc}"
 
 
@@ -136,7 +143,9 @@ def _downlink_for(norad: int) -> Optional[Dict[str, Any]]:
     """从随仓公开下行链路目录按 NORAD 取一条频点（不联网）。"""
     try:
         payload = json.loads(SAT_LINKS.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 - 目录缺失则本步降级说明
+    except Exception as e:  # noqa: BLE001 - 目录缺失则本步降级说明
+        # 本步降级为「无下行频点」，演示继续；日志记录是文件缺失还是 JSON 坏了
+        logger.debug("demo_chain 下行链路目录不可用（%s）: %s", SAT_LINKS, e)
         return None
     if not isinstance(payload, dict):
         return None
@@ -272,6 +281,8 @@ def step_passes(mode: str, minutes: float, ctx: Dict[str, Any]) -> Dict[str, Any
             records[catnr] = orbit.fetch_tle_record(
                 catnr, allow_network=False, max_age_hours=24.0 * 90)
         except Exception as exc:  # noqa: BLE001 - 无缓存如实记录
+            # 原因已汇总进 reasons 并打印，日志留一条（区分「没缓存」与「解析坏了」）
+            logger.debug("demo_chain TLE 读取失败 catnr=%s: %s", catnr, exc)
             reasons.append(f"{catnr}: {exc}")
     if not records:
         cache_dir = os.environ.get("MBDSDR_TLE_CACHE_DIR") or "~/.mbdsdr/tle_cache"
@@ -333,7 +344,9 @@ def step_select_tune(mode: str, minutes: float,
     try:
         from mbdsdr_ai.skyengine.satellites import SATELLITE_INDEX
         meta = SATELLITE_INDEX.get(catnr)
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        # 目录索引不可用时只显示 NORAD（不编造名称/COSPAR），原因留痕
+        logger.debug("demo_chain 卫星目录索引不可用: %s", e)
         meta = None
     if meta is not None:
         print(f"  选星：{meta.name}，NORAD {meta.norad}，COSPAR "

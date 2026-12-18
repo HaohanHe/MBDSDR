@@ -28,6 +28,28 @@ def test_list_devices_never_fake():
     dm = DeviceManager()
     devs = dm.list_devices()
     assert isinstance(devs, list)
+
+
+def test_list_devices_collects_backend_notes(monkeypatch):
+    """空表时把后端「查不了」的原因带出来（空表 ≠ 没插设备）。"""
+    import builtins
+
+    from mbdsdr_ai import sdr_backend as sb
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "SoapySDR" or name.startswith("SoapySDR."):
+            raise ImportError("no SoapySDR (injected)")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    monkeypatch.setattr(sb.RTLSDRBackend, "list_devices",
+                        staticmethod(lambda notes=None: []))
+    notes = []
+    devs = DeviceManager().list_devices(notes=notes)
+    assert devs == []
+    assert any("SoapySDR 不可用" in n for n in notes), notes
     # 不强制为 []（CI 可能真有硬件），但每个元素必须是 DeviceInfo
     for d in devs:
         assert isinstance(d, DeviceInfo)
@@ -90,13 +112,13 @@ def test_same_serial_is_same_device_after_reorder(monkeypatch):
     first = _rtl_items((0, "00000001"), (1, "00000002"))
     flipped = _rtl_items((0, "00000002"), (1, "00000001"))
     monkeypatch.setattr(
-        sdr_backend.RTLSDRBackend, "list_devices", staticmethod(lambda: first)
+        sdr_backend.RTLSDRBackend, "list_devices", staticmethod(lambda notes=None: first)
     )
     dm = DeviceManager()
     before = {d.serial: d for d in dm._probe_rtlsdr()}
 
     monkeypatch.setattr(
-        sdr_backend.RTLSDRBackend, "list_devices", staticmethod(lambda: flipped)
+        sdr_backend.RTLSDRBackend, "list_devices", staticmethod(lambda notes=None: flipped)
     )
     after = {d.serial: d for d in dm._probe_rtlsdr()}
 
@@ -121,7 +143,7 @@ def test_missing_serial_is_indistinguishable_not_invented(monkeypatch):
         {"index": 1, "serial": None, "tuner": ""},
     ]
     monkeypatch.setattr(
-        sdr_backend.RTLSDRBackend, "list_devices", staticmethod(lambda: items)
+        sdr_backend.RTLSDRBackend, "list_devices", staticmethod(lambda notes=None: items)
     )
     dm = DeviceManager()
     devs = dm._probe_rtlsdr()
@@ -168,7 +190,7 @@ def test_open_rtlsdr_follows_serial_not_enumeration_position(monkeypatch):
 
     flipped = _rtl_items((0, "SN-B"), (1, "SN-A"))
     monkeypatch.setattr(
-        sdr_backend.RTLSDRBackend, "list_devices", staticmethod(lambda: flipped)
+        sdr_backend.RTLSDRBackend, "list_devices", staticmethod(lambda notes=None: flipped)
     )
     opened = []
 
@@ -195,7 +217,7 @@ def test_open_missing_serial_is_positional_and_visible(monkeypatch, caplog):
         {"index": 1, "serial": "", "tuner": ""},
     ]
     monkeypatch.setattr(
-        sdr_backend.RTLSDRBackend, "list_devices", staticmethod(lambda: items)
+        sdr_backend.RTLSDRBackend, "list_devices", staticmethod(lambda notes=None: items)
     )
     opened = []
 

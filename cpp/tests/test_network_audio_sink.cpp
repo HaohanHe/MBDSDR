@@ -55,8 +55,16 @@ using rawsock = int;
 constexpr rawsock kRawInvalid = -1;
 inline int  rawErr() { return errno; }
 inline void rawClose(rawsock s) { ::close(s); }
+#ifdef __APPLE__
+constexpr int kRawCloexec = 0;   // macOS 无 SOCK_CLOEXEC：FD_CLOEXEC 另行设置
+#else
 constexpr int kRawCloexec = SOCK_CLOEXEC;
+#endif
+#ifdef __APPLE__
+constexpr int kRawNoSignal = 0;   // macOS 无 MSG_NOSIGNAL：用 SO_NOSIGPIPE 或吞掉 SIGPIPE
+#else
 constexpr int kRawNoSignal = MSG_NOSIGNAL;
+#endif
 inline void ensureRawStack() {}
 inline void setRawRcvTimeout(rawsock s, int ms) {
     timeval tv{};

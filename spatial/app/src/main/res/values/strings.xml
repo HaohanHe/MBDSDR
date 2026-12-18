@@ -6,7 +6,8 @@
     <string name="hud_title">星穹 · 整个空间即天球</string>
     <string name="hud_base_credit">底图 HYG v4.1 · V≤6.5 · J2000</string>
     <string name="hud_base_limits">未含岁差/自行/折射 · %1$s</string>
-    <string name="hud_base_loading">星表加载中…，星点随后自动出现</string>
+    <string name="hud_base_loading">星表：解析中…（首帧不阻塞，稍后自动出现）</string>
+    <string name="hud_base_failed">星表：加载失败（%1$s）——重开应用或重装后再试；当前不显示底图星。</string>
     <string name="hud_lst"> · LST %1$s h</string>
     <string name="hud_sdr">SDR：%1$s</string>
     <string name="hud_sun_moon">太阳 %1$d° · 月亮 %2$d° · 照亮 %3$d%% · %4$s（低精度）</string>
@@ -14,8 +15,8 @@
     <string name="hud_planets">可见行星：%1$s</string>
     <string name="hud_angular">真实角径：太阳 %1$s · 月亮 %2$s%3$s</string>
     <string name="hud_angular_planets"> · 行星 %1$s</string>
-    <string name="hud_angular_note">行星常小到不足一像素，图上画的是最小标记点加光晕。</string>
-    <string name="hud_site_example">站址：%1$s（%2$s）· 示例站址，不是你所在的位置\n在工作台加载观测包，或配对电脑后切换为真实位置</string>
+    <string name="hud_angular_note">行星常小到不足一像素；画的是最小标记点+光晕，不是角径放大。</string>
+    <string name="hud_site_example">站址：%1$s（%2$s）· 示例站址，不是你所在的位置，方位不代表你家窗外\n在工作台加载观测包，或配对电脑后切换为真实位置</string>
     <string name="hud_aim">瞄准（%1$s）方位 %2$d° · 仰角 %3$d° → %4$s</string>
     <string name="hud_aim_hand">手部</string>
     <string name="hud_aim_hud">HUD</string>

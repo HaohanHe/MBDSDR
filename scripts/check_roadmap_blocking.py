@@ -17,10 +17,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import re
 import sys
 import time
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 REPO = Path(__file__).resolve().parents[1]
 ROADMAP = REPO / "docs" / "research" / "2026-11-11-roadmap.md"
@@ -168,6 +171,8 @@ def evaluate(wo: dict, rows: dict[str, dict], decisions: dict[str, dict],
                 try:
                     state, msg = claim_state(claims, p, now)
                 except Exception as exc:  # 结构变化 → 该标的 UNKNOWN，其余照常
+                    # UNKNOWN 已逐条可见（msg 带缺失字段），日志补异常便于修 claim 台账
+                    logger.debug("roadmap 标的 %s 的 claim 状态解析失败: %s", p, exc)
                     state, msg = "unknown", f"无法判断：claim 依据解析失败（{exc}）"
                 states.append((p, state, msg))
             # 无法判断的逐条可见（持有者、缺哪个字段都在 msg 里），不静默丢弃。
@@ -228,6 +233,8 @@ def load_context() -> tuple[dict, dict, dict | None, str | None, str | None]:
         claims = load_claims()
         claims_error = None
     except Exception as exc:
+        # claims 读不到时整段按「依据不可读」上报（不静默当无锁），日志补原因
+        logger.debug("roadmap 读取 claim 台账失败: %s", exc)
         claims, claims_error = None, str(exc)
     return rows, decisions, claims, claims_error, None
 
@@ -381,6 +388,7 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
+    except Exception as e:
+        # 控制台不支持 UTF-8 时保持默认编码（可能乱码但不崩），原因留痕
+        logger.debug("roadmap stdout 切 UTF-8 失败（按默认编码输出）: %s", e)
     sys.exit(main())

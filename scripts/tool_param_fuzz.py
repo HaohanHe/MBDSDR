@@ -688,7 +688,54 @@ FIX_LOG = [
     "文本往返上限同步收紧到 4000 字符并写入工具 schema 描述，超限秒回 "
     "`param_out_of_range`。模糊测试本身新增单用例内存闸（默认 1536MB）与"
     "长输入分档串行，逐档打印峰值内存。",
+    "显式 IQ 入参（2026-12-11）：`signal_extract_features`/`signal_identify_modulation` "
+    "先把实数列表按 I/Q 交替转复数，再用 `fftshift(fft)`——旧实现把 complex128 送进 "
+    "`rfft` 必抛 TypeError，空/单点数组抛 ValueError，显式 IQ 这条路径从未成功过。"
+    "样本数下限写进 schema（`minItems`），显式传了但不可用时结构化拒绝，"
+    "不再静默回退演示/设备数据冒充分析结果。",
+    "读文件类失败改稳定码（2026-12-11）：`iq_manifest_audit`/`code_read_file` 的"
+    "越界、不存在、非 UTF-8、超长路径、嵌入 NUL 统一映射为 "
+    "`file_missing`/`forbidden`/`unreadable`/`bad_path`，不再让异常逃逸成 "
+    "`exception:UnicodeDecodeError` 这类无法区分「已兜底」与「真崩溃」的码。",
+    "状态冲突结构化（2026-12-11）：`workflow_record_start` 重复开始返回 "
+    "`session_active` 而不是抛 RuntimeError。",
+    "内部 API 不吃多余键（2026-12-11）：`memory_write/search`、`scheduler_add`、"
+    "`evolution_propose`、`pose_update_imu/gps` 不再 `**args` 直灌，"
+    "模型多带一个键不再变成 `TypeError: unexpected keyword argument`。",
+    "网络/路径边界校验（2026-12-11）：`ntrip_connect` 的 host 必须是 ASCII 域名/IP、"
+    "mountpoint 不得含控制字符（idna 编码与 HTTP 请求行注入）；`i18n.load_catalog` "
+    "只接受 BCP-47 形态语言码，`list_tools(language=../../etc/passwd)` 不再穿目录。",
+    "计数/维度参数写界（2026-12-11）：`lro_od_demo.n_observations`、"
+    "`fy3_hrpt_decode.img_width`、`fft_filter.n`、`downchannelize.baseband_sr/channel_sr` "
+    "补 `minimum`（0/负数是空数组 IndexError 与 reshape 负维度的来源）。",
+    "LRPT Viterbi 向量化（2026-12-11）：ACS 改为按目标状态向量化，5 万符号 "
+    "24.9s→0.6s 且逐位相同（`tests/satdump_test.py` BER 用例 + 新旧对拍 13 组 diff=0），"
+    "`lrpt_decode_full` 的长输入不再判 SLOW。",
 ]
+
+
+def _md_safe(text, limit=140):
+    """把工具回显原文转成单行可读文本（转义控制字符/双向覆盖/表格分隔符）。
+
+    背景（2026-12-11 实测）：`unicode_control` 用例把带 NUL 的路径原样回显，
+    `--render` 写进账本后整份 `docs/tool-param-fuzz.md` 变成「二进制文件」，
+    grep 直接跳过、diff 不可读。明细是给人看的证据，不允许夹带原始控制字节。
+    """
+    out = []
+    for ch in str(text):
+        code = ord(ch)
+        if ch == "|":
+            out.append("\\|")
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\t":
+            out.append("\\t")
+        elif (code < 0x20 or code == 0x7F
+              or 0x202A <= code <= 0x202E or 0x2066 <= code <= 0x2069):
+            out.append(f"\\x{code:02x}" if code < 0x100 else f"\\u{code:04x}")
+        else:
+            out.append(ch)
+    return "".join(out)[:limit]
 
 
 def render_md(records, timeout=DEFAULT_TIMEOUT):
@@ -722,7 +769,7 @@ def render_md(records, timeout=DEFAULT_TIMEOUT):
         "避免线程/内存累积），再用 `--render` 合并明细；超时项逐个隔离复测，"
         "后给的明细覆盖同 `(tool, case)` 的前值。",
         "",
-        "## 共享校验（不是 404 处各修一遍）",
+        "## 共享校验（不是逐个工具各修一遍）",
         "",
     ]
     lines += [f"- {x}" for x in FIX_LOG]
@@ -744,7 +791,7 @@ def render_md(records, timeout=DEFAULT_TIMEOUT):
         "| --- | --- | --- | --- |",
     ]
     for r in bad:
-        d = (r["detail"] or "").replace("|", "\\|")[:140]
+        d = _md_safe(r["detail"] or "")
         lines.append(f"| `{r['tool']}` | `{r['case']}` | {r['class']} | {d} |")
     if not bad:
         lines.append("| — | — | — | 无（全部通过） |")

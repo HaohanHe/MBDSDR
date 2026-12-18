@@ -68,7 +68,7 @@ class GatewayControllerTest {
         }
 
     private fun statusPayload(
-        station: String = """{"lat_deg":45.0,"lon_deg":120.0}""",
+        station: String = """{"lat_deg":45.0,"lon_deg":120.0,"source_kind":"gnss"}""",
         atUtc: String = "1970-01-01T00:00:01Z",
         sdr: String = """{"connected":true,"stalled":false,"last_update_utc":"$atUtc"}""",
         gnss: String = """{"connected":true,"fix":true,"last_update_utc":"$atUtc"}""",
@@ -538,8 +538,72 @@ class GatewayControllerTest {
                ]}""").asJsonObject
         val text = GatewayFormat.passesSummary(json)
         assertTrue(text.startsWith("过境 2 条："))
-        assertTrue(text.contains("ISS (ZARYA) 12:31 最高 62°"))
-        assertTrue(text.contains("NOAA 15 14:05 最高 31°"))
+        // 摘要里的时刻是权威端给的 UTC，必须带 Z 才不会被读成本地时间。
+        assertTrue(text, text.contains("ISS (ZARYA) 12:31Z 最高 62°"))
+        assertTrue(text, text.contains("NOAA 15 14:05Z 最高 31°"))
+    }
+
+    @Test
+    fun passesSummaryStatesFiltersWhenReceiptHasThem() {
+        val json = JsonParser.parseString(
+            """{"schema":"mbdsdr.sat-passes/1","count":1,"hours":24.0,
+               "min_alt_deg":10.0,"passes":[
+                 {"name":"ISS","rise_utc":"2026-11-23T12:31:00+00:00","max_alt_deg":62.4}
+               ]}""").asJsonObject
+        val text = GatewayFormat.passesSummary(json)
+        assertTrue(
+            text,
+            text.startsWith("过境 1 条（未来 24 小时 · 仰角 ≥10°）："),
+        )
+        // 只给窗口时只写窗口，不替网关补最低仰角。
+        val onlyWindow = JsonParser.parseString(
+            """{"schema":"mbdsdr.sat-passes/1","count":1,"hours":6.5,"passes":[
+                 {"name":"ISS","max_alt_deg":62.4}]}""").asJsonObject
+        val windowText = GatewayFormat.passesSummary(onlyWindow)
+        assertTrue(windowText, windowText.startsWith("过境 1 条（未来 6.5 小时）："))
+        assertFalse(windowText, windowText.contains("仰角"))
+    }
+
+    @Test
+    fun tleAgeHoursReadsOnlyFiniteGatewayValue() {
+        fun json(text: String) = JsonParser.parseString(text).asJsonObject
+        assertEquals(2.5, GatewayFormat.tleAgeHours(json("""{"tle_age_hours":2.5}""")) ?: 0.0, 1e-9)
+        assertNull("老网关没给龄就只能是未知", GatewayFormat.tleAgeHours(json("{}")))
+        assertNull(
+            "字符串不是数，不能当年龄读",
+            GatewayFormat.tleAgeHours(json("""{"tle_age_hours":"2.5"}""")),
+        )
+        assertNull(
+            "null 不等于 0 小时",
+            GatewayFormat.tleAgeHours(json("""{"tle_age_hours":null}""")),
+        )
+    }
+
+    @Test
+    fun passesSummaryKeepsDashWhenRiseMissing() {
+        val json = JsonParser.parseString(
+            """{"schema":"mbdsdr.sat-passes/1","count":1,"passes":[
+                 {"name":"NO RISE","max_alt_deg":20.0}]}""").asJsonObject
+        val text = GatewayFormat.passesSummary(json)
+        assertTrue(text, text.contains("NO RISE — 最高 20°"))
+        assertTrue("缺时刻不能补出 UTC 标记", !text.contains("—Z"))
+    }
+
+    @Test
+    fun passesSummaryMarksTruncationWhenCountExceedsRows() {
+        val json = JsonParser.parseString(
+            """{"schema":"mbdsdr.sat-passes/1","count":5,
+               "passes":[
+                 {"name":"ISS (ZARYA)","rise_utc":"2026-11-23T12:31:00+00:00","max_alt_deg":62.4},
+                 {"name":"NOAA 15","rise_utc":"2026-11-23T14:05:00+00:00","max_alt_deg":31.0},
+                 {"name":"NOAA 19","rise_utc":"2026-11-23T15:10:00+00:00","max_alt_deg":20.0}
+               ]}""").asJsonObject
+        val text = GatewayFormat.passesSummary(json)
+        assertTrue(text, text.startsWith("过境 5 条："))
+        assertTrue(
+            "总数大于列出条数时必须省略号，别让人以为今晚只有 3 次",
+            text.endsWith("…"),
+        )
     }
 
     @Test
@@ -550,8 +614,28 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun emptyPassesStatesWindowFromReceipt() {
+        // 「未来 6 小时没有」与「未来 24 小时没有」不是一句话：窗口跟回执走。
+        val six = JsonParser.parseString(
+            """{"schema":"mbdsdr.sat-passes/1","count":0,"hours":6.0,"passes":[]}"""
+        ).asJsonObject
+        assertEquals(
+            "未来 6 小时 0 条过境（检查 TLE 与站址）",
+            GatewayFormat.passesSummary(six),
+        )
+        val day = JsonParser.parseString(
+            """{"schema":"mbdsdr.sat-passes/1","count":0,"hours":24.0,"passes":[]}"""
+        ).asJsonObject
+        assertEquals(
+            "未来 24 小时 0 条过境（检查 TLE 与站址）",
+            GatewayFormat.passesSummary(day),
+        )
+    }
+
+    @Test
     fun refreshPassesKeepsChoicesAndCyclesWithoutLeftovers() {
-        val payload = """{"schema":"mbdsdr.sat-passes/1","count":2,"passes":[
+        val payload = """{"schema":"mbdsdr.sat-passes/1","count":2,"tle_age_hours":2.5,
+            "passes":[
             {"name":"B","rise_unix":2000,"peak_unix":2100,"rise_az_deg":30.0,
              "max_alt_deg":50.0,"downlink_hz":145800000.0,"downlink_mode":"nfm",
              "track":[{"unix":2000,"az":30.0,"el":10.0}]},
@@ -575,6 +659,8 @@ class GatewayControllerTest {
         assertEquals("过境已更新", c.state.status)
         assertFalse(c.state.busy)
         assertNull(c.state.nextPassDownlinkHz)
+        // TLE 龄只转述网关给的值：知道多旧才敢写「距今」。
+        assertEquals(2.5, c.state.tleAgeHours ?: 0.0, 1e-9)
 
         c.selectNextPass()
         assertEquals("B", c.state.nextPassName)
@@ -593,6 +679,207 @@ class GatewayControllerTest {
         c.selectNextPass()
         assertEquals("B", c.state.nextPassName)
         assertEquals(1, c.state.passChoiceIndex)
+    }
+
+    @Test
+    fun refreshPassesKeepsDownlinkCountSoMultipleLinksAreNotReadAsMissing() {
+        // 网关对多下行卫星不给频点（不替用户选），但会给条数；
+        // 「没有频点」与「有很多条、没替你选」必须能分开，否则界面只能写缺测。
+        val payload = """{"schema":"mbdsdr.sat-passes/1","count":3,"passes":[
+            {"name":"ISS","rise_unix":2000,"peak_unix":2100,"rise_az_deg":30.0,
+             "max_alt_deg":50.0,"downlink_hz":null,"downlink_count":3,
+             "downlink_options":[{"mode":"nfm","freq_hz":145800000.0},
+                                 {"mode":"packet","freq_hz":145825000.0},
+                                 {"mode":"sstv","freq_hz":145800000.0}]},
+            {"name":"NOAA","rise_unix":1500,"peak_unix":1600,"rise_az_deg":20.0,
+             "max_alt_deg":40.0,"downlink_hz":137100000.0,"downlink_mode":"apt",
+             "downlink_count":1},
+            {"name":"OLD","rise_unix":2500,"peak_unix":2600,"rise_az_deg":10.0,
+             "max_alt_deg":30.0}]}"""
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/passes" -> GatewayResponse(200, payload)
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        c.refreshPasses()
+
+        assertEquals(listOf("NOAA", "ISS", "OLD"), c.state.passChoices.map { it.name })
+        // NOAA 只有一条下行：频点照给，条数=1。
+        assertEquals(1, c.state.nextPassDownlinkCount)
+        assertEquals(137_100_000.0, c.state.nextPassDownlinkHz ?: 0.0, 1e-9)
+
+        c.selectNextPass()
+        assertEquals("ISS", c.state.nextPassName)
+        assertNull(c.state.nextPassDownlinkHz)
+        assertEquals(3, c.state.nextPassDownlinkCount)
+        // 候选清单要带过来：界面得能说出「哪三条」，不只是「三条」。
+        assertEquals(
+            listOf("nfm", "packet", "sstv"),
+            c.state.nextPassDownlinkOptions.map { it.mode },
+        )
+        assertEquals(145_825_000.0, c.state.nextPassDownlinkOptions[1].freqHz ?: 0.0, 1e-9)
+
+        // 老网关没有 downlink_count：null（不是 0），不把「没说」写成「没有」。
+        c.selectNextPass()
+        assertEquals("OLD", c.state.nextPassName)
+        assertNull(c.state.nextPassDownlinkCount)
+    }
+
+    @Test
+    fun selectNextPassSkipsEndedPassesAndKeepsSelectionWhenAllEnded() {
+        var nowMs = 1_000_000L
+        val payload = """{"schema":"mbdsdr.sat-passes/1","count":3,"passes":[
+            {"name":"EARLY","rise_unix":1500,"peak_unix":1600,"set_unix":1800,
+             "rise_az_deg":10.0,"max_alt_deg":30.0},
+            {"name":"MID","rise_unix":2500,"peak_unix":2600,"set_unix":2800,
+             "rise_az_deg":10.0,"max_alt_deg":40.0},
+            {"name":"LATE","rise_unix":3500,"peak_unix":3600,"set_unix":3800,
+             "rise_az_deg":10.0,"max_alt_deg":50.0}]}"""
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/passes" -> GatewayResponse(200, payload)
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake, clock = { nowMs })
+        c.updateCode("123456")
+        c.pair()
+        c.refreshPasses()
+        assertEquals(listOf("EARLY", "MID", "LATE"), c.state.passChoices.map { it.name })
+        assertTrue(c.selectPass(c.state.passChoices.first { it.name == "LATE" }))
+        assertEquals(2, c.state.passChoiceIndex)
+
+        // 时间推进到 EARLY 已落地（LOS 1800 + 容差 60 < 2000）：
+        // 「换过境」应跳过它，落到 MID，而不是把用户带回一颗已结束的星。
+        nowMs = 2_000_000L
+        c.selectNextPass()
+        assertEquals("MID", c.state.nextPassName)
+        assertEquals(1, c.state.passChoiceIndex)
+
+        // 全部结束：保持现选中项不动（界面按行状态如实标注）。
+        nowMs = 9_000_000L
+        c.selectNextPass()
+        assertEquals("MID", c.state.nextPassName)
+        assertEquals(1, c.state.passChoiceIndex)
+    }
+
+    @Test
+    fun refreshPassesRecordsReturnedAndCountEvenWhenNothingIsUsable() {
+        var nowMs = 1_000_000L
+        val payload = """{"schema":"mbdsdr.sat-passes/1","count":5,"hours":6.0,
+            "min_alt_deg":10.0,"passes":[
+            {"name":"GONE","rise_unix":1500,"peak_unix":1600,"set_unix":1800,
+             "rise_az_deg":10.0,"max_alt_deg":30.0}]}"""
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/passes" -> GatewayResponse(200, payload)
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake, clock = { nowMs })
+        c.updateCode("123456")
+        c.pair()
+        c.refreshPasses()
+        assertEquals(1, c.state.passChoices.size)
+        assertEquals("回执条数要记下来，不能只留可追列表", 1, c.state.passesReturned)
+        assertEquals(5, c.state.passesCount)
+        // 筛选口径也要留下：否则「今晚」说不清这份列表是按什么筛的。
+        assertEquals(6.0, c.state.passesHours ?: 0.0, 1e-9)
+        assertEquals(10.0, c.state.passesMinAltDeg ?: 0.0, 1e-9)
+
+        // 时间推进到这条已落地平线：回执仍有 1 条，但一条都不可追。
+        nowMs = 2_000_000L
+        c.refreshPasses()
+        assertTrue(c.state.passChoices.isEmpty())
+        assertEquals("", c.state.nextPassName)
+        assertEquals("可追列表空了，回执条数不能跟着丢", 1, c.state.passesReturned)
+        assertEquals(5, c.state.passesCount)
+        assertTrue(c.state.status, c.state.status.contains("已不可追"))
+    }
+
+    @Test
+    fun selectPassSwitchesTheClickedRowAndIgnoresGhosts() {
+        val payload = """{"schema":"mbdsdr.sat-passes/1","count":2,"passes":[
+            {"name":"B","rise_unix":2000,"peak_unix":2100,"rise_az_deg":30.0,
+             "max_alt_deg":50.0,"downlink_hz":145800000.0,"downlink_mode":"nfm",
+             "track":[{"unix":2000,"az":30.0,"el":10.0}]},
+            {"name":"A","rise_unix":1500,"peak_unix":1600,"rise_az_deg":20.0,
+             "max_alt_deg":40.0}]}"""
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/passes" -> GatewayResponse(200, payload)
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        c.refreshPasses()
+        assertEquals("A", c.state.nextPassName)
+
+        // 用户在「今晚」里点第 2 条「收听」：选中项必须整体跟过去，
+        // 否则会变成「用 B 的频点跟 A 的轨迹」。
+        val b = c.state.passChoices.first { it.name == "B" }
+        assertTrue(c.selectPass(b))
+        assertEquals("B", c.state.nextPassName)
+        assertEquals(1, c.state.passChoiceIndex)
+        assertEquals(145_800_000.0, c.state.nextPassDownlinkHz ?: 0.0, 1e-9)
+        assertEquals(1, c.state.nextPassTrack.size)
+
+        // 列表里没有的过境（刷新后已被替换）不得凭空写进状态。
+        assertFalse(c.selectPass(b.copy(name = "C")))
+        assertEquals("B", c.state.nextPassName)
+        assertEquals(1, c.state.passChoiceIndex)
+    }
+
+    @Test
+    fun refreshKeepsSelectedPassAndFallsBackOnlyWhenItDisappears() {
+        val withBoth = """{"schema":"mbdsdr.sat-passes/1","count":2,"passes":[
+            {"name":"B","rise_unix":2000,"peak_unix":2100,"rise_az_deg":30.0,
+             "max_alt_deg":50.0,"downlink_hz":145800000.0,"downlink_mode":"nfm",
+             "track":[{"unix":2000,"az":30.0,"el":10.0}]},
+            {"name":"A","rise_unix":1500,"peak_unix":1600,"rise_az_deg":20.0,
+             "max_alt_deg":40.0}]}"""
+        val withoutB = """{"schema":"mbdsdr.sat-passes/1","count":1,"passes":[
+            {"name":"A","rise_unix":1500,"peak_unix":1600,"rise_az_deg":20.0,
+             "max_alt_deg":40.0}]}"""
+        var payload = withBoth
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/passes" -> GatewayResponse(200, payload)
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        c.refreshPasses()
+        assertTrue(c.selectPass(c.state.passChoices.first { it.name == "B" }))
+        assertEquals(1, c.state.passChoiceIndex)
+
+        // 刷新不能把「当前选中过境」重置回第一条——用户可能正用它跟多普勒。
+        c.refreshPasses()
+        assertEquals("B", c.state.nextPassName)
+        assertEquals(1, c.state.passChoiceIndex)
+        assertEquals(145_800_000.0, c.state.nextPassDownlinkHz ?: 0.0, 1e-9)
+        assertTrue(c.state.status, c.state.status.contains("仍选中 B"))
+
+        // 这条过境真的从新列表里消失：才退回第一条，并说明原来那条不在。
+        payload = withoutB
+        c.refreshPasses()
+        assertEquals("A", c.state.nextPassName)
+        assertEquals(0, c.state.passChoiceIndex)
+        assertNull(c.state.nextPassDownlinkHz)
+        assertTrue(c.state.status, c.state.status.contains("不在新列表里"))
     }
 
     @Test
@@ -616,6 +903,68 @@ class GatewayControllerTest {
 
         assertTrue(c.state.panoramaText.startsWith("站址 1.00, 2.00"))
         assertEquals("全景已更新", c.state.status)
+        assertFalse(c.state.busy)
+    }
+
+    @Test
+    fun silentPanoramaUpdatesAuthoritySiteWithoutTouchingStatus() {
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/panorama" -> GatewayResponse(
+                    200,
+                    """{"site":{"lat_deg":45.0,"lon_deg":120.0,
+                               "source":"桌面权威端","source_kind":"gnss"},
+                       "sun":{"alt_deg":-20.0},"missing":[]}""",
+                )
+                else -> GatewayResponse(404, """{"reason":"not found"}""")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        val statusBefore = c.state.status
+        c.refreshPanorama(silent = true)
+
+        // 站址必须自动流到头显：配对后不点「刷新全景」也能拿到权威端 GNSS/手填站址。
+        assertEquals(45.0, c.state.authorityLatDeg!!, 1e-9)
+        assertEquals(120.0, c.state.authorityLonDeg!!, 1e-9)
+        assertEquals("gnss", c.state.authoritySiteSource)
+        assertTrue(c.state.panoramaText.contains("45.00"))
+        // 后台轮询不得把用户刚看到的操作提示刷成「全景已更新」。
+        assertEquals(statusBefore, c.state.status)
+        assertFalse(c.state.panoramaStale)
+        assertFalse(c.state.busy)
+    }
+
+    @Test
+    fun silentPanoramaFailureKeepsLastSiteAndOnlyMarksStale() {
+        var healthy = true
+        val fake = FakeGateway { call ->
+            when {
+                call.path == "/pair" ->
+                    GatewayResponse(200, """{"token":"tok-h"}""")
+                call.path == "/panorama" && healthy -> GatewayResponse(
+                    200, """{"site":{"lat_deg":10.0,"lon_deg":20.0},"missing":[]}""",
+                )
+                call.path == "/panorama" ->
+                    GatewayResponse(503, """{"reason":"desktop offline"}""")
+                else -> GatewayResponse(404, """{"reason":"not found"}""")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        c.refreshPanorama()
+        assertEquals(10.0, c.state.authorityLatDeg!!, 1e-9)
+
+        healthy = false
+        val statusBefore = c.state.status
+        c.refreshPanorama(silent = true)
+        // 失败不清空上次站址，只标陈旧；状态行仍属于用户正在做的事。
+        assertEquals(10.0, c.state.authorityLatDeg!!, 1e-9)
+        assertTrue(c.state.panoramaStale)
+        assertEquals(statusBefore, c.state.status)
         assertFalse(c.state.busy)
     }
 
@@ -2819,11 +3168,12 @@ class GatewayControllerTest {
     fun statusSummaryIsHonestAboutProbeAndMissing() {
         val full = JsonParser.parseString(
             """{"schema":"mbdsdr.desktop-status/1",
-               "station":{"lat_deg":45.0,"lon_deg":120.0,"alt_m":10.0},
+               "station":{"lat_deg":45.0,"lon_deg":120.0,"alt_m":10.0,
+                          "source_kind":"gnss"},
                "sdr":{"rtl_tcp":{"host":"127.0.0.1","port":1234},
                       "dongle_probed":false},"missing":[]}""").asJsonObject
         assertEquals(
-            "桌面状态：站址 45.00, 120.00 · SDR —（未检测到 SDR 硬件，更新 —）"
+            "桌面状态：站址 45.00, 120.00（GNSS） · SDR —（未检测到 SDR 硬件，更新 —）"
                 + " · rtl_tcp 127.0.0.1:1234 · 租约 — · GNSS — · 缺项 —",
             GatewayFormat.statusSummary(full),
         )
@@ -2839,6 +3189,120 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun statusSummaryStationSourceIsStrictThreeState() {
+        fun summary(station: String): String = GatewayFormat.statusSummary(
+            JsonParser.parseString("""{"station":$station,"missing":[]}""")
+                .asJsonObject)
+
+        assertTrue(summary("""{"lat_deg":1.0,"lon_deg":2.0,"source_kind":"gnss"}""")
+            .startsWith("桌面状态：站址 1.00, 2.00（GNSS）"))
+        assertTrue(summary("""{"lat_deg":1.0,"lon_deg":2.0,"source_kind":"manual"}""")
+            .startsWith("桌面状态：站址 1.00, 2.00（手填）"))
+        assertTrue(summary("""{"lat_deg":1.0,"lon_deg":2.0,"source_kind":"none"}""")
+            .startsWith("桌面状态：站址 1.00, 2.00（未知）"))
+        // 老网关没有 source_kind，说明文字也不是三态词：只能写未知。
+        assertTrue(summary("""{"lat_deg":1.0,"lon_deg":2.0,"source":"配置"}""")
+            .startsWith("桌面状态：站址 1.00, 2.00（未知）"))
+        assertTrue(summary("""{"lat_deg":1.0,"lon_deg":2.0}""")
+            .startsWith("桌面状态：站址 1.00, 2.00（未知）"))
+        // 手填绝不能被读成 GNSS 定位。
+        assertFalse(summary("""{"lat_deg":1.0,"lon_deg":2.0,"source_kind":"manual"}""")
+            .contains("GNSS）"))
+        // 站址为 null / 类型错误：不写来源，也不在「—」后面拼括号。
+        assertTrue(summary("null").startsWith("桌面状态：站址 —"))
+        assertTrue(summary("""[1,2]""").startsWith("桌面状态：站址 —"))
+    }
+
+    @Test
+    fun gnssFixOnlyAcceptsRealBooleans() {
+        fun parse(text: String) = JsonParser.parseString(text).asJsonObject
+        assertEquals(true, GatewayFormat.gnssFix(parse("""{"gnss":{"fix":true}}""")))
+        assertEquals(false, GatewayFormat.gnssFix(parse("""{"gnss":{"fix":false}}""")))
+        // 「不知道」不能被读成「已定位」。
+        assertNull(GatewayFormat.gnssFix(parse("""{"gnss":{"fix":"true"}}""")))
+        assertNull(GatewayFormat.gnssFix(parse("""{"gnss":{}}""")))
+        assertNull(GatewayFormat.gnssFix(parse("""{"gnss":null}""")))
+        assertNull(GatewayFormat.gnssFix(parse("""{}""")))
+    }
+
+    @Test
+    fun refreshStatusCarriesGnssFixIntoState() {
+        var fix = "false"
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/status" -> GatewayResponse(
+                    200,
+                    statusPayload(
+                        gnss = """{"connected":true,"fix":$fix,
+                                  "last_update_utc":"1970-01-01T00:00:01Z"}"""
+                    ),
+                )
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        c.refreshStatus()
+        assertEquals(false, c.state.gnssFix)
+        fix = "true"
+        c.refreshStatus()
+        assertEquals(true, c.state.gnssFix)
+    }
+
+    @Test
+    fun gnssFixAgeOnlyAcceptsFiniteNumbers() {
+        fun parse(text: String) = JsonParser.parseString(text).asJsonObject
+        assertEquals(12.5, GatewayFormat.gnssFixAgeS(
+            parse("""{"gnss":{"fix_age_s":12.5}}"""))!!, 1e-9)
+        // 0 合法（刚刚定位），负数是权威端时钟回拨——照原样给，由格式化层写字面。
+        assertEquals(0.0, GatewayFormat.gnssFixAgeS(
+            parse("""{"gnss":{"fix_age_s":0}}"""))!!, 1e-9)
+        assertEquals(-3.0, GatewayFormat.gnssFixAgeS(
+            parse("""{"gnss":{"fix_age_s":-3}}"""))!!, 1e-9)
+        // 缺字段/字符串/布尔/对象一律 null，不猜年龄。
+        assertNull(GatewayFormat.gnssFixAgeS(parse("""{"gnss":{}}""")))
+        assertNull(GatewayFormat.gnssFixAgeS(
+            parse("""{"gnss":{"fix_age_s":"12"}}""")))
+        assertNull(GatewayFormat.gnssFixAgeS(
+            parse("""{"gnss":{"fix_age_s":true}}""")))
+        assertNull(GatewayFormat.gnssFixAgeS(parse("""{"gnss":{"fix_age_s":null}}""")))
+        assertNull(GatewayFormat.gnssFixAgeS(parse("""{}""")))
+    }
+
+    @Test
+    fun refreshStatusCarriesGnssFixAgeIntoState() {
+        var age = "null"
+        val fake = FakeGateway { call ->
+            when (call.path) {
+                "/pair" -> GatewayResponse(200, """{"token":"tok-h"}""")
+                "/status" -> GatewayResponse(
+                    200,
+                    statusPayload(
+                        gnss = """{"connected":true,"fix":true,
+                                  "fix_age_s":$age,
+                                  "last_update_utc":"1970-01-01T00:00:01Z"}"""
+                    ),
+                )
+                else -> GatewayResponse(404, "{}")
+            }
+        }
+        val c = controller(fake)
+        c.updateCode("123456")
+        c.pair()
+        c.refreshStatus()
+        assertNull(c.state.gnssFixAgeS)
+        age = "42.0"
+        c.refreshStatus()
+        assertEquals(42.0, c.state.gnssFixAgeS!!, 1e-9)
+        // 老网关不回该字段时清回 null，不沿用上一次的年龄。
+        age = "null"
+        c.refreshStatus()
+        assertNull(c.state.gnssFixAgeS)
+    }
+
+    @Test
     fun statusSummaryShowsLiveSdrAndGnssWithoutGnssCoordinates() {
         val full = JsonParser.parseString(
             """{"schema":"mbdsdr.desktop-status/1",
@@ -2846,6 +3310,7 @@ class GatewayControllerTest {
                "sdr":{"connected":true,"device":"RTL-SDR","stalled":true,
                       "last_read_reason":"读超时",
                       "last_update_utc":"2026-11-26T06:00:00Z",
+                      "data_age_s":6.0,
                       "reason":"设备读停顿",
                       "reconnect":{"enabled":true,"attempts":2,
                                   "max_attempts":5,"next_retry_in_s":3.5},
@@ -2856,6 +3321,7 @@ class GatewayControllerTest {
                "gnss":{"connected":true,"port":"COM10","fix":true,
                        "satellites":8,"hdop":0.8,"antenna":"ok",
                        "last_update_utc":"2026-11-26T06:00:01Z",
+                       "fix_age_s":1.5,"time_source":"pps",
                        "lat_deg":12.34,"lon_deg":56.78},
                "missing":[]}""").asJsonObject
         val text = GatewayFormat.statusSummary(full)
@@ -2863,6 +3329,7 @@ class GatewayControllerTest {
         assertTrue(text, text.contains("SDR 在线·读停顿"))
         assertTrue(text, text.contains("RTL-SDR"))
         assertTrue(text, text.contains("读超时"))
+        assertTrue("读停顿要说清多久没数据", text.contains("距上次数据 6 s"))
         assertTrue(text, text.contains("2026-11-26T06:00:00Z"))
         assertTrue(text, text.contains("rtl_tcp 127.0.0.1:1234"))
         assertTrue(text, text.contains("租约 headset「头显」到 06:10:00"))
@@ -2870,9 +3337,33 @@ class GatewayControllerTest {
         assertTrue(text, text.contains("COM10"))
         assertTrue(text, text.contains("卫星 8"))
         assertTrue(text, text.contains("HDOP 0.8"))
+        assertTrue("天线正常也要写出来（GNSS 真插着）", text.contains("天线 正常"))
+        assertTrue("已定位要说清多久前定位的", text.contains("定位 1.5 s 前"))
+        assertTrue("时基要说清是不是 GNSS 授时", text.contains("时基 GNSS-PPS"))
         assertTrue(text, text.contains("2026-11-26T06:00:01Z"))
         assertFalse(text, text.contains("12.34"))
         assertFalse(text, text.contains("56.78"))
+
+        // 旧网关别名：gnss=nmea（gnss_timestamps 文档口径），不猜成 PPS。
+        val legacy = JsonParser.parseString(
+            """{"gnss":{"connected":true,"fix":true,"time_source":"gnss"}}""")
+            .asJsonObject
+        assertTrue(
+            GatewayFormat.statusSummary(legacy),
+            GatewayFormat.statusSummary(legacy).contains("时基 GNSS-NMEA"),
+        )
+    }
+
+    @Test
+    fun statusSummaryRejectsNonPhysicalGnssReadings() {
+        // 卫星数负数、HDOP=0 都不是可信读数：三端同口径写「—」。
+        val json = JsonParser.parseString(
+            """{"gnss":{"connected":true,"fix":true,
+                      "satellites":-1,"hdop":0.0,
+                      "last_update_utc":"2026-11-26T06:00:01Z"}}""").asJsonObject
+        val text = GatewayFormat.statusSummary(json)
+        assertTrue(text, text.contains("卫星 —"))
+        assertTrue(text, text.contains("HDOP —"))
     }
 
     @Test
@@ -2883,12 +3374,16 @@ class GatewayControllerTest {
                       "reconnect":{"enabled":true,"attempts":2,
                                   "max_attempts":5,"next_retry_in_s":3.0}},
                "gnss":{"connected":true,"port":"COM10","fix":false,
-                       "satellites":null,"hdop":null,
+                       "satellites":null,"hdop":null,"antenna":"open",
+                       "time_source":"none",
                        "last_update_utc":"2026-11-26T06:00:01Z"},
                "missing":["sdr.device"]}""").asJsonObject
         val text = GatewayFormat.statusSummary(json)
         assertTrue(text, text.contains("SDR 离线·自动重连第 2 次（3s 后）"))
         assertTrue(text, text.contains("GNSS 在线·等待定位"))
+        assertTrue("等不到定位时要能看出天线开路", text.contains("天线 开路"))
+        assertTrue("没授时也要明说，别让人以为时基可信",
+            text.contains("时基 本机时钟（未授时）"))
         assertTrue(text, text.contains("卫星 —"))
         assertTrue(text, text.contains("HDOP —"))
         assertTrue(text, text.contains("缺项 sdr.device"))
@@ -2897,13 +3392,130 @@ class GatewayControllerTest {
     }
 
     @Test
+    fun statusSummarySeparatesPortOpenNoDataFromUnplugged() {
+        // 权威端把「口开着却收不到数据」放在 gnss.port_error（桌面面板、桌面一句话版、
+        // 手机摘要都已据此细分）。头显只写「离线」的话，用户会去拔一根插着的线。
+        val opened = JsonParser.parseString(
+            """{"gnss":{"connected":false,"port":"COM6","fix":false,
+                      "port_error":"串口 COM6 已打开，但 5 s 内没有收到任何数据：检查波特率/接线"}}""")
+            .asJsonObject
+        val text = GatewayFormat.statusSummary(opened)
+        assertTrue(text, text.contains("串口开着但没数据"))
+        assertTrue(text, text.contains("5 s 内没有收到任何数据"))
+        assertTrue(
+            "先说结论再说原因：原因要排在端口/读数之前",
+            text.indexOf("串口开着但没数据") < text.indexOf("端口 COM6"),
+        )
+
+        // 没有原因（真没连）时不加这句，否则会把「没插」说成「口开着」。
+        val unplugged = JsonParser.parseString(
+            """{"gnss":{"connected":false,"port":"COM6","fix":false}}""").asJsonObject
+        assertFalse(
+            GatewayFormat.statusSummary(unplugged),
+            GatewayFormat.statusSummary(unplugged).contains("串口开着但没数据"),
+        )
+
+        // 已连接时旧原因不占位：自愈之后不该继续吓人。
+        val healed = JsonParser.parseString(
+            """{"gnss":{"connected":true,"fix":true,"port":"COM6",
+                      "port_error":"旧的串口错误"}}""").asJsonObject
+        assertFalse(GatewayFormat.statusSummary(healed),
+            GatewayFormat.statusSummary(healed).contains("旧的串口错误"))
+
+        // HUD 那条「硬件行」走 hardwareSummary（LinkLine 直接转述它），
+        // 不是 statusSummary：同一个原因必须也出现在这条入口上。
+        val hud = GatewayFormat.hardwareSummary(opened)
+        assertTrue(hud, hud.contains("串口开着但没数据"))
+        assertTrue(hud, hud.contains("5 s 内没有收到任何数据"))
+        assertFalse(hud, hud.contains("站址"))  // 硬件行不携带站址坐标口径
+    }
+
+    @Test
+    fun statusSummaryShowsReconnectLastErrorAndTruncatesIt() {
+        // 重连只报「第 N 次」等于让用户猜为什么一直连不上（与桌面一句话版同口径）。
+        val json = JsonParser.parseString(
+            """{"sdr":{"connected":false,
+                      "reconnect":{"enabled":true,"attempts":3,"next_retry_in_s":2.0,
+                                  "last_error":"OSError: [Errno 13] Access is denied"}}}""")
+            .asJsonObject
+        val text = GatewayFormat.statusSummary(json)
+        assertTrue(text, text.contains("自动重连第 3 次（2s 后）"))
+        assertTrue(text, text.contains("最近错误：OSError"))
+        assertTrue(text, text.contains("Access is denied"))
+
+        // 长原因截断但保留开头：不能把整段堆进一行。
+        val long = "X".repeat(200)
+        val truncated = GatewayFormat.statusSummary(
+            JsonParser.parseString(
+                """{"sdr":{"connected":false,
+                          "reconnect":{"enabled":true,"attempts":1,"last_error":"$long"}}}""")
+                .asJsonObject,
+        )
+        assertTrue(truncated, truncated.contains("…"))
+        assertFalse(truncated, truncated.contains("X".repeat(100)))
+
+        // 只有原因、没有次数时也要报：head 退成「等待重连」，原因不能丢。
+        val onlyError = GatewayFormat.statusSummary(
+            JsonParser.parseString(
+                """{"sdr":{"connected":false,
+                          "reconnect":{"enabled":true,"last_error":"TimeoutError: 打开超时"}}}""")
+                .asJsonObject,
+        )
+        assertTrue(onlyError, onlyError.contains("等待重连"))
+        assertTrue(onlyError, onlyError.contains("TimeoutError"))
+
+        // HUD 硬件行同一口径：重连原因不能只在「完整状态行」里有。
+        val hud = GatewayFormat.hardwareSummary(
+            JsonParser.parseString(
+                """{"sdr":{"connected":false,
+                          "reconnect":{"enabled":true,"attempts":3,
+                                      "last_error":"OSError: 设备被占用"}}}""")
+                .asJsonObject,
+        )
+        assertTrue(hud, hud.contains("自动重连第 3 次"))
+        assertTrue(hud, hud.contains("最近错误：OSError"))
+    }
+
+    @Test
+    fun statusSummarySaysStoppedInsteadOfStillRetrying() {
+        // 达到重试上限后 supervisor 写 stopped_reason；此时再写「第 N 次 / N s 后」
+        // 会被读成「它还在试」。桌面一句话版与手机设置页已按「重连已停（原因）」，
+        // 头显摘要必须同口径。
+        val json = JsonParser.parseString(
+            """{"sdr":{"connected":false,
+                      "reconnect":{"enabled":true,"attempts":5,"next_retry_in_s":8.0,
+                                  "stopped_reason":"达到重试上限（5 次）",
+                                  "last_error":"OSError: [Errno 13] Access is denied"}}}""")
+            .asJsonObject
+        val text = GatewayFormat.statusSummary(json)
+        assertTrue(text, text.contains("重连已停（达到重试上限（5 次））"))
+        assertFalse(text, text.contains("自动重连第"))
+        assertFalse(text, text.contains("s 后"))
+
+        // HUD 硬件行同一口径：不能只在完整状态行里说停。
+        val hud = GatewayFormat.hardwareSummary(json)
+        assertTrue(hud, hud.contains("重连已停（达到重试上限（5 次））"))
+        assertFalse(hud, hud.contains("自动重连第"))
+
+        // 空白 stopped_reason 不能当成「已停」，仍按在等写。
+        val blank = JsonParser.parseString(
+            """{"sdr":{"connected":false,
+                      "reconnect":{"enabled":true,"attempts":2,
+                                  "next_retry_in_s":3.0,"stopped_reason":"   "}}}""")
+            .asJsonObject
+        val blankText = GatewayFormat.statusSummary(blank)
+        assertTrue(blankText, blankText.contains("自动重连第 2 次"))
+    }
+
+    @Test
     fun statusSummaryTreatsMalformedOrMissingFieldsAsUnknown() {
         val malformed = JsonParser.parseString(
-            """{"sdr":{"connected":"true","stalled":1,
+            """{"sdr":{"connected":"true","stalled":1,"data_age_s":"6",
                       "rtl_tcp":{"host":7,"port":"1234"},
                       "lease_active":"true","lease":[]},
                "gnss":{"connected":1,"fix":"true","satellites":"8",
-                       "hdop":"0.8","last_update_utc":false},
+                       "hdop":"0.8","last_update_utc":false,
+                       "fix_age_s":"1.5"},
                "missing":["gnss"]}""").asJsonObject
         val text = GatewayFormat.statusSummary(malformed)
         assertTrue(text, text.contains("SDR —"))
@@ -2911,6 +3523,10 @@ class GatewayControllerTest {
         assertTrue(text, text.contains("租约 —"))
         assertTrue(text, text.contains("GNSS —"))
         assertTrue(text, text.contains("缺项 gnss"))
+        assertFalse("字符串年龄不是年龄，不能写「距上次数据 6 s」",
+            text.contains("距上次数据"))
+        assertFalse("字符串年龄不能写成「定位 1.5 s 前」",
+            text.contains("定位 1.5"))
         assertFalse(text, text.contains("在线"))
         assertFalse(text, text.contains("已定位"))
 
@@ -2945,7 +3561,7 @@ class GatewayControllerTest {
         c.pair()
 
         c.refreshStatus()
-        assertEquals("桌面状态：站址 45.00, 120.00 · SDR — · rtl_tcp — · 租约 —"
+        assertEquals("桌面状态：站址 45.00, 120.00（GNSS） · SDR — · rtl_tcp — · 租约 —"
                 + " · GNSS — · 缺项 sdr",
             c.state.statusText)
         assertEquals("桌面状态已更新", c.state.status)

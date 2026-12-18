@@ -106,6 +106,18 @@ sudo apt-get install -y qt6-base-dev qt6-base-dev-tools qt6-multimedia-dev \
     librtlsdr-dev cmake build-essential
 ```
 
+macOS（Apple Silicon，Homebrew；2026-12-18 实测 Qt 6.12.1 + librtlsdr 2.0.3 编译启动通过）：
+```bash
+brew install qtbase qtmultimedia qttools pkg-config librtlsdr
+cmake -S . -B build -DCMAKE_PREFIX_PATH="$(brew --prefix)"
+cmake --build build --target mbdsdr -j"$(sysctl -n hw.ncpu)"
+./build/mbdsdr      # 启动后 ControlHub 在 127.0.0.1:50732（/status 可查）
+```
+macOS 上没装 librtlsdr 时自动编译 no-RTL stub；真机 RTL-SDR 需 `brew install librtlsdr`。
+macOS 适配点：`SOCK_CLOEXEC`/`MSG_NOSIGNAL` 缺失改为 `FD_CLOEXEC` + `SO_NOSIGPIPE`；
+`heap_probe` 走 Mach `task_info` 取 RSS；clang 下 Qt 对象声明用花括号初始化避免
+most vexing parse；字体栈按平台优先（PingFang SC / Menlo）。完整 ctest 套件尚未在 macOS 上跑过。
+
 ## 构建与运行
 
 ```bash

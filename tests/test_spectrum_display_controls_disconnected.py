@@ -58,7 +58,8 @@ def _interactive(widget):
 def test_display_items_enabled_but_dsp_disabled_when_disconnected(panel):
     display = (panel._palette_combo, panel._wf_smooth_chk, panel._peak_chk,
                panel._peak_spin, panel._maxhold_chk, panel._minhold_chk,
-               panel._bookmark_chk, panel._bandplan_chk, panel._auto_db_chk)
+               panel._hold_decay_combo, panel._bookmark_chk, panel._bandplan_chk,
+               panel._auto_db_chk)
     dsp = (panel._win_combo, panel._fft_combo, panel._avg_combo,
            panel._perf_combo, panel._tune_mode_btn)
 
@@ -80,13 +81,16 @@ def test_display_items_enabled_but_dsp_disabled_when_disconnected(panel):
 
 
 def test_more_menu_is_not_mostly_gray_when_disconnected(panel):
-    """「更多」菜单里 9 个可交互控件可用（调色板 1 + 开关 7 + 峰值门 1）。"""
+    """「更多」菜单里 10 个可交互控件可用（调色板 1 + 开关 7 + 两个旋钮）。
+
+    2026-12-12 加「保持衰减」旋钮后：行数 10 → 11，可用控件 9 → 10。
+    """
     rows = [a.defaultWidget() for a in panel._more_menu.actions()
             if a.defaultWidget() is not None]
-    assert len(rows) == 10, "菜单行数变了，请同步更新本用例的期望"
+    assert len(rows) == 11, "菜单行数变了，请同步更新本用例的期望"
     enabled = [(w, r) for r in rows for w in _interactive(r) if w.isEnabled()]
-    assert len(enabled) == 9, (
-        f"断连时菜单可用控件应为 9 个，实际 {len(enabled)}："
+    assert len(enabled) == 10, (
+        f"断连时菜单可用控件应为 10 个，实际 {len(enabled)}："
         f"{[type(w).__name__ for w, _ in enabled]}")
 
 

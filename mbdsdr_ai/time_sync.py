@@ -12,10 +12,13 @@ NTP 校时：查询 NTP 服务器，返回本地时钟偏差。
     查看当前模拟时间相对真实时间的偏移，供 UI 显示"你穿越了多久"。
 """
 from __future__ import annotations
+import logging
 import socket
 import struct
 import time
 from typing import Dict
+
+logger = logging.getLogger(__name__)
 
 
 # NTP 时间戳：1900-01-01 到 1970-01-01 的秒数
@@ -73,6 +76,9 @@ def ntp_offset(server: str = "ntp.aliyun.com", port: int = 123, timeout: float =
         s.close()
         t1 = time.time()  # 收到后本地时间
     except Exception as e:
+        # NTP 不可达照旧如实回 reachable=False，debug 留服务器与超时配置
+        logger.debug("NTP 授时请求失败（%s:%s, timeout=%s）: %s",
+                     server, port, timeout, e)
         return {"ntp_server": server, "reachable": False, "error": str(e)}
 
     # NTP 传输时间戳（Transmit Timestamp）在字节 40-47 = 32bit 字 #10/#11。

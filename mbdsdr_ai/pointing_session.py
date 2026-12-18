@@ -16,12 +16,15 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, Mapping, Optional
 
 from .sky_pointing_pipeline import SolveOutcome
+
+logger = logging.getLogger(__name__)
 
 
 class PointingStage(str, Enum):
@@ -159,6 +162,7 @@ class PointingSession:
                                                  self._request.el_deg),
                               "coarse_point")
         except Exception as exc:
+            logger.debug("云台粗指向回调失败，已写入 FAILED 快照: %s", exc)
             return self._callback_failed("coarse_point", exc)
         if result.get("dispatched") is not True:
             return self._set(PointingStage.FAILED, "云台未确认执行粗指向指令",
@@ -176,6 +180,7 @@ class PointingSession:
         try:
             caps = _mapping(self._mount_capabilities(), "mount_capabilities")
         except Exception as exc:
+            logger.debug("读取赤道仪能力回调失败，已写入 FAILED 快照: %s", exc)
             return self._callback_failed("mount_capabilities", exc)
         if caps.get("can_slew_radec") is not True:
             return self._set(PointingStage.FAILED,
@@ -186,6 +191,7 @@ class PointingSession:
             result = _mapping(self._fine_slew(self._request.ra_hours,
                                               self._request.dec_deg), "fine_slew")
         except Exception as exc:
+            logger.debug("赤道仪精调回调失败，已写入 FAILED 快照: %s", exc)
             return self._callback_failed("fine_slew", exc)
         if result.get("dispatched") is not True and result.get("ok") is not True:
             return self._set(PointingStage.FAILED, "赤道仪未确认执行精调指令",
@@ -214,6 +220,7 @@ class PointingSession:
         try:
             result = _mapping(self._abort(), "abort")
         except Exception as exc:
+            logger.debug("Abort 回调失败，设备可能仍在运动，已写入 FAILED 快照: %s", exc)
             return self._set(PointingStage.FAILED,
                              f"Abort 调用失败，设备可能仍在运动：{exc}",
                              error="abort_failed")
@@ -235,6 +242,7 @@ class PointingSession:
         try:
             status = _mapping(self._coarse_status(), "coarse_status")
         except Exception as exc:
+            logger.debug("读取粗指向状态回调失败，已写入 FAILED 快照: %s", exc)
             return self._callback_failed("coarse_status", exc)
         if status.get("aligned") is True and status.get("pose_valid") is True:
             return self._set(PointingStage.AWAIT_FINE_APPROVAL,
@@ -255,6 +263,7 @@ class PointingSession:
         try:
             status = _mapping(self._fine_status(), "fine_status")
         except Exception as exc:
+            logger.debug("读取精调状态回调失败，已写入 FAILED 快照: %s", exc)
             return self._callback_failed("fine_status", exc)
         if status.get("slewing") is False:
             self._verification_started = False
@@ -278,6 +287,7 @@ class PointingSession:
         try:
             outcome = self._verify()
         except Exception as exc:
+            logger.debug("图像解算回调异常，已写入 FAILED 快照: %s", exc)
             return self._set(PointingStage.FAILED, f"图像解算异常：{exc}",
                              error="solver_exception",
                              target_name=self._request.target_name)

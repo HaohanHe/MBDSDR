@@ -16,10 +16,13 @@ RTKLIB 上游仅作技术参考与致谢，本仓未包含其源代码。
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 # ============================================================
 # 常量 —— 逐字抄自 RTKLIB
@@ -221,6 +224,9 @@ class RTCM3Decoder:
             try:
                 msg = self._decode_frame(frame)
             except Exception as exc:  # pragma: no cover - 容错
+                # 解不出仍回一条 supported=False（带类型与原因），不丢帧也不冒充解码
+                logger.debug("RTCM3 帧解码失败（type=%s, %d 字节）: %s",
+                             frame.msg_type, len(frame.payload), exc)
                 msg = {"type": frame.msg_type, "supported": False,
                        "error": f"{type(exc).__name__}: {exc}"}
             out.append(msg)

@@ -21,10 +21,13 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Callable, Dict, List, Optional
 
 from .sat_illumination import optical_visibility
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["identify_satellites", "visible_satellites"]
 
@@ -159,6 +162,8 @@ def identify_satellites(
         raw = fn(lat, lon, **kwargs)
         states = [] if raw is None else list(raw)
     except Exception as exc:  # noqa: BLE001 - 失败原因原样交给调用方
+        # 算不出来 ≠ 视场里没有卫星：reason 字段已带原因，日志补同一份
+        logger.debug("sky_satellites 卫星位置计算失败: %s", exc)
         return {
             "matched": False,
             "satellites": [],

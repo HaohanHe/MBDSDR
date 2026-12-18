@@ -33,15 +33,21 @@ MBDSDR - GNSS 授时 → SigMF captures 对齐（时空链路时间基准）
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Callable, Iterable, Optional
 
+logger = logging.getLogger(__name__)
+
 try:
     from .serial_gnss import NMEAParser
-except Exception:  # pragma: no cover - 包外直接运行时降级
+except Exception as exc:  # pragma: no cover - 包外直接运行时降级
+    # 包内导入失败 → 试扁平导入；两路都失败才置 None（解析器缺失，后续按无 GNSS 处理）
+    logger.debug("gnss_timestamps 包内导入 NMEAParser 失败，改试扁平导入: %s", exc)
     try:
         from serial_gnss import NMEAParser  # type: ignore
-    except Exception:
+    except Exception as exc2:
+        logger.debug("gnss_timestamps 扁平导入 NMEAParser 也失败（置 None）: %s", exc2)
         NMEAParser = None  # type: ignore
 
 

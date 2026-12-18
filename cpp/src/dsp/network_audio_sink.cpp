@@ -57,6 +57,7 @@ inline bool socketBrokenPipe(int e) {
 inline bool socketConnReset(int e) { return e == WSAECONNRESET; }
 constexpr int kSocketCloexec = 0;    // no SOCK_CLOEXEC on Winsock
 constexpr int kMsgNoSignal   = 0;    // Winsock never raises SIGPIPE
+inline void prepareSocketFd(int) {}  // no-op on Winsock
 constexpr int kShutBoth      = SD_BOTH;   // POSIX kShutBoth
 inline void ensureSocketStack() {
     static std::once_flag once;
@@ -111,8 +112,21 @@ inline bool socketInterrupted(int e) { return e == EINTR; }
 inline bool socketTimedOut(int) { return false; }  // POSIX timeout -> EAGAIN
 inline bool socketBrokenPipe(int e) { return e == EPIPE; }
 inline bool socketConnReset(int e) { return e == ECONNRESET; }
+#ifdef __APPLE__
+// macOS 没有 SOCK_CLOEXEC / MSG_NOSIGNAL：socket() 后补 FD_CLOEXEC + SO_NOSIGPIPE。
+constexpr int kSocketCloexec = 0;
+constexpr int kMsgNoSignal   = 0;
+inline void prepareSocketFd(int s) {
+    if (s < 0) return;
+    ::fcntl(s, F_SETFD, FD_CLOEXEC);
+    int one = 1;
+    ::setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+}
+#else
 constexpr int kSocketCloexec = SOCK_CLOEXEC;
 constexpr int kMsgNoSignal   = MSG_NOSIGNAL;
+inline void prepareSocketFd(int) {}
+#endif
 constexpr int kShutBoth      = SHUT_RDWR;
 inline void ensureSocketStack() {}
 
@@ -170,6 +184,7 @@ bool NetworkAudioSink::start(const std::string& host, uint16_t port,
                                socketErrText(lastSocketErr()));
             return false;
         }
+        prepareSocketFd(fd);
         sockaddr_in dst{};
         dst.sin_family = AF_INET;
         dst.sin_port = htons(port);
@@ -199,6 +214,7 @@ bool NetworkAudioSink::start(const std::string& host, uint16_t port,
                                socketErrText(lastSocketErr()));
             return false;
         }
+        prepareSocketFd(lfd);
         int one = 1;
 #ifdef _WIN32
         // Winsock SO_REUSEADDR would let a second ACTIVE listener bind the same

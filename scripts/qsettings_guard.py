@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import importlib.abc
 import importlib.util
+import logging
 import os
 import sys
 import tempfile
@@ -36,6 +37,8 @@ import threading
 import traceback
 
 import guard_common
+
+logger = logging.getLogger(__name__)
 
 _RECORDS = []
 _PRINTED = set()
@@ -82,8 +85,9 @@ def _append_log(rec):
                 "op": rec["op"], "key": rec["key"], "store": rec["store"],
                 "stack": "".join(rec["stack"][-6:]),
             }, ensure_ascii=False) + "\n")
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as e:  # noqa: BLE001
+        # 哨兵自己的落盘失败不能影响被测脚本，但必须留痕（否则「没记录」被当成「没写」）
+        logger.debug("qsettings_guard 写审计日志失败（记录丢弃）: %s", e)
 
 
 def _caller():
@@ -98,7 +102,9 @@ def _caller():
 def _note(instance, op, args):
     try:
         store = instance.fileName()
-    except Exception:  # noqa: BLE001 - 悬空包装器仍要记账
+    except Exception as e:  # noqa: BLE001 - 悬空包装器仍要记账
+        # 拿不到 store 名时按「不可用」记账（仍会输出该条写入证据），原因留痕
+        logger.debug("qsettings_guard fileName() 不可用，按 <unavailable> 记账: %s", e)
         store = "<unavailable>"
     if _is_temp(store):
         return
@@ -150,7 +156,9 @@ def install():
             if os.environ.get("MBDSDR_QS_GUARD_BLOCK") == "1":
                 try:
                     blocked = not _is_temp(self.fileName())
-                except Exception:  # noqa: BLE001
+                except Exception as e:  # noqa: BLE001
+                    # 判断不了是不是临时 store 时按「真实存储」拦下（宁可少写不可误写）
+                    logger.debug("qsettings_guard 判定 store 是否临时失败，按真实存储拦截: %s", e)
                     blocked = True
                 if blocked:
                     return None
@@ -249,7 +257,10 @@ def install_isolation():
         try:
             if getattr(mod, "QSettings", None) is _Base:
                 setattr(mod, "QSettings", IsolatedQSettings)
-        except Exception:  # noqa: BLE001 - 只读模块/代理对象跳过
+        except Exception as e:  # noqa: BLE001 - 只读模块/代理对象跳过
+            # 某个模块换不掉符号只影响它的隔离覆盖，留痕说明是哪个模块
+            logger.debug("qsettings_guard 替换模块 %s 的 QSettings 失败: %s",
+                         getattr(mod, "__name__", "?"), e)
             continue
     return True
 
@@ -284,8 +295,9 @@ class _QtCoreHook(importlib.abc.MetaPathFinder):
             try:
                 install()
                 install_isolation()
-            except Exception:  # noqa: BLE001 - 受害的只是取证，不拖垮脚本
-                pass
+            except Exception as e:  # noqa: BLE001 - 受害的只是取证，不拖垮脚本
+                # 钩子装不上时被测脚本会直连真实 QSettings：必须留痕，不能静默
+                logger.debug("qsettings_guard 导入钩子安装失败（隔离未生效）: %s", e)
 
         loader.exec_module = exec_module
         loader._mbdsdr_qhook = True

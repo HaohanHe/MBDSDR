@@ -21,6 +21,7 @@
 只读源码文本，不启动 Qt、不改 UI。
 """
 import os
+import re
 import subprocess
 import sys
 
@@ -231,6 +232,44 @@ def test_counterexample_renamed_settings_group_turns_red(
     assert any("天文观测" in p for p in problems), problems
 
 
+def test_settings_nav_paths_check_item_names_not_only_groups(worktree_source):
+    """第三段（设置 → 分组 → 项）也必须对得上真实行标题，不能只看分组。
+
+    反证力来自「不是空转」：现存三条三段路径（`adsb_panel.py:90`、
+    `rf_sky_view.py:4539/7420`）里的项名必须真被核过并判 ok——若核验器把
+    ``item_ok`` 恒置 True，下面的错别字反证就红不了。
+    """
+    _problems, _deferred, rows = chp.check_settings_nav_paths()
+    deep = [r for r in rows if len(r["chain"]) >= 3]
+    assert deep, "扫不到任何三段路径，项名核验等于空转"
+    for r in deep:
+        if r["ok"]:
+            assert r["item_ok"], f"项名核不过：{r['origin']}:{r['line']} {r['chain']}"
+    labels = chp.rendered_setting_labels()
+    assert "观测地点纬度" in labels.get("天文观测", ()), (
+        f"节→行标题解析失败：{labels}")
+
+
+def test_counterexample_typo_in_settings_item_turns_red():
+    """反证③：分组对、项名写错一个字 → 必须红并列出该组真实行标题。"""
+    problems, _deferred, rows = chp.check_settings_nav_paths([
+        ("desktop/adsb_panel.py", 90,
+         "请在「设置 → 天文观测 → 观测地点纬经度」填写")])
+    assert len(rows) == 1 and rows[0]["item"] == "观测地点纬经度", rows
+    assert problems and "观测地点纬经度" in problems[0], problems
+    assert "观测地点纬度" in problems[0], (
+        f"报错必须列出该组真实行标题，实际：{problems[0]}")
+
+
+def test_counterexample_item_under_wrong_group_turns_red():
+    """反证④：项名真实但挂错分组 → 红，并指出去哪一组。"""
+    problems, _deferred, _rows = chp.check_settings_nav_paths([
+        ("desktop/adsb_panel.py", 90,
+         "请在「设置 → 数据与操作 → 观测地点纬度」填写")])
+    assert problems, "项名真实但分组错，必须红"
+    assert "该项在「天文观测」下" in problems[0], problems[0]
+
+
 def test_old_group_mentioned_outside_a_path_is_not_reported():
     """结构判据：不是「设置 → X」链的同名提及不算路径，不误报。
 
@@ -241,3 +280,29 @@ def test_old_group_mentioned_outside_a_path_is_not_reported():
         ("mbdsdr_ai/error_catalog.py", 175,
          "在「设置」页「卫星与多普勒」核对「观测地点纬度」「观测地点经度」")])
     assert rows == [] and problems == [], (rows, problems)
+
+
+def _row_is_clean(row):
+    return bool(row["ok"]) and bool(row["item_ok"])
+
+
+def test_deferred_list_self_invalidates(worktree_source):
+    """延迟表不能变成静默白名单：原因要有据、条目要会过期。
+
+    延迟（``_SCAN_DEFERRED``）的设计是「归他线/禁改，只报告不进闸门」，最怕
+    的是：他线改完了、文案已经对得上，条目还挂在那里——那时它就退化成
+    谁也不会再看的白名单。所以这条测试对每条延迟硬性要求两件事：
+      1. 原因里指到一份**仍存在**的登记单（不是「反正别人在改」）；
+      2. 该文件现在**确实还有**对不上的路径；全对上了就说明延迟过期，必须删。
+    """
+    _problems, _deferred, rows = chp.check_settings_nav_paths()
+    assert chp._SCAN_DEFERRED, "延迟表被清空时应同步删掉本用例，别留空转断言"
+    for origin, reason in chp._SCAN_DEFERRED.items():
+        m = re.search(r"docs/pending-patches/[^\s）)]+\.md", reason)
+        assert m, f"{origin} 的延迟原因没指向登记单：{reason}"
+        assert os.path.exists(os.path.join(_ROOT, m.group(0))), (
+            f"{origin} 的登记单不存在：{m.group(0)}")
+        stale = [r for r in rows if r["origin"] == origin and not _row_is_clean(r)]
+        assert stale, (
+            f"{origin} 还在延迟表里，但它的设置路径现在全部对得上——"
+            "请把该条从 _SCAN_DEFERRED 删掉（延迟表不是白名单）")

@@ -30,6 +30,7 @@ import os
 import sys
 import time
 import json
+import inspect
 import threading
 import numpy as np
 from datetime import datetime, timezone
@@ -43,6 +44,7 @@ from . import doppler_link
 from .sdr_backend import SDRBackendManager
 from .sdr_status import (SDRStatus, format_sample_rate,
                          DEFAULT_SAMPLE_RATE_HZ)
+from .squelch import margin_threshold_db
 from .spectrum_processor import SpectrumProcessor
 from .dsp import front_end, demodulate, DCBlocker, IQCalibrator, compute_snr, estimate_bandwidth, wfm_broadcast_demod, rds_decode_from_wfm, audio_to_playback
 from .audio_out import AudioPlayer
@@ -376,7 +378,8 @@ def register_sdr_tools(agent):
                     post_s=float(args.get("post_s", 5)),
                     gain_db=(None if args.get("gain_db") is None
                              else float(args.get("gain_db"))),
-                    link_index=int(args.get("link_index", 0)))
+                    link_index=(None if args.get("link_index") is None
+                                else int(args.get("link_index"))))
                 return ToolResult(success=True,
                                   content="过境计划（未触达硬件）：\n" +
                                   _json.dumps(plan, ensure_ascii=False, indent=2),
@@ -415,7 +418,9 @@ def register_sdr_tools(agent):
         description=(
             "卫星过境捕获会话：action=plan 生成纯计划（显式 Unix UTC AOS/LOS、"
             "产物路径、目录频点）；run 对已连接 SDR 执行准备/多普勒跟踪/IQ录制/"
-            "解码/LOS收尾。执行必须显式站址。无硬件明确失败；APT IQ→音频缺口"
+            "解码/LOS收尾。执行必须显式站址。多下行卫星必须显式给 link_index，"
+            "未给就返回 multiple_links 并列出候选（不默认取第一条）。"
+            "无硬件明确失败；APT IQ→音频缺口"
             "和未支持解码明确降级。不会自动连接设备、不发射、不伪造样本。"),
         parameters={
             "type": "object",
@@ -428,7 +433,11 @@ def register_sdr_tools(agent):
                 "mode": {"type": "string", "enum": ["apt", "sstv", "nfm", "raw", "lrpt"]},
                 "sample_rate_hz": {"type": "number"},
                 "prepare_s": {"type": "number"}, "post_s": {"type": "number"},
-                "gain_db": {"type": "number"}, "link_index": {"type": "integer"},
+                "gain_db": {"type": "number"},
+                "link_index": {
+                    "type": "integer",
+                    "description": "多下行卫星必填：所选公开下行的下标（0 起）",
+                },
                 "plan": {"type": "object"}, "audio_path": {"type": "string"},
                 "latitude": {"type": "number"}, "longitude": {"type": "number"},
                 "altitude_km": {"type": "number"},
@@ -645,7 +654,7 @@ def register_sdr_tools(agent):
         name="sdr_list_devices",
         description="枚举所有可用 SDR 设备（类型/频率范围/采样率范围/最大增益/连接状态）。连接前第一步；列表为空即本机无可用硬件——如实空态，不要虚构设备。返回的 device_id 供 sdr_connect / sdr_switch_device 使用。",
         parameters={"type": "object", "properties": {}, "required": []},
-        handler=lambda args: ToolResult(success=True, content=json.dumps(mgr.list_devices(), ensure_ascii=False, indent=2)),
+        handler=lambda args: _tool_list_devices(mgr, args),
         category="sdr_device",
     )
 
@@ -665,9 +674,12 @@ def register_sdr_tools(agent):
 
     agent.tool_registry.register(
         name="sdr_status",
-        description="查询当前 SDR 设备完整状态（连接状态/频率/采样率/增益/AGC/解调模式/RSSI/SNR/录音状态/温度）。前置条件: 无（未连接也可查询）。失败恢复: 未连接时返回未连接状态而非报错。能力边界: 只读查询，不改变任何设备状态; 任何操作前不确定设备状态时，先用它确认。",
+        description="查询当前 SDR 设备完整状态（连接状态/频率/采样率/硬件带宽/增益/AGC/解调模式/RSSI/SNR/录音状态/温度/链路健康/重连次数/丢样与欠读）。前置条件: 无（未连接也可查询）。失败恢复: 未连接时返回未连接状态而非报错。能力边界: 只读查询，不改变任何设备状态; 任何操作前不确定设备状态时，先用它确认。",
         parameters={"type": "object", "properties": {}, "required": []},
-        handler=lambda args: ToolResult(success=True, content=_format_status(mgr.get_status())),
+        handler=lambda args: ToolResult(
+            success=True,
+            content=_format_status(mgr.get_status(), _absent_device_reason(mgr),
+                                   _active_device_label(mgr))),
         category="sdr_device",
     )
 
@@ -708,9 +720,15 @@ def register_sdr_tools(agent):
                               content="频率设置失败：当前无连接设备，请先 sdr_connect 或 sdr_open_iq_file")
         # 只调一次 set_frequency（原实现 success 与 content 条件各调一次，重复副作用）
         ok = b.set_frequency(args["frequency_hz"])
-        return ToolResult(success=bool(ok),
-                          content=(f"频率已设置: {args['frequency_hz']/1e6:.3f} MHz"
-                                   if ok else "频率设置失败（超出设备范围）"))
+        if ok:
+            return ToolResult(
+                success=True,
+                content=f"频率已设置: {args['frequency_hz']/1e6:.3f} MHz")
+        # 原因取自后端（越界会带设备真实上下限；下发失败会带异常），
+        # 不再写死「超出设备范围」——那会把总线错误/回滚说成越界（审计 F13）。
+        return ToolResult(
+            success=False,
+            content=f"频率设置失败：{_setter_refusal_reason(b, '频率')}")
 
     agent.tool_registry.register(
         name="sdr_set_frequency",
@@ -728,7 +746,7 @@ def register_sdr_tools(agent):
 
     agent.tool_registry.register(
         name="sdr_get_frequency",
-        description="查询当前接收频率。返回中心频率 Hz 和 MHz。前置条件: 设备已连接或已打开 IQ 文件; 未连接时返回调用错误而非虚构频率值，先 sdr_connect 再查。能力边界: 只读查询，不改变任何设备状态。",
+        description="查询当前接收频率。返回中心频率 Hz 和 MHz，并注明读数来源（请求值未回执 / 设备回读 / 文件元数据 / 默认值）。前置条件: 设备已连接或已打开 IQ 文件; 未连接时返回调用错误而非虚构频率值，先 sdr_connect 再查。能力边界: 只读查询，不改变任何设备状态。",
         parameters={"type": "object", "properties": {}, "required": []},
         handler=lambda args: _get_frequency_result(mgr),
         category="sdr_frequency",
@@ -744,9 +762,14 @@ def register_sdr_tools(agent):
             return ToolResult(success=False, content=reason,
                               error="device_session_locked")
         ok = b.set_sample_rate(args["sample_rate_hz"])
-        return ToolResult(success=bool(ok),
-                          content=(f"采样率已设置: {_fmt_sample_rate(args['sample_rate_hz'])}"
-                                   if ok else "采样率设置失败"))
+        if ok:
+            return ToolResult(
+                success=True,
+                content=f"采样率已设置: {_fmt_sample_rate(args['sample_rate_hz'])}")
+        # 后端会把「不在支持档位/下发失败」写进 status.error；照它说，别只写「失败」。
+        return ToolResult(
+            success=False,
+            content=f"采样率设置失败：{_setter_refusal_reason(b, '采样率')}")
 
     agent.tool_registry.register(
         name="sdr_set_sample_rate",
@@ -777,12 +800,15 @@ def register_sdr_tools(agent):
             return ToolResult(success=False, content=reason,
                               error="device_session_locked")
         ok = getattr(b, method_name)(value)
+        if ok:
+            return ToolResult(success=True, content=ok_msg)
+        label = _SESSION_WRITE_LABELS.get(method_name, "设备参数")
+        # 「未提供底层原因」是旧文案里的假话：后端失败时会把原因写进
+        # status.error（越界/不支持/下发异常），这里必须把它读出来。
         return ToolResult(
-            success=bool(ok),
-            content=ok_msg if ok else user_message(
-                "handler_error", tool=method_name,
-                detail="后端 setter 返回 False（未提供底层原因）"),
-            error="" if ok else "handler_error")
+            success=False,
+            content=f"{label}设置失败：{_setter_refusal_reason(b, label)}",
+            error="handler_error")
 
     def _set_bandwidth_h(args):
         from .modes_defaults import check_bandwidth
@@ -810,11 +836,10 @@ def register_sdr_tools(agent):
                  else check_bandwidth(mode, bandwidth))
         ok = bool(b.set_bandwidth(bandwidth))
         if not ok:
+            # 同 `_guard_backend_set`：原因来自后端 status.error，不写「未提供底层原因」。
             return ToolResult(
                 success=False,
-                content=user_message(
-                    "handler_error", tool="set_bandwidth",
-                    detail="后端 setter 返回 False（未提供底层原因）"),
+                content=f"带宽设置失败：{_setter_refusal_reason(b, '带宽')}",
                 error="handler_error")
         content = (f"带宽已设置: {bandwidth:g} Hz（自动）" if bandwidth == 0
                    else f"带宽已设置: {bandwidth:g} Hz")
@@ -896,8 +921,18 @@ def register_sdr_tools(agent):
                               content="解调模式设置失败：当前无连接设备，请先 sdr_connect 或 sdr_open_iq_file")
         mode = args["mode"]
         ok = b.set_demod(mode)
-        return ToolResult(success=bool(ok),
-                          content=f"解调模式已设置: {mode.upper()}" if ok else f"不支持的解调模式: {mode}")
+        if ok:
+            return ToolResult(success=True, content=f"解调模式已设置: {mode.upper()}")
+        # 后端对非法模式直接返回 False、不写 status.error；此时「不支持」是已知事实，
+        # 但仍要把合法清单给出，别让用户猜。后端若写了原因（例如接收链重建失败）就照它说。
+        detail = str(getattr(getattr(b, "status", None), "error", "") or "").strip()
+        if detail:
+            return ToolResult(
+                success=False, content=f"解调模式设置失败：{detail}")
+        return ToolResult(
+            success=False,
+            content=(f"不支持的解调模式: {mode}"
+                     "（可用: FM/AM/SSB/LSB/USB/CW/NFM/WFM/RAW/DIG）"))
 
     agent.tool_registry.register(
         name="sdr_set_demod",
@@ -1395,7 +1430,9 @@ def register_sdr_tools(agent):
         name="sdr_recordings_list",
         description="列出所有历史录制文件。包括文件名、格式、时长、大小、采样率、中心频率、录制时间。用于回放或后续分析。"
                     "前置条件: 无（任意时刻可查）。"
-                    "失败恢复: 录制目录不存在时返回空列表/无文件提示而非报错——表示尚无录制文件。"
+                    "失败恢复: 录制目录不存在时返回'没有录制文件'而非报错——表示尚无录制；"
+                    "目录存在但读不出来（权限）时回`错误:`并带原因，不拿空列表冒充「没有录制」。"
+                    "单个文件的 sidecar 损坏/文件属性读不到只影响该条目（meta_error/error 字段），不拖垮整份列表。"
                     "能力边界: 只读列表，不删除文件; 打开某个文件请用 sdr_open_iq_file。",
         parameters={
             "type": "object",
@@ -1779,7 +1816,7 @@ def register_sdr_tools(agent):
 
     agent.tool_registry.register(
         name="sdr_get_gps",
-        description="获取当前 GPS 定位信息。包括经纬度、海拔、速度、航向、卫星数、HDOP、定位质量、UTC 时间。需要设备带 GPS 模块（自研 ai-sdr Mini 带 ATGM336H 北斗/GPS 双模）。",
+        description="获取当前 GPS 定位信息。包括经纬度、海拔（GGA 的 MSL 口径，非椭球高）、速度、航向、卫星数、HDOP、定位质量、UTC 时间。需要设备带 GPS 模块（自研 ai-sdr Mini 带 ATGM336H 北斗/GPS 双模）。",
         parameters={"type": "object", "properties": {}, "required": []},
         handler=lambda args: ToolResult(success=True, content=_get_gps(mgr)),
         category="sdr_location",
@@ -1787,7 +1824,7 @@ def register_sdr_tools(agent):
 
     agent.tool_registry.register(
         name="sdr_get_imu",
-        description="获取当前 IMU 姿态信息。包括加速度计(XYZ)、陀螺仪(XYZ)、磁力计(XYZ)、欧拉角(横滚/俯仰/偏航)、四元数、温度。用于天线指向、AR 叠加、干扰源方向查找。需要设备带 IMU（自研 ai-sdr Mini 带 BMI260 + TMAG5273）。",
+        description="读取 IMU 姿态（航向/加速度）。当前版本尚未接入九轴驱动：没有数据通道时如实报「不可用」，不要据此断言设备没有 IMU；接入后返回真实航向与加速度，绝不编造读数。",
         parameters={"type": "object", "properties": {}, "required": []},
         handler=lambda args: ToolResult(success=True, content=_get_imu(mgr)),
         category="sdr_location",
@@ -2129,12 +2166,13 @@ def register_sdr_tools(agent):
             "type": "object",
             "properties": {
                 "iq_data": {"type": "array", "items": {"type": "number"},
-                            "description": "可选：显式传入 IQ；不传则读当前 SDR 实时流"},
+                            "minItems": 2 * _MIN_TOOL_IQ_SAMPLES,
+                            "description": "可选：显式传入 IQ（实数列表按 I/Q 交替，或复数列表）；不传则读当前 SDR 实时流"},
                 "sample_rate": {"type": "number", "description": "采样率 Hz，默认 1e6"},
             },
             "required": [],
         },
-        handler=lambda args: ToolResult(success=True, content=_signal_identify_modulation(args, agent)),
+        handler=lambda args: _signal_identify_modulation(args, agent),
         category="sdr_analysis",
     )
 
@@ -2145,13 +2183,14 @@ def register_sdr_tools(agent):
             "type": "object",
             "properties": {
                 "iq_data": {"type": "array", "items": {"type": "number"},
-                            "description": "可选：显式传入 IQ；不传则读当前 SDR 实时流"},
+                            "minItems": 2 * _MIN_TOOL_IQ_SAMPLES,
+                            "description": "可选：显式传入 IQ（实数列表按 I/Q 交替，或复数列表）；不传则读当前 SDR 实时流"},
                 "center_freq_hz": {"type": "number", "description": "中心频率 Hz，默认 100e6"},
                 "sample_rate": {"type": "number", "description": "采样率 Hz，默认 2.4e6"},
             },
             "required": [],
         },
-        handler=lambda args: ToolResult(success=True, content=_signal_extract_features(args, agent)),
+        handler=lambda args: _signal_extract_features(args, agent),
         category="sdr_analysis",
     )
 
@@ -3071,7 +3110,13 @@ def register_sdr_tools(agent):
         parameters={
             "type": "object",
             "properties": {
-                "n_observations": {"type": "number", "description": "观测点数，默认100", "default": 100},
+                # 观测点数进 np.arange/true_states[0]：0 或负数会让 EKF 拿空
+                # 数组（IndexError），1e12 会直接把内存吃光。上限按「10s 间隔
+                # 下远超任何演示时长」定，不是能力上限。
+                "n_observations": {"type": "integer", "minimum": 2,
+                                   "maximum": 100000,
+                                   "description": "观测点数（≥2，默认100）",
+                                   "default": 100},
                 "noise_std_mm_s": {"type": "number", "description": "多普勒噪声标准差（mm/s），默认1.0", "default": 1.0},
             },
             "required": [],
@@ -3253,31 +3298,50 @@ def _switch_device_result(mgr, device_id: str) -> "ToolResult":
     active = mgr.get_active()
     if ok and active is not None:
         return ToolResult(success=True, content=f"已切换到: {active.device.name}")
-    reason = getattr(mgr, "last_conflict", "") or "设备不存在或无法打开"
+    # 原因要按「谁知道」排序：`switch_device` 内部会走一遍 connect，失败时
+    # 后端留下的 `last_connect_notice` 比 `last_conflict` 更贴近真因；两者都空
+    # 时不许写成「设备不存在」——那是把「没记录」当成「查过了」。
+    reason = _absent_device_reason(mgr)
     pending = ""
     if active is not None and mgr._backend_needs_cleanup(active):
         pending = (f"；旧源 {active.device.device_id} 的句柄/占用尚未确认释放并保留，"
                    "请先重试 sdr_disconnect，不要直接再次切换")
+    head = (f"切换失败：{reason}" if reason
+            else "切换失败：管理器没有留下失败原因（这不等于「设备不存在」）")
     return ToolResult(
         success=False,
-        content=(f"切换失败：{reason}。先用 sdr_list_devices 核对 device_id"
+        content=(f"{head}。先用 sdr_list_devices 核对 device_id 是否能枚举到"
                  f"{pending}"),
         error="device_unavailable",
     )
 
 
 def _get_frequency_result(mgr) -> "ToolResult":
-    """查询频率：未连接时如实报错，绝不虚构频率值。"""
+    """查询频率：未连接时如实报错，绝不虚构频率值；带读数来源注记。"""
     backend = _get_backend(mgr)
     if backend is None:
         return ToolResult(
             success=False,
-            content="未连接设备或未打开 IQ 文件，无法查询频率（先 sdr_connect / sdr_open_iq_file）",
+            content=_no_device_text(mgr, "查询频率"),
             error="not_connected",
         )
     freq = backend.get_frequency()
+    # 这个数可能是「只下发未回执的请求值」，也可能是 IQ 文件源的 sidecar/默认值。
+    # 只在 sdr_status 里注来源、这里不注，同一个读数就有两种可信度。
+    status = getattr(backend, "status", None)
+    note = _frequency_source_note(status) if status is not None else ""
     return ToolResult(success=True,
-                      content=f"当前频率: {freq:.0f} Hz ({freq / 1e6:.3f} MHz)")
+                      content=f"当前频率: {freq:.0f} Hz ({freq / 1e6:.3f} MHz){note}")
+
+
+def _vfo_failure_reason(mgr, fallback: str) -> str:
+    """优先转述管理器留下的 vfo 失败原因；它没说时才用调用点的兜底判断。
+
+    `vfo_select` 的 False 至少有三个来源（vfo_id 不存在 / 设备拒绝该频率 /
+    下发抛异常），在本函数出现之前三者在工具层被一律写成「未找到 VFO」。
+    """
+    notice = str(getattr(mgr, "last_vfo_notice", "") or "").strip()
+    return notice or fallback
 
 
 def _vfo_add_tool(mgr, args) -> "ToolResult":
@@ -3295,9 +3359,20 @@ def _vfo_add_tool(mgr, args) -> "ToolResult":
         bandwidth_hz = float(bandwidth_hz)
     except (TypeError, ValueError):
         bandwidth_hz = 12500
+    if not math.isfinite(freq) or freq <= 0:
+        # 参数本身不合法：由工具直接判，不把「频率必须 >0」当成后端的唯一失败原因。
+        return ToolResult(
+            success=False,
+            content=f"添加 VFO 失败: 频率必须大于 0（收到 {freq!r}）: {name}",
+        )
     vid = mgr.vfo_add(name, freq, demod_mode, bandwidth_hz)
     if not vid:
-        return ToolResult(success=False, content=f"添加 VFO 失败（频率必须 >0）: {name} @ {freq} Hz")
+        return ToolResult(
+            success=False,
+            content=f"添加 VFO 失败: "
+                    f"{_vfo_failure_reason(mgr, '管理器没有给出失败原因（这不一定是频率问题）')}"
+                    f" — {name} @ {freq} Hz",
+        )
     return ToolResult(
         success=True,
         content=f"已添加 VFO: id={vid} 名称=\"{name}\" 频率={freq/1e6:.3f} MHz 解调={demod_mode} 带宽={bandwidth_hz:.0f} Hz",
@@ -3310,7 +3385,8 @@ def _vfo_remove_tool(mgr, args) -> "ToolResult":
         return ToolResult(success=False, content="必须提供 vfo_id")
     ok = mgr.vfo_remove(vid)
     if not ok:
-        return ToolResult(success=False, content=f"删除失败：未找到 VFO \"{vid}\"")
+        return ToolResult(success=False,
+                          content=f"删除失败：{_vfo_failure_reason(mgr, f'未找到 VFO {vid!r}')}")
     return ToolResult(success=True, content=f"已删除 VFO: {vid}")
 
 
@@ -3340,16 +3416,17 @@ def _vfo_select_tool(mgr, args) -> "ToolResult":
         return ToolResult(success=False, content="必须提供 vfo_id")
     ok = mgr.vfo_select(vid)
     if not ok:
-        return ToolResult(success=False, content=f"切换失败：未找到 VFO \"{vid}\"")
+        return ToolResult(success=False,
+                          content=f"切换失败：{_vfo_failure_reason(mgr, f'未找到 VFO {vid!r}')}")
     active = mgr.vfo_get_active()
     if not active:
         return ToolResult(success=False, content="切换后未获取到激活 VFO 信息")
-    return ToolResult(
-        success=True,
-        content=f"已切换到 VFO [{active['vfo_id']}] {active['name']} — "
-                f"{active['frequency_hz']/1e6:.3f} MHz  解调={active['demod_mode']}  "
-                f"BW={active['bandwidth_hz']:.0f} Hz",
-    )
+    text = (f"已切换到 VFO [{active['vfo_id']}] {active['name']} — "
+            f"{active['frequency_hz']/1e6:.3f} MHz  解调={active['demod_mode']}  "
+            f"BW={active['bandwidth_hz']:.0f} Hz")
+    # 频率切成功、解调没跟上属于「部分完成」：不能回一句「已切换 解调=FM」了事。
+    notice = str(getattr(mgr, "last_vfo_notice", "") or "").strip()
+    return ToolResult(success=True, content=_append_warning(text, notice) if notice else text)
 
 def _preconnect_store(store=None):
     """预配置的读写入口：默认 ``~/.mbdsdr/config.json``，测试可注入。"""
@@ -3429,21 +3506,37 @@ def _sdr_connect(mgr, device_id, store=None):
             content += "；" + "；".join(notes)
         return ToolResult(success=True, content=content)
 
-    reason = note or getattr(mgr, "last_conflict", "") or "连接失败"
-    content = f"连接失败：{reason}"
+    reason = note or getattr(mgr, "last_conflict", "") or ""
+    if reason:
+        content = f"连接失败：{reason}"
+    else:
+        # 管理器没留原因时不能只写「连接失败：连接失败」——那是同义反复，
+        # 也会被模型读成「设备不存在」。这里如实说「没有原因」，并给下一步。
+        content = ("连接失败：管理器没有留下失败原因（这不等于「设备不存在」，"
+                   "也不是「没插设备」的结论）")
     if attempts > 1:
         content += (f"（已尝试 {tried} 次、间隔 {interval:g}s，已停止重试；"
                     f"不会无限静默重试）")
+    enumerated = True
+    enum_error = ""
     try:
         devices = mgr.list_devices()
     except Exception as e:  # noqa: BLE001 - 枚举失败不能盖住真实失败原因
         logger.debug("list_devices 失败（仅影响提示里的可选清单）: %s", e)
         devices = []
+        enumerated = False
+        enum_error = f"{type(e).__name__}: {e}"
     if devices:
         choices = "；".join(
             f"{i}) {d.get('name')}（{d.get('device_id')}）"
             for i, d in enumerate(devices, 1))
         content += f"。可用设备：{choices}。请显式传 device_id 指定要连哪台。"
+    elif enumerated:
+        content += ("。当前未枚举到任何设备：先确认插好/驱动（Windows 用 Zadig "
+                    "装 WinUSB），再用 sdr_list_devices 看每条来源的枚举原因。")
+    else:
+        content += (f"。枚举设备时出错（{enum_error}）：无法判断是「本机没有设备」"
+                    "还是「枚举本身失败」，不要据此断言设备不存在。")
     if notes:
         content += "；" + "；".join(notes)
     return ToolResult(success=False, content=content)
@@ -3488,7 +3581,9 @@ def _sdr_preconnect(mgr, args):
         if did:
             try:
                 known = {d.get("device_id") for d in mgr.list_devices()}
-            except Exception:  # noqa: BLE001 - 仅影响提示
+            except Exception as exc:  # noqa: BLE001 - 仅影响提示
+                # 枚举失败只是少一句提醒，不能因此报保存失败；但必须留痕
+                logger.debug("sdr_tools 设备枚举失败（跳过预配置提示）: %s", exc)
                 known = None
             if known is not None and did not in known:
                 content += (f"；注意：设备 {did} 当前不在枚举列表中，"
@@ -3554,24 +3649,362 @@ def _fmt_readout(value, digits: int = 1, unit: str = "") -> str:
     return f"{v:.{digits}f}" + (f" {unit}" if unit else "")
 
 
-def _format_status(status: Optional[SDRStatus]) -> str:
+def _tool_list_devices(mgr, args) -> "ToolResult":
+    """枚举设备；**查不了**时给失败信封+原因，不冒充「没有设备」。
+
+    `DeviceManager.list_devices(notes=...)` 的 notes 是后端不可用/枚举抛错的
+    真实原因（SoapySDR 没装、驱动拒绝打开…）。空表 + 有原因 = 查不了，必须
+    给 success=False 让模型去修环境；空表 + 无原因才是「确实没插」。
+    成功时仍返回纯 JSON 列表（保持既有回执契约）。
+    """
+    notes: list[str] = []
+    fn = getattr(mgr, "list_devices", None)
+    if not callable(fn):
+        return ToolResult(success=False, content="枚举不可用：管理器没有 list_devices",
+                          error="sdr_enum_unavailable")
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):  # 内建/替身取不到签名：按老签名调用
+        params = {}
+    try:
+        devices = fn(notes=notes) if "notes" in params else fn()
+    except TypeError:  # 老替身没有 notes 出参
+        devices = fn()
+    devices = list(devices or [])
+    if not devices and notes:
+        return ToolResult(
+            success=False,
+            content=("枚举不可用（查不到设备不等于没有设备）：" + "；".join(notes)),
+            error="sdr_enum_unavailable",
+        )
+    return ToolResult(success=True,
+                      content=json.dumps(devices, ensure_ascii=False, indent=2))
+
+
+def _absent_device_reason(mgr) -> str:
+    """没有活跃设备时管理器已知的原因（连接/切换失败）；空串=确实没连过。
+
+    与 `sdr_list_devices` 的 notes 同口径：`last_connect_notice` 是「沿用了
+    哪台/为什么没连上」，`last_conflict` 是切换/释放冲突。两者都没有才是
+    「没插/没尝试过」。
+    """
+    for attr in ("last_connect_notice", "last_conflict"):
+        reason = str(getattr(mgr, attr, "") or "").strip()
+        if reason:
+            return reason
+    return ""
+
+
+#: `SDRStatus.link_state` → 一句人话；未知值原样写，不猜成正常。
+_LINK_STATE_TEXT = {
+    "connected": "正常",
+    "connecting": "连接中",
+    "stale": "读停顿（连着但没有新数据）",
+    "disconnected": "已断开",
+    "failed": "失败",
+}
+
+
+def _link_health_line(status: SDRStatus) -> str:
+    """链路健康一行：状态 + 错误类 + 最近数据年龄；没有观测字段时不占位。
+
+    只看 `connected` 会把半开链路报成「一切正常」：`stale` 时 socket 还连着、
+    频率/增益照读，但一个样本都没进来，模型据此会说「设备正常」，用户不会去
+    查网线/天线。
+    """
+    link = str(getattr(status, "link_state", "") or "").strip().lower()
+    category = str(getattr(status, "error_category", "") or "").strip()
+    age = getattr(status, "last_data_age_s", None)
+    if not link and not category and age is None:
+        return ""
+    text = f"链路: {_LINK_STATE_TEXT.get(link, link or '未知')}"
+    if category:
+        text += f"（{category}）"
+    if isinstance(age, (int, float)) and not isinstance(age, bool):
+        if math.isfinite(float(age)):
+            if age >= 0:
+                text += f"，最近数据 {float(age):.1f} s 前"
+            else:
+                text += "，最近数据时间戳在未来（时钟回拨，不夹成 0）"
+    return text
+
+
+def _reconnect_line(status: SDRStatus) -> str:
+    """重连次数一行：>0 才写。
+
+    `reconnect_count` 是「现在连着、但这一路已经断过若干次」的唯一痕迹：
+    网络源（rtl_tcp/SpyServer）半路掉线又被 `reconnection` 自动拉回后，
+    `link_state` 会重新变回 `connected`、读数也照旧，报「链路正常」并不算撒谎，
+    却会让用户/模型完全不知道这条链路刚才在抖。0 次不出行（不占位）。
+    """
+    try:
+        count = int(getattr(status, "reconnect_count", 0) or 0)
+    except (TypeError, ValueError):
+        return ""
+    if count <= 0:
+        return ""
+    return f"重连: 已自动重连 {count} 次（进程启动以来；当前连着不代表没断过）"
+
+
+def _iq_read_failure(backend) -> str:
+    """`read_samples()` 返回 None 时的一句话：先分清「设备不出 IQ」与「这次没读到」。
+
+    None 至少有三种来源：设备本身不出 IQ（SI4732）、链路停流/掉线、读超时。
+    旧回执一律说「该设备不支持 IQ 样本」——后两种是链路问题，用户该去查 USB/
+    网线或等数据，而不是换设备。这里按能力位 `device.supports_iq` 分开说。
+    """
+    device = getattr(backend, "device", None)
+    if device is not None and getattr(device, "supports_iq", True) is False:
+        return "错误: 该设备不支持 IQ 样本输出（只输出解调后音频，如 SI4732）"
+    st = getattr(backend, "status", None)
+    err = str(getattr(st, "error", "") or "").strip()
+    link = str(getattr(st, "link_state", "") or "").strip().lower()
+    age = getattr(st, "last_data_age_s", None)
+    parts = ["错误: 读取 IQ 样本失败（该设备应支持 IQ，原因不是「不支持 IQ」）"]
+    if link:
+        parts.append(f"链路: {_LINK_STATE_TEXT.get(link, link)}")
+    if err:
+        parts.append(f"最近错误: {err}")
+    if isinstance(age, (int, float)) and not isinstance(age, bool):
+        if math.isfinite(float(age)) and age >= 0:
+            parts.append(f"最近数据 {float(age):.1f} s 前")
+    return ("；".join(parts)
+            + "。先用 sdr_status 看链路与最近错误，再检查 USB/网线或稍后重试。")
+
+
+def _no_device_text(mgr, action: str) -> str:
+    """没有可用后端时的统一失败文案：带上管理器已知的失败原因。
+
+    `错误:` 前缀是仓内「错误:即失败」契约（registry 会把 success=True 的这类
+    文本翻成失败）。管理器记得「为什么没连上」时不能只回一句「设备未连接」，
+    那会让模型误判成「没插设备」。
+    """
+    reason = _absent_device_reason(mgr)
+    head = f"错误: 设备未连接，无法{action}"
+    if reason:
+        return (f"{head}（最近一次连接/切换未成功：{reason}）；"
+                "查不到不等于没插设备：先 sdr_list_devices 核对能否枚举，再 sdr_connect")
+    return f"{head}；先 sdr_connect 或 sdr_open_iq_file"
+
+
+#: `SDRStatus.frequency_source` → 读数来源注记；空串=尚未观测，不注（不猜成设备回读）。
+_FREQUENCY_SOURCE_NOTE = {
+    "request": "（请求值，设备未回执）",
+    "readback": "（设备回读）",
+    # 文件回放源（IQ 文件）专用：这个数从哪来，而不是「设备说了什么」。
+    "sidecar": "（文件元数据）",
+    "wav_header": "（wav 头）",
+    "explicit": "（打开时显式指定）",
+    "default": "（默认值，非文件元数据）",
+}
+
+
+def _frequency_source_note(status: SDRStatus) -> str:
+    """频率读数的来源：请求值 / 设备回读 / 文件元数据 / 默认值 / 未观测。"""
+    src = str(getattr(status, "frequency_source", "") or "").strip().lower()
+    return _FREQUENCY_SOURCE_NOTE.get(src, "")
+
+
+def _sample_rate_source_note(status: SDRStatus) -> str:
+    """采样率读数的来源注记（词汇与频率来源同一套；空串=设备侧未标注）。"""
+    src = str(getattr(status, "sample_rate_source", "") or "").strip().lower()
+    return _FREQUENCY_SOURCE_NOTE.get(src, "")
+
+
+def _retune_line(status: SDRStatus) -> str:
+    """采样率/带宽切换瞬态：进行中说已耗时，失败说原因；idle/completed 不占位。"""
+    state = str(getattr(status, "retune_state", "") or "").strip().lower()
+    if state not in ("switching", "failed"):
+        return ""
+    kind = {"sample_rate": "采样率", "bandwidth": "带宽"}.get(
+        str(getattr(status, "retune_kind", "") or "").strip().lower(), "参数")
+    if state == "switching":
+        elapsed_ms = getattr(status, "retune_elapsed_ms", None)
+        if isinstance(elapsed_ms, (int, float)) and not isinstance(elapsed_ms, bool):
+            return f"切换: {kind}进行中（已 {float(elapsed_ms):.0f} ms）"
+        return f"切换: {kind}进行中"
+    err = str(getattr(status, "retune_error", "") or "").strip()
+    return f"切换: {kind}失败" + (f"（{err}）" if err else "")
+
+
+def _data_quality_line(status: SDRStatus) -> str:
+    """数据质量一行：丢样/欠读/切换丢弃/缓冲水位；全为零或未知时不占位。
+
+    这几项是「连着、也有读数，但数据在掉」的唯一证据：半速源、环形缓冲覆盖、
+    读侧跟不上都只在这里留下痕迹，模型看不到就会把频谱当可靠读数解释。
+    """
+    parts = []
+    dropped = int(getattr(status, "dropped_samples", 0) or 0)
+    if dropped > 0:
+        parts.append(f"丢弃 {dropped:,} 样点")
+    underruns = int(getattr(status, "underruns", 0) or 0)
+    if underruns > 0:
+        parts.append(f"欠读 {underruns} 次")
+    retune_dropped = int(getattr(status, "retune_dropped_samples", 0) or 0)
+    if retune_dropped > 0:
+        parts.append(f"切换丢弃 {retune_dropped:,} 样点")
+    level = str(getattr(status, "buffer_level", "") or "").strip()
+    if level:
+        text = f"缓冲 {level}"
+        fill = int(getattr(status, "buffer_fill", 0) or 0)
+        cap = int(getattr(status, "buffer_capacity", 0) or 0)
+        if fill > 0 and cap > 0:
+            text += f"（未读 {fill:,}/{cap:,}）"
+        parts.append(text)
+    if not parts:
+        return ""
+    return "数据: " + "；".join(parts)
+
+
+def _squelch_text(status: SDRStatus) -> str:
+    """静噪读数：按「谁在生效」分支，只有绝对门才允许标 dBFS。
+
+    ``SDRStatus.squelch_db`` 的语义是**余量刻度**（-100≈0 dB、-50≈6 dB、
+    -20≈16 dB），不是绝对 dBFS。旧状态行写 ``静噪: -50.0 dB`` 等于把两套语义
+    混成一个数字，模型会当成 -50 dBFS 去解释；只有 ``squelch_threshold_dbfs``
+    （真正下发给解调链的绝对门）才配得上 dBFS 这个单位。分支与
+    ``desktop/status_panel.py:_fmt_squelch`` 同口径，这里只是不复用桌面模块。
+    """
+    by = str(getattr(status, "squelch_applied_by", "") or "none").strip()
+    if by == "cpp-auto":
+        return "自动（底噪 +8 dB，C++ 内核）"
+    if by == "cpp-manual":
+        thr = getattr(status, "squelch_threshold_dbfs", None)
+        if isinstance(thr, (int, float)) and not isinstance(thr, bool):
+            if math.isfinite(float(thr)):
+                return f"{float(thr):.0f} dBFS（C++ 手动门）"
+        return "C++ 手动门（门限未回读）"
+    if by != "desktop-margin":
+        # 来源是 none/未知：默认值 -150 只是「完全开门」的余量刻度，不是读数。
+        return "未设置（余量刻度默认 -150 = 完全开门，不是 dBFS）"
+    try:
+        value = float(status.squelch_db)
+    except (TypeError, ValueError):
+        return "未设置（余量刻度，不是 dBFS）"
+    if not math.isfinite(value):
+        return "未设置（余量刻度，不是 dBFS）"
+    return f"{value:.0f}（{margin_threshold_db(value):.0f} dB 余量，桌面生效）"
+
+
+def _recent_error_line(status: SDRStatus) -> str:
+    """已连接时的「最近一次失败」：单独一行，不污染「连接: 是」。
+
+    ``SDRStatus.error`` 的契约是「最近一次 setter 失败/硬件回读失败」，各 setter
+    成功与重新读到数据时都会置空（见 ``sdr_backend`` 的连接/设置/读样本路径），
+    所以「连着却有非空 error」= 最近一次操作没成功。旧实现只在未连接时显示它，
+    已连接时整句丢掉——查一次 status 的人看不到刚才增益/带宽/发射被拒过。
+    """
+    if not getattr(status, "connected", False):
+        return ""
+    err = str(getattr(status, "error", "") or "").strip()
+    if not err:
+        return ""
+    return f"最近错误: {err}（连接仍在；下一次成功设置/回读会清掉）"
+
+
+def _bandwidth_text(status: SDRStatus) -> str:
+    """硬件带宽（设备射频带宽）：0=自动，无效值显「—」。
+
+    ``SDRStatus.bandwidth_hz`` 是**设备射频带宽**（``set_bandwidth`` 下发，0=自动），
+    不是解调/VFO 带宽（那套在 ``desktop/mode_registry``）。旧行写成
+    ``带宽: 自动 Hz`` / ``带宽: 2400000 Hz``：前者把「自动」当数字再拼单位，后者
+    让模型自己做除法。单位按量级换挡，同一档内不换精度（999 999 Hz 写
+    ``1000.0 kHz``，不在阈值处改精度）。
+    """
+    hz = getattr(status, "bandwidth_hz", 0)
+    if isinstance(hz, bool) or not isinstance(hz, (int, float)):
+        return "—"
+    value = float(hz)
+    if not math.isfinite(value) or value < 0:
+        return "—"
+    if value == 0:
+        return "自动"
+    if value >= 1e6:
+        return f"{value / 1e6:.3f} MHz"
+    if value >= 1e3:
+        return f"{value / 1e3:.1f} kHz"
+    return f"{value:.0f} Hz"
+
+
+def _active_device_label(mgr) -> str:
+    """当前活跃设备的「名字（device_id）」；取不到就空串（不猜、不编）。
+
+    多设备切换后，只看频率/增益根本分不清这份状态是哪台设备的——模型会把 A 的
+    读数当 B 的。这里是状态里唯一能回答「你说的是哪台」的字段。
+    """
+    try:
+        backend = mgr.get_active()
+        device = getattr(backend, "device", None) if backend is not None else None
+        if device is None:
+            return ""
+        name = str(getattr(device, "name", "") or "").strip()
+        device_id = str(getattr(device, "device_id", "") or "").strip()
+        if name and device_id:
+            return f"{name}（{device_id}）"
+        return name or device_id
+    except (AttributeError, RuntimeError, TypeError):
+        return ""
+
+
+def _format_status(status: Optional[SDRStatus], reason: str = "",
+                   device: str = "") -> str:
     if not status:
-        return "没有已连接的设备"
+        reason = str(reason or "").strip()
+        if not reason:
+            return "没有已连接的设备"
+        return ("没有已连接的设备"
+                f"（最近一次连接/切换未成功：{reason}）\n"
+                "→ 这不等于「没插设备」：先用 sdr_list_devices 核对能否枚举，"
+                "再按上面的原因修环境后重试 sdr_connect。")
+    head = f"连接: {'是' if status.connected else '否'}"
+    link_error = str(getattr(status, "error", "") or "").strip()
+    if not status.connected and link_error:
+        head += f"（{link_error}）"
     lines = [
         "=== SDR 状态 ===",
-        f"连接: {'是' if status.connected else '否'}",
-        f"频率: {status.frequency_hz/1e6:.3f} MHz",
-        f"采样率: {_fmt_sample_rate(status.sample_rate_hz)}",
+        head,
+    ]
+    device = str(device or "").strip()
+    if device:
+        lines.append(f"设备: {device}")
+    link_line = _link_health_line(status)
+    if link_line:
+        lines.append(link_line)
+    reconnect_line = _reconnect_line(status)
+    if reconnect_line:
+        lines.append(reconnect_line)
+    error_line = _recent_error_line(status)
+    if error_line:
+        lines.append(error_line)
+    retune_line = _retune_line(status)
+    if retune_line:
+        lines.append(retune_line)
+    quality_line = _data_quality_line(status)
+    if quality_line:
+        lines.append(quality_line)
+    lines.extend([
+        f"频率: {status.frequency_hz/1e6:.3f} MHz{_frequency_source_note(status)}",
+        f"采样率: {_fmt_sample_rate(status.sample_rate_hz)}{_sample_rate_source_note(status)}",
         f"增益: {status.gain_db:.1f} dB ({'AGC开' if status.agc_enabled else '手动'})",
         f"解调: {status.demod_mode}",
-        f"带宽: {status.bandwidth_hz if status.bandwidth_hz > 0 else '自动'} Hz",
+        f"硬件带宽: {_bandwidth_text(status)}",
         f"RSSI: {_fmt_readout(status.rssi_db, 1, status.rssi_unit)}"
         f", SNR: {_fmt_readout(status.snr_db, 1, 'dB')}",
-        f"静噪: {status.squelch_db} dB, 音量: {status.volume:.0%}",
+        f"静噪: {_squelch_text(status)}；音量: {status.volume:.0%}",
         f"录制: {'是' if status.recording else '否'}" + (f" ({status.recording_path})" if status.recording else ""),
         f"运行时间: {status.uptime_seconds:.0f} 秒",
         f"已读样本: {status.samples_read:,}",
-    ]
+    ])
+    # 录制线程/收尾/sidecar 的失败原因：只在有值时出行，避免每次状态都挂一行空话。
+    rec_error = str(getattr(status, "recording_error", "") or "").strip()
+    if rec_error:
+        lines.append(f"录制异常: {rec_error}")
+    # 温度：工具描述一直承诺「温度」，实现却从没输出过。`device_temp` 默认 0.0
+    # 表示「没读到」，不许写成 0.0 ℃ 冒充读数（U-02 同一条红线）。
+    temp = getattr(status, "device_temp", None)
+    if isinstance(temp, (int, float)) and not isinstance(temp, bool):
+        if math.isfinite(float(temp)) and float(temp) > 0:
+            lines.append(f"温度: {float(temp):.1f} ℃")
     return "\n".join(lines)
 
 
@@ -3584,29 +4017,43 @@ def _tool_open_iq_file(mgr, args) -> "ToolResult":
                           content=f"IQ 文件不存在: {path}")
     be = mgr.open_iq_file(
         path,
-        sample_rate=args.get("sample_rate_hz", 2_400_000),
-        center_freq=args.get("center_freq_hz", 100_000_000),
+        # 不传就是 None：由后端从 sidecar / wav 头取；都没有时后端会标 default，
+        # 下面据此告警。把 2.4MHz/100MHz 当参数传进来会掩盖「文件里没写」。
+        sample_rate=args.get("sample_rate_hz"),
+        center_freq=args.get("center_freq_hz"),
         loop=args.get("loop", True),
         fmt=args.get("format"),
     )
     if be is None:
-        conflict = getattr(mgr, "last_conflict", "")
-        if conflict:
-            content = f"未切换到 IQ 文件：{conflict}；请先重试 sdr_disconnect。"
+        # 管理器现在会把「为什么打不开」写进 last_connect_notice（旧源未释放则写
+        # last_conflict）；有原因就照说，没有原因也不许猜成「文件损坏」。
+        reason = _absent_device_reason(mgr)
+        if reason:
+            content = f"未切换到 IQ 文件：{reason}。"
         else:
-            content = ("打开 IQ 文件失败：格式不支持或文件损坏。支持 cu8/cfile/cs16/npy；"
-                       "原始格式需通过 sample_rate_hz/center_freq_hz 告知录制参数。")
+            content = ("打开 IQ 文件失败：管理器没有留下失败原因（这不等于文件损坏）。"
+                       "可显式传 format=cu8/cfile/cs16/npy 与录制时的 "
+                       "sample_rate_hz/center_freq_hz 再试。")
         return ToolResult(success=False, content=content, error="sdr_error")
     info = be.playback_info()
-    return ToolResult(
-        success=True,
-        content=(
-            f"已切换到 IQ 文件回放源: {os.path.basename(path)}\n"
-            f"时长: {info['duration_s']:.2f}s，总样本: {info['total_samples']:,}\n"
-            f"采样率: {_fmt_sample_rate(info['sample_rate'])}，中心频率: {info['center_freq']/1e6:.3f} MHz\n"
-            f"循环回放: {'是' if info['loop'] else '否'}。现可对其调用频谱/解调/CW/FT8/SSTV/ADS-B 等工具。"
-        ),
+    text = (
+        f"已切换到 IQ 文件回放源: {os.path.basename(path)}\n"
+        f"时长: {info['duration_s']:.2f}s，总样本: {info['total_samples']:,}\n"
+        f"采样率: {_fmt_sample_rate(info['sample_rate'])}，中心频率: {info['center_freq']/1e6:.3f} MHz\n"
+        f"循环回放: {'是' if info['loop'] else '否'}。现可对其调用频谱/解调/CW/FT8/SSTV/ADS-B 等工具。"
     )
+    # 参数来源要能分辨：sidecar/wav 头/explicit 都是真值，default 是构造默认值。
+    # 旧实现把 2.4MHz + 100MHz 直接写进回执，用户会当成文件自带的元数据。
+    guessed = []
+    if info.get("sample_rate_source") == "default":
+        guessed.append(f"采样率 {_fmt_sample_rate(info['sample_rate'])}")
+    if info.get("center_freq_source") == "default":
+        guessed.append(f"中心频率 {info['center_freq']/1e6:.3f} MHz")
+    if guessed:
+        text += ("\n警告: " + "、".join(guessed)
+                 + " 是默认值（文件无 sidecar、也未显式传参），不代表真实录制参数；"
+                 "若已知请带 sample_rate_hz/center_freq_hz 重新打开该文件。")
+    return ToolResult(success=True, content=text)
 
 
 def _sweep_scan_tool(mgr, args) -> "ToolResult":
@@ -3924,7 +4371,8 @@ def _adsb_decode_tool(mgr, args) -> "ToolResult":
     """采集/读取一段 1090MHz IQ，解码 ADS-B/Mode S。"""
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return ToolResult(success=False, content="错误: 设备未连接")
+        return ToolResult(success=False,
+                          content=_no_device_text(mgr, "解码 ADS-B"))
 
     duration = min(float(args.get("duration_s", 8.0)), 30.0)
     k = float(args.get("threshold_sigma", 4.0))
@@ -4029,7 +4477,8 @@ def _rds_decode_tool(mgr, args) -> "ToolResult":
     """采集/读取一段 FM 复合基带，解码 RDS（PS 电台名/PI/PTY）。"""
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return ToolResult(success=False, content="错误: 设备未连接")
+        return ToolResult(success=False,
+                          content=_no_device_text(mgr, "解码 RDS"))
 
     duration = min(float(args.get("duration_s", 5.0)), 15.0)
     dev_type = getattr(backend.device, "device_type", "")
@@ -4397,7 +4846,8 @@ def _noaa_apt_decode_tool(mgr, args) -> "ToolResult":
         backend = _get_backend(mgr)
         if not backend or not backend.status.connected:
             return ToolResult(success=False,
-                              content="错误: 设备未连接（给 input_path 可离线解码 WAV/IQ 文件）")
+                              content=_no_device_text(mgr, "解码 NOAA APT")
+                              + "；也可给 input_path 离线解码 WAV/IQ 文件")
         dev_type = getattr(backend.device, "device_type", "")
         if dev_type == "iq_file":
             sr = float(backend.get_sample_rate())
@@ -4477,12 +4927,12 @@ def _noaa_apt_decode_tool(mgr, args) -> "ToolResult":
 def _spectrum_analyze(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接，请先调用 sdr_connect"
+        return _no_device_text(mgr, "做频谱分析")
     fft_size = args.get("fft_size", 1024)
     num_samples = args.get("num_samples", fft_size)
     samples = backend.read_samples(num_samples)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本输出（如 SI4732 只输出解调后音频）"
+        return _iq_read_failure(backend)
     spectrum = spec.compute_spectrum(samples, backend.get_frequency(), backend.get_sample_rate(), fft_size)
     signals = spec.find_signals(spectrum, threshold_db=-60)
     result = {
@@ -4519,7 +4969,7 @@ def _spectrum_pan(spec, offset_hz, mgr):
 def _spectrum_screenshot(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "生成频谱截图")
     save_dir = os.path.expanduser("~/.mbdsdr/screenshots")
     os.makedirs(save_dir, exist_ok=True)
     timestamp = time.strftime("%Y%m%d_%H%M%S")
@@ -4552,10 +5002,10 @@ def _spectrum_screenshot(mgr, spec, args):
 def _spectrum_find_signals(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "查找信号")
     samples = backend.read_samples(2048)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本"
+        return _iq_read_failure(backend)
     spectrum = spec.compute_spectrum(samples, backend.get_frequency(), backend.get_sample_rate())
     threshold = args.get("threshold_db", -60)
     min_bw = args.get("min_bandwidth_hz", 1000)
@@ -4570,10 +5020,10 @@ def _spectrum_find_signals(mgr, spec, args):
 def _spectrum_center_offset(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "估算中心偏移")
     samples = backend.read_samples(4096)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本"
+        return _iq_read_failure(backend)
     spectrum = spec.compute_spectrum(samples, backend.get_frequency(), backend.get_sample_rate(), fft_size=4096)
     expected = args.get("expected_freq_hz")
     result = spec.estimate_center_offset(spectrum, expected_freq=expected)
@@ -4582,17 +5032,17 @@ def _spectrum_center_offset(mgr, spec, args):
 def _spectrum_text(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "生成文本频谱")
     samples = backend.read_samples(1024)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本"
+        return _iq_read_failure(backend)
     spectrum = spec.compute_spectrum(samples, backend.get_frequency(), backend.get_sample_rate())
     return spec.generate_spectrum_text(spectrum, max_bins=args.get("max_bins", 60))
 
 def _record_start(mgr, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接", {}
+        return _no_device_text(mgr, "开始录制"), {}
     duration = args.get("duration", 0)
     fmt = args.get("format", "cf32")
     gain = args.get("gain", 1.0)
@@ -4602,7 +5052,20 @@ def _record_start(mgr, args):
     timestamp = time.strftime("%Y%m%d_%H%M%S")
     freq_mhz = int(backend.get_frequency() / 1e6)
     save_path = args.get("save_path") or os.path.join(save_dir, f"mbdsdr_{freq_mhz}MHz_{timestamp}.{fmt}")
-    backend.start_recording(save_path, duration, fmt=fmt, gain=gain, decimation=decimation)
+    started = backend.start_recording(save_path, duration, fmt=fmt, gain=gain,
+                                      decimation=decimation)
+    # 后端返回 False 有两种真实原因：已经在录（旧文件还在写）与启动失败。
+    # 旧实现忽略返回值，照样回「开始录制」+ 新路径——既假成功，又把「正在写哪个
+    # 文件」说错，后面的 recording_path 会被直接喂给解码步骤。
+    if not started:
+        st = getattr(backend, "status", None)
+        if bool(getattr(st, "recording", False)):
+            active = str(getattr(st, "recording_path", "") or "").strip()
+            return (f"错误: 已在录制中（当前文件 {active or '未知'}）；"
+                    "先 sdr_record_stop 再开始新的录制，不要重复下发"), {}
+        reason = str(getattr(st, "error", "") or "").strip()
+        detail = f"：{reason}" if reason else "（后端未给出原因，可先用 sdr_status 看连接与最近错误）"
+        return f"错误: 录制启动失败{detail}；未写入任何文件", {}
     text = (f"开始录制\n格式: {fmt}\n路径: {save_path}\n时长: {'持续' if duration == 0 else f'{duration}秒'}\n"
             f"频率: {backend.get_frequency()/1e6:.3f} MHz\n采样率: {_fmt_sample_rate(backend.get_sample_rate())}\n"
             f"抽取: {decimation}x\n增益: {gain}")
@@ -4611,42 +5074,120 @@ def _record_start(mgr, args):
 
 def _record_stop(mgr):
     backend = _get_backend(mgr)
-    if not backend or not backend.status.recording:
+    if not backend:
+        # 没有后端就没有本进程的录制，这是「确实没在录」，不是失败。
         return "没有正在进行的录制", {}
-    path = backend.stop_recording()
-    size = os.path.getsize(path) if os.path.exists(path) else 0
+    if not backend.status.recording:
+        # 定时录制/防爆盘到限会自己收尾（线程把 recording 置 False，但 recording_path
+        # 还留着）。旧实现到这里只说「没有正在进行的录制」，用户刚想停的那份文件
+        # 就再也拿不到路径了——路径是查得出来的事实，不该丢。
+        last = str(getattr(backend.status, "recording_path", "") or "").strip()
+        if not last or not os.path.exists(last):
+            return "没有正在进行的录制", {}
+        size = os.path.getsize(last)
+        rec = str(getattr(backend.status, "recording_error", "") or "").strip()
+        if size <= 0:
+            # 定时录制/防爆盘收尾也可能一个样本都没写进来，别拿「已自行结束」当正常。
+            return (f"错误: 最近一次录制（已自行结束）是 0 字节：{last}\n"
+                    + (f"后端原因: {rec}\n" if rec else "")
+                    + "没有写入任何样本，不能回放或解码。"), {}
+        text = (f"没有正在进行的录制（已自行结束，多为定时录制到点或防爆盘到限）\n"
+                f"最近一次录制文件: {last}\n"
+                f"大小: {size/1024:.1f} KB")
+        return (_append_warning(text, rec) if rec else text), {"recording_path": last}
+    path = str(backend.stop_recording() or "").strip()
+    if not path:
+        # 停止动作发生了却没留下路径：不许拼成「文件: / 大小: 0.0 KB」冒充写成功，
+        # 也不许把空串塞进 recording_path 让工作流拿去解码。
+        return ("错误: 录制已停止，但后端没有给出文件路径（这不等于没有写入）；"
+                "先 sdr_status 看 recording_path，或直接看录制目录里最新的文件。"), {}
+    if not os.path.exists(path):
+        # 录制线程建不出文件（目录不可写/盘满/中途断开）时异常只进日志；
+        # 现在后端把原因写进 status.recording_error，能转述就转述，不替它猜。
+        rec = str(getattr(backend.status, "recording_error", "") or "").strip()
+        return (f"错误: 录制已停止，但文件没有生成：{path}\n"
+                + (f"后端原因: {rec}\n" if rec
+                   else "后端没把失败原因带回（录制线程的异常只进日志）。\n")
+                + "可先看 sdr_status 的链路/最近数据与录制目录权限、磁盘剩余空间。\n"
+                "这个路径不能拿去解码或回放。"), {}
+    size = os.path.getsize(path)
+    if size <= 0:
+        rec = str(getattr(backend.status, "recording_error", "") or "").strip()
+        return (f"错误: 录制已停止，文件是 0 字节：{path}\n"
+                + (f"后端原因: {rec}\n" if rec else "")
+                + "一个样本都没写进去，不能当有效录制回放或解码；"
+                "先确认录制期间设备有数据（sdr_status 的链路/最近数据），再重录。"), {}
     text = f"录制已停止\n文件: {path}\n大小: {size/1024:.1f} KB"
-    return text, {"recording_path": path}
+    # 文件在、但收尾/sidecar 出过问题：成功回执后面必须带出来，否则回放方
+    # 会以为元数据齐全（缺 sidecar 时采样率/中心频率只能靠猜）。
+    rec = str(getattr(backend.status, "recording_error", "") or "").strip()
+    return (_append_warning(text, rec) if rec else text), {"recording_path": path}
+
+def _sidecar_number(meta, keys) -> Optional[float]:
+    """从 sidecar 里按多个候选键取一个正数；取不到返回 None（不猜 0）。
+
+    录制 sidecar 的键名有两套史：录制线程/`FileIQBackend` 写
+    `center_freq`+`sample_rate`（另有 `center_hz`/`sample_rate_hz` 兼容键），
+    旧资料里才写 `frequency_hz`。只认其中一套就会把真实录制显示成「频率未知」。
+    """
+    for key in keys:
+        value = meta.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if math.isfinite(float(value)) and value > 0:
+                return float(value)
+    return None
+
 
 def _recordings_list(args):
     save_dir = os.path.expanduser("~/.mbdsdr/recordings")
     if not os.path.exists(save_dir):
         return "没有录制文件"
+    try:
+        names = os.listdir(save_dir)
+    except OSError as e:
+        # 目录在、但列不出来（权限/被移除）。这里若回空列表，等于告诉模型
+        # 「你没有录制」——与事实相反，故如实报错。
+        return f"错误: 录制目录无法读取: {save_dir}（{type(e).__name__}: {e}）"
     files = []
-    for f in os.listdir(save_dir):
+    for f in names:
         fpath = os.path.join(save_dir, f)
-        if os.path.isfile(fpath):
+        if not os.path.isfile(fpath):
+            continue
+        try:
             stat = os.stat(fpath)
-            meta_path = fpath + ".json"
-            meta = {}
-            if os.path.exists(meta_path):
-                try:
-                    with open(meta_path) as mf:
-                        meta = json.load(mf)
-                except (OSError, ValueError, TypeError) as e:
-                    # sidecar 坏了不等于文件坏了：降级为"无元数据"，但把原因
-                    # 带到输出里，避免用户以为这段录制本来就没记频率。
-                    logger.warning("录制 sidecar 解析失败（%s）: %s", meta_path, e)
-                    meta = {"_meta_error": f"sidecar 无法解析: {e}"}
-            files.append({
-                "filename": f,
-                "size_kb": round(stat.st_size / 1024, 1),
-                "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(stat.st_mtime)),
-                "frequency_mhz": meta.get("frequency_hz", 0) / 1e6 if meta.get("frequency_hz") else None,
-                "sample_rate_mhz": meta.get("sample_rate_hz", 0) / 1e6 if meta.get("sample_rate_hz") else None,
-                "meta_error": meta.get("_meta_error"),
-            })
-    files.sort(key=lambda x: x["modified"], reverse=True)
+        except OSError as e:
+            # 单个文件 stat 失败（列举后被删/坏链接）不该让整份列表失败。
+            logger.warning("录制文件属性读取失败（%s）: %s", fpath, e)
+            files.append({"filename": f,
+                          "error": f"无法读取文件属性: {type(e).__name__}: {e}"})
+            continue
+        meta_path = fpath + ".json"
+        meta = {}
+        if os.path.exists(meta_path):
+            try:
+                with open(meta_path) as mf:
+                    meta = json.load(mf)
+            except (OSError, ValueError, TypeError) as e:
+                # sidecar 坏了不等于文件坏了：降级为"无元数据"，但把原因
+                # 带到输出里，避免用户以为这段录制本来就没记频率。
+                logger.warning("录制 sidecar 解析失败（%s）: %s", meta_path, e)
+                meta = {"_meta_error": f"sidecar 无法解析: {e}"}
+        if not isinstance(meta, dict):
+            # sidecar 是合法 JSON 但不是对象（例如中间被写成列表）：同样降级，留原因。
+            meta = {"_meta_error": f"sidecar 内容不是对象（{type(meta).__name__}）"}
+        freq_hz = _sidecar_number(meta, ("center_freq", "center_hz", "frequency_hz"))
+        rate_hz = _sidecar_number(meta, ("sample_rate", "sample_rate_hz"))
+        files.append({
+            "filename": f,
+            "size_kb": round(stat.st_size / 1024, 1),
+            "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(stat.st_mtime)),
+            "format": meta.get("format"),
+            "duration_s": meta.get("duration_s"),
+            "frequency_mhz": round(freq_hz / 1e6, 6) if freq_hz else None,
+            "sample_rate_mhz": round(rate_hz / 1e6, 6) if rate_hz else None,
+            "meta_error": meta.get("_meta_error"),
+        })
+    files.sort(key=lambda x: str(x.get("modified") or ""), reverse=True)
     limit = args.get("limit", 20)
     return json.dumps(files[:limit], ensure_ascii=False, indent=2)
 
@@ -4685,7 +5226,9 @@ def _wfm_stereo_tool(mgr, args) -> "ToolResult":
     else:
         backend = _get_backend(mgr)
         if not backend or not backend.status.connected:
-            return ToolResult(success=False, content="设备未连接（给 input_path 可离线解码 IQ 文件）")
+            return ToolResult(success=False,
+                              content=_no_device_text(mgr, "解调 WFM 立体声")
+                              + "；也可给 input_path 离线解码 IQ 文件")
         sr_req = float(args.get("sample_rate_khz", 240.0)) * 1e3
         old = (backend.get_frequency(), backend.get_sample_rate(),
                getattr(backend.status, "demod_mode", "WFM"))
@@ -5341,6 +5884,28 @@ def _antenna_note(status) -> str:
     }.get(str(status or "").strip().lower(), "")
 
 
+def _fix_age_note(data) -> str:
+    """定位年龄：只在「不新」或「时钟回拨」时出声，新鲜不占位。
+
+    串口还连着、NMEA 却不再更新时，监视器仍会吐出最后一个 fix——不报年龄，
+    这条旧解念起来和刚定位一模一样。阈值与文本都收口在
+    ``link_status_text.fix_age_note``（桌面 GPS 面板读同一句，不造第二份口径）。
+    """
+    from .link_status_text import fix_age_note
+    return fix_age_note(data.get("fix_age_s"))
+
+
+def _reading(value):
+    """把快照里的数值读数归一成 float；布尔/非数/NaN/Inf 一律按缺测（None）。
+
+    缺测与「读数是 0」必须分开：0 节、0° 都是真实读数，不能和「没报」混成一句。
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    v = float(value)
+    return v if math.isfinite(v) else None
+
+
 def _get_gps(mgr):
     # 首选进程级运行时快照：桌面每秒把真实 GNSS fix 发布到
     # ``runtime_sources``，卫星数/HDOP/天线告警同源；没有快照时才退回注入的
@@ -5349,9 +5914,15 @@ def _get_gps(mgr):
     try:
         from .runtime_sources import get_runtime_sources
         data = (get_runtime_sources().snapshot() or {}).get("gnss")
-    except Exception:
+    except Exception as exc:
+        # 运行时快照不可用 → 退回注入的 mgr.gnss；两条都没有才报未连接
+        logger.debug("sdr_tools 运行时快照读取失败（退回 mgr.gnss）: %s", exc)
         data = None
-    if not data or (not data.get("connected") and not data.get("fix")):
+    # 快照已经查过串口、给了原因（口开着却没数据）时不许退回 mgr 的空态：
+    # 那会把「知道为什么」换成「未检测到串口」，模型就会建议换线。
+    has_reason = bool(str((data or {}).get("port_error") or "").strip())
+    if not data or (not data.get("connected") and not data.get("fix")
+                    and not has_reason):
         gnss = getattr(mgr, "gnss", None)
         if gnss is None:
             return "GPS 定位: 未连接（未检测到 GNSS 串口）"
@@ -5371,9 +5942,22 @@ def _get_gps(mgr):
             "antenna": "unknown",
         }
     if not data.get("fix"):
-        return ("GPS 定位: 搜索中（已连接，等待定位）"
-                if data.get("connected")
-                else "GPS 定位: 未连接（未检测到 GNSS 串口）")
+        if data.get("connected"):
+            # 已连接却在等定位：天线开路/短路是「等不到」的常见真因，必须一起说，
+            # 否则模型只会建议「再等等」，用户不会去查馈线。
+            note = _antenna_note(data.get("antenna"))
+            # 端口要说：本机同时有多个候选口（蓝牙串口 vs USB），换错口是最常见的
+            # 「连上了却没定位」；只说「已连接」等于把排查的第一步藏起来。
+            port = str(data.get("port") or "").strip()
+            port_text = f"，端口 {port}" if port else ""
+            text = f"GPS 定位: 搜索中（已连接{port_text}，等待定位）"
+            return f"{text}　{note}" if note else text
+        # 「未连接」有两种：真没插，与口开着却没数据（波特率/接线/不是 GNSS）。
+        # 快照里带着原因就照说——只说「未检测到串口」会让模型去建议换线。
+        reason = str(data.get("port_error") or "").strip()
+        if reason:
+            return f"GPS 定位: 未连接（{reason}）"
+        return "GPS 定位: 未连接（未检测到 GNSS 串口）"
     lat, lon = data.get("lat_deg"), data.get("lon_deg")
     if lat is None or lon is None:
         return "GPS 定位: 搜索中（定位数据不完整）"
@@ -5381,9 +5965,60 @@ def _get_gps(mgr):
     hdop = data.get("hdop")
     parts = [
         f"GPS 定位: {lat:.5f}, {lon:.5f}",
+    ]
+    # 定位来自哪个口：同一台机常有多个候选串口（蓝牙/虚拟口/真模块），
+    # 报出端口才能让用户核对「这条解是不是那根天线的」。
+    port = str(data.get("port") or "").strip()
+    if port:
+        parts.append(f"端口 {port}")
+    parts.extend([
         f"卫星 {sats if sats is not None else '?'} 颗",
         f"HDOP {hdop if hdop is not None else '?'}",
-    ]
+    ])
+    # 海拔/速度/航向/UTC：工具描述从第 1 版就承诺了这四项，回执却一直只给
+    # 经纬度+卫星数。这里补齐，缺测一律说缺测（不拿 0 顶替、不拿本机收报
+    # 时刻冒充 GNSS UTC）。
+    dim = data.get("fix_type")
+    alt = _reading(data.get("alt_m"))
+    if alt is None:
+        parts.append("海拔 —（该帧未给 GGA 海拔）")
+    elif isinstance(dim, (int, float)) and not isinstance(dim, bool) and int(dim) == 2:
+        # 2D 解只有平面约束，接收机给的高度不是解算出来的高程（常见是上次 3D
+        # 的残值或 0）。原样标 MSL 会让人当实测高程用，必须一起说清。
+        parts.append(f"海拔 {alt:.1f} m（GGA 原始值，2D 解无高程约束）")
+    else:
+        # GGA 第 9 字段是相对大地水准面的海拔（MSL），不是椭球高；不做换算。
+        parts.append(f"海拔 {alt:.1f} m（GGA 海拔，MSL）")
+    speed = _reading(data.get("speed_kmh"))
+    course = _reading(data.get("course_deg"))
+    if speed is None and course is None:
+        parts.append("速度/航向 —（该帧 RMC 没有可用运动字段）")
+    else:
+        parts.append(f"速度 {speed:.1f} km/h" if speed is not None
+                     else "速度 —（该帧 RMC 未给速度）")
+        parts.append(f"航向 {course:.1f}°" if course is not None
+                     else "航向 —（该帧 RMC 未给航向）")
+    utc_text = str(data.get("utc_datetime") or "").strip()
+    if utc_text:
+        parts.append(f"UTC {utc_text}")
+    else:
+        # 只有 hhmmss 没有日期时无法锚定 UTC；``last_update_utc`` 是本机收报
+        # 时刻，不是接收机时间，不能拿来充数。
+        parts.append("UTC —（本帧未给完整日期时间）")
+    # 定位质量：工具描述承诺过这一项，实现却一直没输出。普通 GPS 与 RTK 固定解
+    # 的坐标可信度差一个量级；6/7/8（DR/人工/仿真）根本不是卫星解算。
+    from .link_status_text import fix_quality_note, fix_dimension_note
+    quality_note = fix_quality_note(data.get("fix_quality"))
+    if quality_note:
+        parts.append(f"定位质量 {quality_note}")
+    # 定位维度（GSA mode2）：2D 解只约束平面，上面那一行「海拔」就不是解算高程——
+    # 不提这一句，用户会把它当当前高程用。没有 GSA 时留空，不猜 3D。
+    dim_note = fix_dimension_note(dim)
+    if dim_note:
+        parts.append(f"定位模式 {dim_note}")
+    age_note = _fix_age_note(data)
+    if age_note:
+        parts.append(age_note)
     note = _antenna_note(data.get("antenna"))
     if note:
         parts.append(note)
@@ -5391,17 +6026,19 @@ def _get_gps(mgr):
 
 
 def _get_imu(mgr):
-    # 真实数据源：九轴 IMU 串口/I2C。没接硬件就显未连接，不编加速度/航向。
+    # 真实数据源：九轴 IMU 串口/I2C。没有通道就如实说「不可用」，
+    # 不能把「这一版还没接入驱动」说成「设备没装 IMU」（同 GNSS/SDR 的失败信号口径）。
     imu = getattr(mgr, "imu", None)
     if imu is None:
-        return "IMU 姿态: 未连接（未检测到九轴硬件）"
+        return ("IMU 姿态: 不可用（当前版本还没接入九轴驱动，没有可读的 IMU "
+                "数据通道；这不等于设备上没有 IMU）")
     try:
         d = imu.status()
     except (OSError, RuntimeError, ValueError, TypeError, AttributeError) as e:
         logger.warning("IMU 状态读取失败: %s", e)
         return f"IMU 姿态: 读取失败（{e}）；IMU 硬件可能已断开"
     if not d:
-        return "IMU 姿态: 未连接（无数据）"
+        return "IMU 姿态: 无数据（通道在，但没读到读数）"
     return (
         f"IMU 姿态: 航向 {d.get('heading_deg', '?'):.1f}°　"
         f"加速度({d.get('ax', '?'):.2f},{d.get('ay', '?'):.2f},{d.get('az', '?'):.2f})g"
@@ -5410,11 +6047,11 @@ def _get_imu(mgr):
 def _identify_modulation(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "识别调制方式")
     num_samples = args.get("num_samples", 4096)
     samples = backend.read_samples(num_samples)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本"
+        return _iq_read_failure(backend)
     features = spec.extract_modulation_features(samples, backend.get_sample_rate())
     return json.dumps(features, ensure_ascii=False, indent=2)
 
@@ -5422,7 +6059,7 @@ def _detect_fhss(mgr, spec, args):
     """跳频信号检测（真实实现）。"""
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "检测跳频信号")
 
     num_frames = args.get("num_frames", 50)
     frame_interval_ms = args.get("frame_interval_ms", 10)
@@ -5435,7 +6072,7 @@ def _detect_fhss(mgr, spec, args):
     samples = backend.read_samples(min(total_samples, 1000000))  # 最多 100 万样本
 
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本"
+        return _iq_read_failure(backend)
 
     result = detect_fhss(
         samples, backend.get_sample_rate(), backend.get_frequency(),
@@ -5467,11 +6104,11 @@ def _detect_fhss(mgr, spec, args):
 def _measure_signal(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "测量信号")
     num_samples = args.get("num_samples", 4096)
     samples = backend.read_samples(num_samples)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本"
+        return _iq_read_failure(backend)
     spectrum = spec.compute_spectrum(samples, backend.get_frequency(), backend.get_sample_rate(), fft_size=4096)
     expected = args.get("expected_freq_hz")
     offset = spec.estimate_center_offset(spectrum, expected_freq=expected)
@@ -5491,7 +6128,7 @@ def _measure_signal(mgr, spec, args):
 def _ai_sweep(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "做 AI 扫频")
     freq_start = args["freq_start_hz"]
     freq_end = args["freq_end_hz"]
     step = args["step_hz"]
@@ -5566,7 +6203,7 @@ def _ai_sweep(mgr, spec, args):
 def _ai_find_center(mgr, spec, args):
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "找信号中心")
     current_freq = backend.get_frequency()
     search_range = args.get("search_range_hz", 50000)
     num_steps = args.get("num_steps", 20)
@@ -5630,7 +6267,7 @@ def _iq_correct(mgr, args):
     """IQ 前端校正：DC 阻断 + I/Q 平衡 + 抽取。"""
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "做 IQ 校正")
 
     num_samples = args.get("num_samples", 16384)
     dc_block = args.get("dc_block", True)
@@ -5639,7 +6276,7 @@ def _iq_correct(mgr, args):
 
     samples = backend.read_samples(num_samples)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本"
+        return _iq_read_failure(backend)
 
     # 校正前诊断
     dc_i_before = float(np.mean(samples.real))
@@ -5704,7 +6341,7 @@ def _demodulate(mgr, args):
     """真实解调当前信号。"""
     backend = _get_backend(mgr)
     if not backend or not backend.status.connected:
-        return "错误: 设备未连接"
+        return _no_device_text(mgr, "解调当前信号")
 
     num_samples = args.get("num_samples", 16384)
     mode = args.get("mode", backend.status.demod_mode or "FM")
@@ -5724,7 +6361,7 @@ def _demodulate(mgr, args):
         blocks.append(np.asarray(part))
         got += len(part)
     if not blocks:
-        return "错误: 该设备不支持 IQ 样本"
+        return _iq_read_failure(backend)
     samples = np.concatenate(blocks)
 
     # 真实解调
@@ -5852,8 +6489,21 @@ def _analyze_recording(args):
     if len(samples) == 0:
         return "错误: 文件中没有样本数据"
 
-    sample_rate = metadata.get("sample_rate_hz", 2400000.0)
-    center_freq = metadata.get("center_hz", 0.0)
+    # 采样率/中心频率：sidecar 的键名有两套史（录制线程写 center_freq +
+    # sample_rate，另有 center_hz/sample_rate_hz 兼容键）。只认其中一套会让
+    # 一份真实录制静默变成「2.4MHz / 0Hz」，报告里还看不出是默认值。
+    # 采样率/中心频率：sidecar 的键名有两套史（录制线程写 center_freq +
+    # sample_rate，另有 center_hz/sample_rate_hz 兼容键）。只认其中一套会让
+    # 一份真实录制静默变成「2.4MHz / 0Hz」，报告里还看不出是默认值。
+    rate_hz = _sidecar_number(metadata, ("sample_rate", "sample_rate_hz"))
+    center_hz = _sidecar_number(metadata, ("center_freq", "center_hz", "frequency_hz"))
+    sample_rate = rate_hz or 2400000.0
+    center_freq = center_hz or 0.0
+    defaults_used = []
+    if rate_hz is None:
+        defaults_used.append(f"采样率 {sample_rate/1e6:.2f} MHz")
+    if center_hz is None:
+        defaults_used.append("中心频率 0 Hz")
 
     # IQ 前端校正
     if correct_iq:
@@ -5876,6 +6526,16 @@ def _analyze_recording(args):
     result += f"格式: {ext}\n"
     if metadata.get("_read_error"):
         result += f"警告: {metadata['_read_error']}；以下采样率/中心频率为默认值，不代表真实录制参数。\n"
+    elif defaults_used:
+        # 没 sidecar（外部工具录的/本仓 sidecar 写失败）或 sidecar 里没这两个键：
+        # 报告必须自己说明"这几个数是默认值"，否则用户会把 2.4MHz/0Hz 当成真参数。
+        if not os.path.exists(sidecar_path):
+            result += (f"警告: 未找到 sidecar 元数据（{sidecar_path}），"
+                       f"{'、'.join(defaults_used)} 按默认值；不代表真实录制参数。"
+                       "回放/解码请显式给 sample_rate_hz 与 center_freq_hz。\n")
+        else:
+            result += (f"警告: sidecar 未记录 {'、'.join(defaults_used)}，按默认值；"
+                       "不代表真实录制参数。\n")
     result += f"样本数: {len(samples)}\n"
     result += f"采样率: {_fmt_sample_rate(sample_rate)}\n"
     if center_freq > 0:
@@ -6487,8 +7147,18 @@ def _gnss_parse_rmc(args):
         lines.append(f"纬度: {result['latitude']:.6f}°")
     if result['longitude'] is not None:
         lines.append(f"经度: {result['longitude']:.6f}°")
-    lines.append(f"速度: {result['speed_knots']:.1f} 节 = {result['speed_kmh']:.1f} km/h")
-    lines.append(f"航向: {result['course_deg']:.1f}°")
+    elif not result['valid']:
+        lines.append("经纬度: —（状态 V：接收机报导航数据不可信，不展示坐标）")
+    # 空字段是「没给」，不是 0：旧实现直接 .1f 格式化 0.0，看起来像静止。
+    if result['speed_knots'] is None:
+        lines.append("速度: —（该句未给速度字段）")
+    else:
+        lines.append(f"速度: {result['speed_knots']:.1f} 节 = "
+                     f"{result['speed_kmh']:.1f} km/h")
+    if result['course_deg'] is None:
+        lines.append("航向: —（该句未给航向字段）")
+    else:
+        lines.append(f"航向: {result['course_deg']:.1f}°")
     return '\n'.join(lines)
 
 
@@ -7737,6 +8407,9 @@ def _lro_od_demo(args):
     from mbdsdr_ai.meteor_sat import LROOrbit, doppler_shift, ekf_orbit_determination, MOON_RADIUS
 
     n_obs = int(args.get('n_observations', 100))
+    if n_obs < 2:
+        # 直调（绕过 schema）也守住：空观测数组会让 true_states[0] 抛 IndexError
+        return "错误: n_observations 至少为 2（EKF 需要至少两个观测点）"
     noise_std = args.get('noise_std_mm_s', 1.0)
 
     # 生成模拟观测数据
@@ -8035,7 +8708,7 @@ def _cfo_correct(mgr, args):
             return "错误: 设备未连接，请先调用 sdr_connect，或通过 iq_samples 提供样本"
         iq = backend.read_samples(int(args.get("num_samples", 16384)))
         if iq is None:
-            return "错误: 该设备不支持 IQ 样本输出"
+            return _iq_read_failure(backend)
         fs = backend.get_sample_rate()
         source = "设备实时采集"
     else:
@@ -8225,7 +8898,7 @@ def _energy_sense(mgr, args):
         n_cap = int(args.get("n_samples", 1024))
         raw = backend.read_samples(n_cap)
         if raw is None:
-            return "错误: 该设备不支持 IQ 样本输出（如 SI4732 只输出解调后音频）"
+            return _iq_read_failure(backend)
         iq = np.asarray(raw, dtype=np.complex128)
         source = "设备实时采集"
 
@@ -8268,7 +8941,7 @@ def _signal_detect(mgr, spec, args):
         return "错误: 设备未连接，请先调用 sdr_connect"
     samples = backend.read_samples(4096)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本输出（如 SI4732 只输出解调后音频）"
+        return _iq_read_failure(backend)
 
     rel_threshold_db = float(args.get('threshold_db', 10.0))
     min_bw = float(args.get('min_bw_hz', 1000.0))
@@ -8310,23 +8983,64 @@ def _current_iq_samples(agent, n: int):
         return None
 
 
+#: 显式 IQ 入参的可信下限（复数样本数）。更少的点算不出频域带宽/相位统计，
+#: 与其给出一份看似正常的报告，不如结构化拒绝并说明合法形态。
+_MIN_TOOL_IQ_SAMPLES = 8
+
+
+def _resolve_tool_iq(args, key, agent, device_n):
+    """工具入参 IQ → ``(iq, source, reject)``，三者恰有一个非 None。
+
+    与 ``_coerce_iq`` 的差别只在「显式传了但不可用」这一支：旧实现直接把
+    ``len(iq)==0`` 的空数组喂给 FFT（ValueError），把复数送进 ``rfft``
+    （TypeError），或者静默回退到设备/演示数据——用户传错样本却看到一份
+    "分析成功"的报告。这里改为结构化拒绝，``next_step`` 说明合法形态。
+    """
+    raw = args.get(key)
+    if raw is not None:
+        iq = _coerce_iq(raw)
+        got = 0 if iq is None else len(iq)
+        if got < _MIN_TOOL_IQ_SAMPLES:
+            return None, None, ToolResult(
+                success=False,
+                content=(f"错误: 参数 {key} 只解析出 {got} 个复数样本，少于可信下限 "
+                         f"{_MIN_TOOL_IQ_SAMPLES}。实数列表按 I/Q 交替"
+                         f"（[I1,Q1,I2,Q2,...]），至少需要 "
+                         f"{2 * _MIN_TOOL_IQ_SAMPLES} 项；不传该参数则读取当前 "
+                         f"SDR 实时 IQ。"),
+                error="param_out_of_range",
+                error_code="param_out_of_range",
+                data={"param": key, "samples": got,
+                      "min_samples": _MIN_TOOL_IQ_SAMPLES},
+                next_step=(f"传入 ≥{2 * _MIN_TOOL_IQ_SAMPLES} 项实数交替 I/Q，"
+                           f"或省略 {key} 让工具读设备实时流"),
+            )
+        return iq, "显式传入 IQ", None
+    iq = _current_iq_samples(agent, device_n)
+    if iq is not None:
+        iq = np.asarray(iq, dtype=np.complex128)
+        if len(iq) >= _MIN_TOOL_IQ_SAMPLES:
+            return iq, "设备实时采集", None
+    return None, None, None
+
+
 def _signal_identify_modulation(args, agent=None):
-    """自动调制方式识别：优先用当前 SDR IQ 流，无硬件时回退合成并标注。"""
+    """自动调制方式识别：优先显式/实时 IQ，无硬件时回退合成并标注。"""
     from mbdsdr_ai.signal_analysis import identify_modulation
 
-    # 优先用当前 SDR IQ 流
-    iq = args.get("iq_data")
+    iq, source, reject = _resolve_tool_iq(args, "iq_data", agent, 1000)
+    if reject is not None:
+        return reject
     note = ""
-    if iq is None:
-        iq = _current_iq_samples(agent, 1000)
     if iq is None:
         t = np.linspace(0, 1, 1000)
         iq = np.exp(1j * 2 * np.pi * 1000 * t + 1j * np.random.randn(len(t)) * 0.1)
+        source = "演示数据（非真实观测）"
         note = "（演示数据，非真实观测：无实时 IQ，以下识别结果基于合成 FM 信号）"
 
-    result = identify_modulation(np.asarray(iq), sample_rate=args.get("sample_rate", 1e6))
+    result = identify_modulation(iq, sample_rate=args.get("sample_rate", 1e6))
 
-    lines = ["=== 调制方式识别 ==="]
+    lines = ["=== 调制方式识别 ===", f"数据来源: {source}，N={len(iq)}"]
     if note:
         lines.append(note)
     lines.append("")
@@ -8337,34 +9051,35 @@ def _signal_identify_modulation(args, agent=None):
     for k, v in result['features'].items():
         lines.append(f"  {k}: {v:.4f}")
 
-    return '\n'.join(lines)
+    return ToolResult(success=True, content='\n'.join(lines))
 
 
 def _signal_extract_features(args, agent=None):
-    """提取频谱特征：优先用真 IQ 流算 FFT，无硬件时回退合成并标注。"""
+    """提取频谱特征：优先显式/实时 IQ 算 FFT，无硬件时回退合成并标注。"""
     from mbdsdr_ai.signal_analysis import extract_spectrum_features
 
+    iq, source, reject = _resolve_tool_iq(args, "iq_data", agent, 1024)
+    if reject is not None:
+        return reject
     note = ""
-    iq = args.get("iq_data")
     if iq is None:
-        iq = _current_iq_samples(agent, 1024)
-    if iq is not None:
-        iq = np.asarray(iq, dtype=np.complex128)
-        win = np.hanning(len(iq))
-        spec = np.abs(np.fft.rfft(iq * win))
-        center = args.get("center_freq_hz", 100e6)
-        sr = args.get("sample_rate", 2.4e6)
-        freqs = center + np.fft.rfftfreq(len(iq), 1/sr) - sr/2
-        spectrum = 20 * np.log10(spec + 1e-9)
-    else:
         freqs = np.linspace(100e6, 101e6, 1024)
         spectrum = np.random.randn(1024) * 3 + 40
         spectrum[500:520] += 30
+        source = "演示数据（非真实观测）"
         note = "（演示数据，非真实观测：无实时 IQ，以下特征基于合成频谱）"
+    else:
+        # 复 IQ 必须走 fft：rfft 只接受实数，旧实现对 complex128 直接抛
+        # TypeError（模糊账本 HANDLED），显式传 IQ 这条路径从未真正可用。
+        center = float(args.get("center_freq_hz", 100e6))
+        sr = float(args.get("sample_rate", 2.4e6))
+        spec = np.abs(np.fft.fftshift(np.fft.fft(iq * np.hanning(len(iq)))))
+        freqs = center + np.fft.fftshift(np.fft.fftfreq(len(iq), 1.0 / sr))
+        spectrum = 20 * np.log10(spec + 1e-12)
 
     features = extract_spectrum_features(spectrum, freqs)
 
-    lines = ["=== 频谱特征提取 ==="]
+    lines = ["=== 频谱特征提取 ===", f"数据来源: {source}，N={len(freqs)}"]
     if note:
         lines.append(note)
     lines.append("")
@@ -8375,7 +9090,7 @@ def _signal_extract_features(args, agent=None):
     lines.append(f"峰均比: {features['papr_db']:.1f} dB")
     lines.append(f"动态范围: {features['dynamic_range_db']:.1f} dB")
 
-    return '\n'.join(lines)
+    return ToolResult(success=True, content='\n'.join(lines))
 
 
 def _signal_detect_interference(mgr, spec, args):
@@ -8391,7 +9106,7 @@ def _signal_detect_interference(mgr, spec, args):
         return "错误: 设备未连接，请先调用 sdr_connect", {}
     samples = backend.read_samples(4096)
     if samples is None:
-        return "错误: 该设备不支持 IQ 样本输出（如 SI4732 只输出解调后音频）", {}
+        return _iq_read_failure(backend), {}
 
     spectrum = spec.compute_spectrum(
         samples, backend.get_frequency(), backend.get_sample_rate(), fft_size=4096)
@@ -9265,9 +9980,7 @@ def _listen_fm_tool(mgr, args) -> "ToolResult":
 
     backend = _get_backend(mgr)
     if backend is None or not getattr(backend, "status", None) or not backend.status.connected:
-        return ToolResult(success=False, content=(
-            "设备未连接，无法收听。请先 sdr_connect 连接 SDR 设备（RTL-SDR/HackRF 等），"
-            "。"))
+        return ToolResult(success=False, content=_no_device_text(mgr, "收听 FM"))
 
     # 如果已有 listener 在运行，先停掉
     if listener is not None and listener.is_running:

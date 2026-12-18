@@ -12,6 +12,7 @@
 2. 迟到成功回来时，状态条与设备面板**一起**修正——只修一处就是两个真值源；
 3. 已被用户新意图作废的迟到结果，由回投方自己关闭后端，UI 不动。
 """
+import logging
 import os
 import sys
 import time
@@ -27,6 +28,8 @@ for _p in (_ROOT, os.path.join(_ROOT, "desktop")):
         sys.path.insert(0, _p)
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 #: 迟到结果回投靠跨线程 signal，测试里要持续泵事件才有机会派发。
 _PUMP_SECONDS = 5.0
@@ -66,7 +69,10 @@ def mw(qapp):
     yield w
     try:
         w._disconnect()
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _log.debug(
+            "模块级夹具收尾时 MainWindow._disconnect() 失败（迟到成功结论已采集，继续关窗）: %s",
+            exc)
         pass
     w.close()
 

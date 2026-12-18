@@ -143,6 +143,34 @@ class TestPlutoSDREnumerateNoDevice(unittest.TestCase):
             devs = PlutoSDRBackend.enumerate()
         self.assertEqual(devs, [])
 
+    def test_enumerate_records_why_empty_without_libiio(self):
+        """无 iio 时的空表必须带原因：这是「查不了」，不是「没有 Pluto」。"""
+        with mock.patch("socket.create_connection", side_effect=OSError):
+            from mbdsdr_ai.sdr_backend import PlutoSDRBackend
+            notes: list = []
+            devs = PlutoSDRBackend.enumerate(notes=notes)
+        self.assertEqual(devs, [])
+        self.assertTrue(notes, "无 libiio 时必须留下原因，否则上层会报 missing")
+        self.assertTrue(any("pylibiio" in n for n in notes), notes)
+
+    def test_enumerate_with_libiio_but_no_device_adds_no_note(self):
+        """有 iio 却没有设备 = 真的没有：不写原因，上层据此报 missing。"""
+        from mbdsdr_ai.sdr_backend import PlutoSDRBackend
+
+        class _EmptyIIO:
+            @staticmethod
+            def scan_contexts():
+                return {}
+
+        with mock.patch.object(PlutoSDRBackend, "_try_import_iio",
+                               classmethod(lambda cls: _EmptyIIO)), \
+                mock.patch.object(PlutoSDRBackend, "_probe_network_default",
+                                  classmethod(lambda cls, m: None)):
+            notes: list = []
+            devs = PlutoSDRBackend.enumerate(notes=notes)
+        self.assertEqual(devs, [])
+        self.assertEqual(notes, [], "后端可用且无设备时不得写原因")
+
     def test_driver_status_reports_missing(self):
         """无驱动时 driver_status() 如实报告。"""
         from mbdsdr_ai.sdr_backend import PlutoSDRBackend

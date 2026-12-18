@@ -593,6 +593,8 @@ def decode_fy4_iq_to_image(iq: np.ndarray, out_png: str, **kw) -> Dict:
     try:
         vcdus, stats = decode_fy4_iq_to_vcdus(iq, **kw)
     except Exception as e:  # noqa: BLE001
+        # 结论已带 stage=demod 与 error 正文（面板可见），日志补同一份
+        logger.debug("fengyun_sat FY-4 IQ 解调失败: %s", e)
         return {"success": False, "error": f"{type(e).__name__}: {e}",
                 "stage": "demod"}
     if not vcdus:
@@ -633,6 +635,8 @@ def decode_fy4_iq_to_image(iq: np.ndarray, out_png: str, **kw) -> Dict:
         else:
             Image.fromarray(img.pixels.astype(np.uint8), mode="L").save(out_png)
     except Exception as e:  # noqa: BLE001
+        # 结论已带 stage=save_png 与 error 正文（面板可见），日志补同一份
+        logger.debug("fengyun_sat FY-4 图像落盘失败 %s: %s", out_png, e)
         return {"success": False, "stage": "save_png",
                 "error": f"{type(e).__name__}: {e}", "stats": stats}
     return {
@@ -871,6 +875,8 @@ def register_tool_registry(registry) -> None:
                 raw = base64.b64decode(str(iq_b64))
                 iq = np.frombuffer(raw, dtype=np.complex64)
         except Exception as e:  # noqa: BLE001
+            # 结论已带「读取 IQ 失败：原因」（success=False），日志补同一份
+            logger.debug("fengyun_sat 读取 IQ 失败: %s", e)
             return ToolResult(success=False,
                               content=f"读取 IQ 失败：{type(e).__name__}: {e}")
         if iq.size == 0:
@@ -1038,7 +1044,11 @@ def register_tool_registry(registry) -> None:
             "type": "object",
             "properties": {
                 "soft_bits": {"type": "array", "items": {"type": "number"}},
-                "img_width": {"type": "integer"},
+                # 行宽是 np 数组的维度：0/负数会让 reshape 抛
+                # "negative dimensions are not allowed"（2026-12-11 模糊实测）
+                "img_width": {"type": "integer", "minimum": 1,
+                              "maximum": 100000,
+                              "description": "重建图像行宽（像素），默认由实现决定"},
             },
             "required": ["soft_bits"],
         },

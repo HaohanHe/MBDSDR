@@ -1196,7 +1196,7 @@ void SpectrumDisplay::paintEvent(QPaintEvent*) {
     // 否则网格线会把瀑布噪底糊花；dB 信息由左侧 gutter 刻度承担。
     if (!wfOverlay_) {
         p.fillRect(trace, QColor(tokens::kSpectrumBg));
-        QPen gridPen(tokens::rgbaA(tokens::kTextAlphaFaint), 1);
+        QPen gridPen{tokens::rgbaA(tokens::kTextAlphaFaint), 1};
         p.setPen(gridPen);
         const float gridStep = static_cast<float>(dbGridStepDb_);
         for (float db = std::ceil(dbFloorDb_ / gridStep) * gridStep;
@@ -1268,7 +1268,7 @@ void SpectrumDisplay::paintEvent(QPaintEvent*) {
         // Uses only named tokens (cursor A colour + hairline alpha) -- no bare
         // colour or alpha literal.
         if (minHoldOn_ && !minLine.isEmpty()) {
-            QColor minCol(QString::fromUtf8(tokens::kCursorAColor));
+            QColor minCol{QString::fromUtf8(tokens::kCursorAColor)};
             minCol.setAlphaF(tokens::kCursorLineAlpha);
             p.setPen(QPen(minCol, 1.0));
             p.drawPolyline(minLine);
@@ -1445,7 +1445,7 @@ void SpectrumDisplay::paintEvent(QPaintEvent*) {
         }
         if (!line.isEmpty()) {
             // SDR++ 形态：红线压蓝瀑布（白线会被同亮度的噪底吃掉）。
-            QPen tp(QColor(255, 60, 60, 235), 1.3);
+            QPen tp{QColor(255, 60, 60, 235), 1.3};
             tp.setCosmetic(true);
             p.setPen(tp);
             p.drawPolyline(line);
@@ -1513,9 +1513,9 @@ void SpectrumDisplay::paintEvent(QPaintEvent*) {
     // Drawn above the translucent VFO band boxes so the annotation stays crisp.
     if (std::isfinite(noiseFloorDb_)) {
         const int yNf = dbToY(noiseFloorDb_);
-        QColor nf(tokens::kNoiseFloorColor);
+        QColor nf{tokens::kNoiseFloorColor};
         QColor nfLine = nf; nfLine.setAlphaF(tokens::kNoiseFloorLineAlpha);
-        QPen nfPen(nfLine, 1, Qt::DashLine);
+        QPen nfPen{nfLine, 1, Qt::DashLine};
         p.setPen(nfPen);
         p.drawLine(trace.left(), yNf, trace.right(), yNf);
         QColor nfLab = nf; nfLab.setAlphaF(tokens::kNoiseFloorLabelAlpha);
@@ -1546,7 +1546,7 @@ void SpectrumDisplay::paintEvent(QPaintEvent*) {
             << QPoint(px - halfW, apexY - triH)
             << QPoint(px + halfW, apexY - triH);
         if (hi) {
-            QColor hiFill(QString::fromUtf8(tokens::kAccent));
+            QColor hiFill{QString::fromUtf8(tokens::kAccent)};
             hiFill.setAlphaF(tokens::kPeakMarkerHiAlpha);
             p.setPen(Qt::NoPen);
             p.setBrush(hiFill);
@@ -1585,7 +1585,7 @@ void SpectrumDisplay::paintEvent(QPaintEvent*) {
     // _FreqStripPainter centre mark). View centre == viewCenterHz_ by construction.
     {
         const int cx = lay_.plotX0 + lay_.plotW / 2;
-        QColor accent(QString::fromUtf8(tokens::kAccent));
+        QColor accent{QString::fromUtf8(tokens::kAccent)};
         p.setPen(QPen(accent, 1.2));
         p.drawLine(cx, strip.bottom(),
                    cx, strip.bottom() - tokens::scaled(tokens::kWaterfallTickH) * 2);
@@ -1607,7 +1607,7 @@ void SpectrumDisplay::paintEvent(QPaintEvent*) {
         const QString readout = cursorReadoutText(cursorPos_);
         if (!readout.isEmpty()) {
             const int cx = cursorPos_.x();
-            QColor lineCol(QString::fromUtf8(tokens::kCursorLineColor));
+            QColor lineCol{QString::fromUtf8(tokens::kCursorLineColor)};
             lineCol.setAlphaF(tokens::kCursorLineAlpha);
             p.setPen(QPen(lineCol, 1));
             p.drawLine(cx, trace.top(), cx, falls.bottom());

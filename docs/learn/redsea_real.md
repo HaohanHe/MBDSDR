@@ -120,5 +120,8 @@ bit4..0    低5位（各组复用）
   “校验字→伴随式”逆表（已验证 1024 项双射）反推校验字。
 - 块同步 `blocksync_from_bits()`：滑窗求伴随式定位块，按 A→B→C→D 节奏成组，
   C 位置接受 C'。
-- 工具注册：`register_rds_tools(registry)` 注册 `rds_decode_mpx` /
-  `rds_decode_groups` / `rds_extract_ps_rt`，在 `sdr_tools.register_sdr_tools` 末尾调用。
+- 工具注册：`register_rds_tools(registry)` 注册 `rds_decode_groups` /
+  `rds_extract_ps_rt`，在 `sdr_tools.register_sdr_tools` 末尾调用。
+  `rds_decode_mpx`（实数 MPX → 双相码/块同步/CRC）由 `agent._register_rds_tools`
+  单独注册；本模块曾同名注册一个只回提示的 success=True 占位，会覆盖真解码，
+  2026-12-11 删除（启动期重名扫描见 `tests/test_tool_surface_audit.py`）。

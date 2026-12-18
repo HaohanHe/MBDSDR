@@ -18,10 +18,12 @@ sat_catch.py — 收卫星的总入口（大工具形态）
   python sat_catch.py --sat "NOAA 19" --freq 137100000 --now      # 已在过境，立即录
   python sat_catch.py --sat "NOAA 19" --freq 137100000 --dry      # 只看时刻表
 """
-import argparse, subprocess, time, os, re, sys, json, glob
+import argparse, logging, subprocess, time, os, re, sys, json, glob
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PY = sys.executable
@@ -128,7 +130,9 @@ def record(sat_name, freq, start, stop, rate=1.024e6, prefix="catch"):
     p.terminate()
     try:
         p.wait(timeout=5)
-    except Exception:
+    except Exception as exc:
+        # 正常收尾失败才 kill；录音进程没收干净会一直占声卡/文件句柄，原因留痕
+        logger.debug("sat_catch 录音进程收尾失败（改 kill）: %s", exc)
         p.kill()
     t_end = datetime.now(timezone.utc).replace(tzinfo=None)
     size = os.path.getsize(data_f) if os.path.exists(data_f) else 0

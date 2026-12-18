@@ -32,6 +32,104 @@ class StationFormatTest {
     )
 
     @Test
+    fun sourceLabelIsSharedByBundleAndAuthorityPaths() {
+        assertEquals("GNSS", StationFormat.sourceLabel("gnss"))
+        assertEquals("手填", StationFormat.sourceLabel("manual"))
+        assertEquals("未知", StationFormat.sourceLabel("none"))
+        assertEquals("未知", StationFormat.sourceLabel(null))
+        assertEquals("未知", StationFormat.sourceLabel("  "))
+        // 不认识的来源原样保留，不臆造归类。
+        assertEquals("config", StationFormat.sourceLabel("config"))
+    }
+
+    @Test
+    fun authorityLabelDowngradesGnssWithoutFix() {
+        // GNSS 在线但没定位：坐标是上一次解留下的，只能写「未定位」。
+        assertEquals(
+            "权威端站址 · GNSS（未定位）",
+            StationFormat.authorityLabel("gnss", gnssFix = false, stale = false),
+        )
+        assertEquals(
+            "权威端站址 · GNSS（未定位） · 上次",
+            StationFormat.authorityLabel("gnss", gnssFix = false, stale = true),
+        )
+        assertEquals(
+            "权威端站址 · GNSS",
+            StationFormat.authorityLabel("gnss", gnssFix = true, stale = false),
+        )
+        // 没取到 /status 时不额外加字，也不猜成已定位。
+        assertEquals(
+            "权威端站址 · GNSS",
+            StationFormat.authorityLabel("gnss", gnssFix = null, stale = false),
+        )
+        // 手填/未知与 fix 无关：手填站址不会因为 GNSS 丢 fix 被写成未定位。
+        assertEquals(
+            "权威端站址 · 手填",
+            StationFormat.authorityLabel("manual", gnssFix = false, stale = false),
+        )
+        assertEquals(
+            "权威端站址 · 未知",
+            StationFormat.authorityLabel(null, gnssFix = false, stale = false),
+        )
+    }
+
+    @Test
+    fun authorityLabelCarriesGnssFixAge() {
+        // 已定位还要看「这个解多旧」：串口停出 NMEA 后 fix 仍为 true，年龄一直涨。
+        assertEquals(
+            "权威端站址 · GNSS · 刚刚定位",
+            StationFormat.authorityLabel(
+                "gnss", gnssFix = true, stale = false, fixAgeSeconds = 0.4),
+        )
+        assertEquals(
+            "权威端站址 · GNSS · 定位 12 s 前",
+            StationFormat.authorityLabel(
+                "gnss", gnssFix = true, stale = false, fixAgeSeconds = 12.7),
+        )
+        assertEquals(
+            "权威端站址 · GNSS · 定位 5 分钟前",
+            StationFormat.authorityLabel(
+                "gnss", gnssFix = true, stale = false, fixAgeSeconds = 317.0),
+        )
+        // 陈旧与年龄是两个维度，同时出现时两者都写。
+        assertEquals(
+            "权威端站址 · GNSS · 定位 5 分钟前 · 上次",
+            StationFormat.authorityLabel(
+                "gnss", gnssFix = true, stale = true, fixAgeSeconds = 317.0),
+        )
+        // 负数=权威端时钟回拨：照实说时刻异常，绝不写成「0 s 前」冒充新鲜。
+        assertEquals(
+            "权威端站址 · GNSS · 定位时刻异常（时钟回拨）",
+            StationFormat.authorityLabel(
+                "gnss", gnssFix = true, stale = false, fixAgeSeconds = -3.0),
+        )
+        // 缺值/NaN 不占位（老网关），也不猜成刚刚定位。
+        assertEquals(
+            "权威端站址 · GNSS",
+            StationFormat.authorityLabel(
+                "gnss", gnssFix = true, stale = false, fixAgeSeconds = null),
+        )
+        assertEquals(
+            "权威端站址 · GNSS",
+            StationFormat.authorityLabel(
+                "gnss", gnssFix = true, stale = false,
+                fixAgeSeconds = Double.NaN),
+        )
+        // 没定位时年龄无意义：只写「未定位」，不拼一个可能更旧的年龄。
+        assertEquals(
+            "权威端站址 · GNSS（未定位）",
+            StationFormat.authorityLabel(
+                "gnss", gnssFix = false, stale = false, fixAgeSeconds = 317.0),
+        )
+        // 手填站址不因传入年龄而多字。
+        assertEquals(
+            "权威端站址 · 手填",
+            StationFormat.authorityLabel(
+                "manual", gnssFix = true, stale = false, fixAgeSeconds = 12.0),
+        )
+    }
+
+    @Test
     fun nullBundleIsHonestEmptyState() {
         val lines = StationFormat.lines(null)
 

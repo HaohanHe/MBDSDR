@@ -101,12 +101,20 @@ def agent():
 
 class TestAgentProbe:
     def test_probes_sdr_and_reports_it(self, agent):
-        agent.probe_hardware_capabilities(force=True)
-        # 本机是否插着 SDR 不确定，但**结论必须来自探测**：
-        # 要么 available（枚举到了）、要么 missing（枚举过了没有），
-        # 不许停在 unknown。
-        assert agent.sky_ledger.state("sdr") in ("available", "missing")
-        assert agent.sky_ledger.evidence["sdr"].startswith("auto_probe:")
+        r = agent.probe_hardware_capabilities(force=True)
+        # 结论必须来自探测，且**三种结论都是诚实的**：
+        # - available：枚举到了；
+        # - missing：枚举为空，且各后端都能正常跑（真的没插）；
+        # - unknown：枚举为空但有后端不可用（sdr_notes 非空）——那是
+        #   「查不出来」，不是「没有」。缺 SoapySDR 的机器就属于这一档。
+        state = agent.sky_ledger.state("sdr")
+        assert state in ("available", "missing", "unknown")
+        if r.get("sdr_notes"):
+            assert state == "unknown", r
+            assert isinstance(r["sdr_notes"], list) and r["sdr_notes"]
+        else:
+            assert state in ("available", "missing"), r
+            assert agent.sky_ledger.evidence["sdr"].startswith("auto_probe:")
 
     def test_untouched_slots_stay_unknown(self, agent):
         """桌面侧才有探测手段的槽位，agent 不许替它们下结论。"""
@@ -117,8 +125,11 @@ class TestAgentProbe:
 
     def test_probe_reports_what_it_did(self, agent):
         r = agent.probe_hardware_capabilities(force=True)
-        assert "sdr" in r["probed"]
-        assert r["written"] >= 1
+        # 有结论的槽位进 probed；探测过但后端不可用的进 skipped（且带原因）。
+        if r.get("sdr_notes"):
+            assert "sdr" in r["skipped"], r
+        else:
+            assert "sdr" in r["probed"], r
         assert isinstance(r["rejected"], list)
 
     def test_cache_avoids_rescan(self, agent):
@@ -135,6 +146,76 @@ class TestAgentProbe:
         _t.sleep(0.01)
         agent.probe_hardware_capabilities(force=True)
         assert agent._capability_probe_at > first_at
+
+
+class TestSdrEnumNotes:
+    """「后端没装」不许被断言成「没有 SDR」：空枚举要有可读原因。"""
+
+    def test_empty_with_notes_stays_unknown(self, agent, monkeypatch):
+        import mbdsdr_ai.sdr_backend as sb
+
+        def fake_enum(notes=None):
+            if notes is not None:
+                notes.append("SoapySDR 不可用（测试注入）")
+            return []
+
+        monkeypatch.setattr(sb, "enumerate_all_sdr_devices", fake_enum)
+        r = agent.probe_hardware_capabilities(force=True)
+        assert r.get("sdr_notes") == ["SoapySDR 不可用（测试注入）"], r
+        assert r["sdr_devices"] == 0
+        assert agent.sky_ledger.state("sdr") == "unknown", (
+            "后端不可用时不得替用户断言「没有 SDR」")
+
+    def test_empty_without_notes_is_missing(self, agent, monkeypatch):
+        import mbdsdr_ai.sdr_backend as sb
+
+        monkeypatch.setattr(sb, "enumerate_all_sdr_devices",
+                            lambda notes=None: [])
+        r = agent.probe_hardware_capabilities(force=True)
+        assert "sdr_notes" not in r, r
+        assert r["sdr_devices"] == 0
+        assert agent.sky_ledger.state("sdr") == "missing"
+
+    def test_rtlsdr_notes_explain_missing_library(self, monkeypatch):
+        """pyrtlsdr 导入失败时，空表必须带上「未安装」的原因。"""
+        import builtins
+
+        from mbdsdr_ai.sdr_backend import RTLSDRBackend
+
+        real_import = builtins.__import__
+
+        def fake_import(name, *args, **kwargs):
+            if name == "rtlsdr" or name.startswith("rtlsdr."):
+                raise ImportError("no pyrtlsdr (injected)")
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", fake_import)
+        notes = []
+        assert RTLSDRBackend.list_devices(notes=notes) == []
+        assert any("pyrtlsdr 未安装" in n for n in notes), notes
+
+    def test_soapy_notes_explain_absent_backend(self, monkeypatch):
+        """SoapySDR 绑定与 CLI 都没有时，空表必须带「不可用」的原因。"""
+        import builtins
+
+        from mbdsdr_ai.sdr_backend import SoapySDRBackend
+
+        real_import = builtins.__import__
+
+        def fake_import(name, *args, **kwargs):
+            if name == "SoapySDR" or name.startswith("SoapySDR."):
+                raise ImportError("no SoapySDR (injected)")
+            return real_import(name, *args, **kwargs)
+
+        def no_cli(cls):
+            raise RuntimeError("SoapySDRUtil 未安装（测试注入）")
+
+        monkeypatch.setattr(builtins, "__import__", fake_import)
+        monkeypatch.setattr(SoapySDRBackend, "_enumerate_via_cli",
+                            classmethod(no_cli))
+        notes = []
+        assert SoapySDRBackend.list_devices(notes=notes) == []
+        assert any("SoapySDR" in n for n in notes), notes
 
 
 class TestStateToolIncludesProbe:

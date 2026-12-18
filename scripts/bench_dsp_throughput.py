@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import logging
 import os
 import platform
 import statistics
@@ -52,6 +53,7 @@ os.environ.setdefault("MBDSDR_NULL_AUDIO", "1")
 os.environ.setdefault("MBDSDR_NO_HW", "1")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+logger = logging.getLogger(__name__)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "desktop"))
 
@@ -130,8 +132,9 @@ def _make_stage_fns(sr: float, block: int, rec_path: str):
     def cleanup():
         try:
             rec_file.close()
-        except Exception:
-            pass
+        except Exception as e:
+            # 收尾失败不影响已测数字，但没关掉会让临时文件/句柄留在系统里
+            logger.debug("bench_dsp 清理录制文件失败: %s", e)
 
     return fns, cleanup
 
@@ -232,8 +235,9 @@ class _Cf32Recorder:
     def close(self):
         try:
             self._f.close()
-        except Exception:
-            pass
+        except Exception as e:
+            # 没关掉的落盘句柄会被后面的资源哨戒算进去，必须留痕
+            logger.debug("bench_dsp 录制器收尾关闭失败: %s", e)
 
 
 def evaluate_e2e(elapsed: float, produced: int, sr: float,

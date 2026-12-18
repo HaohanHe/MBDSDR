@@ -107,7 +107,7 @@ SDRBackend._ensure_receive_chain()
    即偏移加在**硬件调谐器**上，应用点 `application="tuner"`。
 3. Python 是否再施加：**没有**。桌面代码没有任何
    `set_doppler_compensation(...)` 调用；`SDRBackend._doppler_comp_enabled`
-   初始 `False`（`mbdsdr_ai/sdr_backend.py:225`），接收链 NCO 默认关闭。
+   初始 `False`（`mbdsdr_ai/sdr_backend.py:347`），接收链 NCO 默认关闭。
    即便有人显式打开，`application="tuner"` 也会让 `_target_from_reading`
    返回 `None`（`doppler_compensation.py:450-454`）。→ **1 倍，仅调谐器侧**。
 

@@ -196,6 +196,49 @@ def test_malformed_rows_rejected_without_touching_file(tmp_path: Path) -> None:
         assert doc.read_bytes() == before, f"{args} 被拒绝却改了文件"
 
 
+def test_note_with_claim_keywords_rejected(tmp_path: Path) -> None:
+    """注记命中完成态关键词 → 拒绝且不动文件（K30 的源头护栏）。
+
+    §6.1 行按 6.1.8 只增不改，这种注记写进去后只能去 known-red 登记豁免；
+    与其事后登记，不如写行时就拦住，并给出不带完成态的写法。
+    """
+    root = tmp_path / "repo"
+    locks = tmp_path / "locks"
+    _make_files(root, "scripts/a.py")
+    doc = _make_doc(root)
+    _write_claims(locks, {"scripts/a.py": ("线A/0001", 0.0)})
+    before = doc.read_bytes()
+
+    res = _run(root, locks, "--path", "scripts/a.py", "--owner", "线A/0001",
+               "--note", "S4 行更新：airmass 已收口")
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "APPEND DENIED" in res.stderr
+    assert "完成态关键词" in res.stderr
+    assert doc.read_bytes() == before, "被拒绝却改了文件"
+
+    ok = _run(root, locks, "--path", "scripts/a.py", "--owner", "线A/0001",
+              "--note", "S4 行按现树改写，airmass 收口口径见参考表")
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+
+
+def test_claim_keyword_regex_matches_claims_gate():
+    """本地退路词表必须与 claims 闸门逐字一致，防止两边词表漂移。
+
+    闸门在 `scripts/verify_claims.py` 定义完成态关键词；追加工具优先复用它，
+    只有在脚本被单独拷贝（没有 verify_claims.py）时才用本地退路。两条正则
+    必须一致，否则「写行时拦得住、闸门却判红」会重新出现。
+    """
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("acr_under_test", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    sys.path.insert(0, str(REPO / "scripts"))
+    import verify_claims
+
+    assert mod._CLAIM_RE.pattern == verify_claims.CLAIM_RE.pattern
+
+
 def test_two_lines_append_ten_rows_each_without_loss(tmp_path: Path) -> None:
     """反证 ①/③ 的本体：两个真进程各追加 10 行，20 行一条不丢。
 

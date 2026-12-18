@@ -40,8 +40,17 @@
       }
     }
   },
+  "remoteSkyConditionsNotFetched": "观测条件未联网：还没取到（不是云量未知）",
   "remoteSkyPassAlertTitle": "过境提醒",
   "remoteSkyPassDownlink": "下行 {mhz} MHz",
+  "remoteSkyPassDownlinks": "下行 {count} 条（未替你选）",
+  "@remoteSkyPassDownlinks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "remoteSkyPassAlertScheduled": "过境提醒已预约 {time}",
   "@remoteSkyPassAlertScheduled": {
     "placeholders": {
@@ -76,6 +85,7 @@
   "remoteSkySunAlt": "太阳高度",
   "remoteSkyIndex": "观星指数",
   "remoteSkyNextPass": "下一过境",
+  "remoteSkyPassNow": "正在过境",
   "remoteSkyPassInProgress": "过境中",
   "remoteSkyPassMinutes": "{minutes} 分钟后",
   "@remoteSkyPassMinutes": {
@@ -95,6 +105,16 @@
   },
   "remoteSkyNoPasses": "未来 24 小时无过境",
   "remoteSkyPassesUnknown": "未知（桌面端未提供数据）",
+  "remoteSkyNoPassesWithin": "未来 {hours} 小时无过境",
+  "@remoteSkyNoPassesWithin": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteSkyPassesNotFetched": "未取到（过境未联网，稍后自动重试）",
+  "remoteSkyPassesAllEnded": "列出的过境都已结束（等刷新）",
   "statusConnected": "rtl_tcp 已连接",
   "statusConnecting": "连接中…",
   "statusReconnecting": "连接中断，自动重连中",
@@ -316,6 +336,7 @@
   "settingsGatewayGnssFix": "在线·fix 有效",
   "settingsGatewayGnssWaitingFix": "在线·等待 fix",
   "settingsGatewayGnssFixUnknown": "在线·fix —",
+  "settingsGatewayGnssPortOpenNoData": "串口开着但没数据",
   "settingsGatewaySdrDevice": "设备 {device}",
   "@settingsGatewaySdrDevice": {
     "placeholders": {
@@ -324,6 +345,39 @@
       }
     }
   },
+  "settingsGatewaySdrDataAge": "距上次数据 {seconds} s",
+  "@settingsGatewaySdrDataAge": {
+    "placeholders": {
+      "seconds": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssFixAge": "距上次定位 {seconds} s",
+  "@settingsGatewayGnssFixAge": {
+    "placeholders": {
+      "seconds": {"type": "String"}
+    }
+  },
+  "settingsGatewayAgeNegative": "年龄为负（时钟回拨）",
+  "settingsGatewaySdrDataAgeMinutes": "距上次数据 {minutes} 分钟",
+  "@settingsGatewaySdrDataAgeMinutes": {
+    "placeholders": {
+      "minutes": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssFixAgeMinutes": "距上次定位 {minutes} 分钟",
+  "@settingsGatewayGnssFixAgeMinutes": {
+    "placeholders": {
+      "minutes": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssAntennaOpen": "天线开路（检查馈线）",
+  "settingsGatewayGnssAntennaShort": "天线短路（检查馈线）",
+  "settingsGatewayGnssAntennaOk": "天线正常",
+  "settingsGatewayTimeSourcePps": "时基 GNSS-PPS",
+  "settingsGatewayTimeSourceNmea": "时基 GNSS-NMEA",
+  "settingsGatewayTimeSourceNtp": "时基 NTP",
+  "settingsGatewayTimeSourceNone": "时基 本机时钟（未授时）",
+  "settingsGatewayTimeSourceUnknown": "时基 —",
   "settingsGatewayGnssPort": "端口 {port}",
   "@settingsGatewayGnssPort": {
     "placeholders": {
@@ -359,6 +413,18 @@
       }
     }
   },
+  "settingsGatewaySdrReconnectStopped": "重连已停（{reason}）",
+  "@settingsGatewaySdrReconnectStopped": {
+    "placeholders": {
+      "reason": {"type": "String"}
+    }
+  },
+  "settingsGatewaySdrLastError": "最近错误 {error}",
+  "@settingsGatewaySdrLastError": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
   "settingsGatewayUpdated": "更新 {time}",
   "@settingsGatewayUpdated": {
     "placeholders": {
@@ -383,6 +449,10 @@
       }
     }
   },
+  "settingsGatewayStationSourceGnss": "GNSS 定位",
+  "settingsGatewayStationSourceGnssNoFix": "GNSS 未定位",
+  "settingsGatewayStationSourceManual": "手填",
+  "settingsGatewayStationSourceUnknown": "来源未知",
   "settingsGatewayReason": "原因 {reason}",
   "@settingsGatewayReason": {
     "placeholders": {
@@ -426,6 +496,31 @@
       }
     }
   },
+  "settingsGatewayPassesWindow": "未来 {hours} 小时",
+  "@settingsGatewayPassesWindow": {
+    "placeholders": {
+      "hours": {"type": "String"}
+    }
+  },
+  "settingsGatewayPassesMinAlt": "仰角 ≥{alt}°",
+  "@settingsGatewayPassesMinAlt": {
+    "placeholders": {
+      "alt": {"type": "String"}
+    }
+  },
+  "settingsGatewayPassesTleMinutes": "TLE 距今 {minutes} 分钟",
+  "@settingsGatewayPassesTleMinutes": {
+    "placeholders": {
+      "minutes": {"type": "String"}
+    }
+  },
+  "settingsGatewayPassesTleHours": "TLE 距今 {hours} 小时",
+  "@settingsGatewayPassesTleHours": {
+    "placeholders": {
+      "hours": {"type": "String"}
+    }
+  },
+  "settingsGatewayPassesTleFuture": "TLE 历元在未来（本机/网关时钟可疑）",
   "settingsGatewaySpectrum": "读取频谱快照",
   "settingsGatewaySpectrumModeSnapshot": "只读·非实时",
   "settingsGatewaySpectrumModeRealtime": "实时",
@@ -1395,6 +1490,7 @@
   "usbGnssPermissionDenied": "USB GNSS 授权被拒 · 去系统设置允许后返回，或重新插拔",
   "usbGnssFix": "USB GNSS 已定位",
   "usbGnssConnectedWaitingFix": "USB GNSS 已连接 · 等待定位",
+  "usbGnssConnectedNoData": "USB GNSS 已连接 · 串口开着但没数据",
   "usbGnssReadFailedReconnecting": "USB GNSS 读失败 · 重连中",
   "usbGnssReconnecting": "USB GNSS 重连中",
   "usbGnssStopping": "USB GNSS 正在释放串口",

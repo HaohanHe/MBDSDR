@@ -18,10 +18,13 @@
 """
 from __future__ import annotations
 
+import logging
 from numbers import Integral
 from typing import Any, Dict, List, Optional
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 from .crc import CRC16_CCSDS, crc_generic
 from .sat_profile import load_frame_layout
@@ -396,6 +399,8 @@ def register_tool_registry(registry) -> None:
                                          "ccsds_tc_classic")),
             )
         except Exception as e:  # noqa: BLE001
+            # 帧没构建出来：正文带原因，日志补同一份（上行链路的失败必须可归因）
+            logger.debug("tc_uplink TC 帧构建失败: %s", clean_exc(e))
             return ToolResult(success=False,
                               content=f"TC 帧构建失败: {clean_exc(e)}")
         return ToolResult(
@@ -415,6 +420,8 @@ def register_tool_registry(registry) -> None:
                                layout_name=str(args.get(
                                    "layout_name", "ccsds_tc_classic")))
         except Exception as e:  # noqa: BLE001
+            # 解析失败 ≠ CRC 不过：后者是 content 里带 CRC=FAIL 的「成功返回」
+            logger.debug("tc_uplink TC 帧解析失败: %s", clean_exc(e))
             return ToolResult(success=False,
                               content=f"TC 帧解析失败: {clean_exc(e)}")
         ok = r["crc_ok"]
@@ -462,6 +469,8 @@ def register_tool_registry(registry) -> None:
                 nrz=str(args.get("nrz", "nrz_l")),
             )
         except Exception as e:  # noqa: BLE001
+            # 调制失败（缺参/非正采样率/非有限值）：正文带原因，日志补同一份
+            logger.debug("tc_uplink PCM/PSK/PM 调制失败: %s", clean_exc(e))
             return ToolResult(success=False,
                               content=f"PCM/PSK/PM 调制失败: {clean_exc(e)}")
         return ToolResult(

@@ -12,6 +12,8 @@
    daemon 线程，0 字节文件写完即删，主线程不等。
 3. **运行期 DLL 存在性检查**：打包版 ``_internal`` 里应该有的 DLL 缺失时，
    给出「缺运行库：<dll>」而不是让用户看 ``0xC0000135``。
+4. **启动日志不许无限增长**：超过 ``LOG_MAX_BYTES`` 时在下次写入前滚一代
+   备份（``<path>.1``）；滚动失败只降级为继续追加，不改写落点。
 """
 
 import collections
@@ -20,6 +22,12 @@ import sys
 import threading
 
 _STARTUP_LOG_NAME = "mbdsdr_startup.log"
+
+#: 启动日志单文件上限（字节）。超限时在**下一次写入前**滚成 ``<path>.1``，
+#: 只留一代备份：长期挂机（SDR/GNSS 常插、几天不重启）时日志是唯一现场，
+#: 既不能被无限增长撑爆落点，也不能在滚的时候把上一代证据弄丢。
+#: 2 MiB 按实测单次缺件自检约 20 行、每行 <200 字节，够留几十次启动。
+LOG_MAX_BYTES = 2 * 1024 * 1024
 
 #: 落点全部不可写时的内存缓冲（最多 200 行，仅本次进程有效）。
 _LOG_BUFFER = collections.deque(maxlen=200)
@@ -73,6 +81,35 @@ def startup_log_path() -> str:
     return ""
 
 
+def rotate_log_if_needed(path: str, max_bytes: int = LOG_MAX_BYTES) -> bool:
+    """超限则把 ``path`` 滚成 ``path.1``（覆盖上一代备份）；返回是否滚过。
+
+    只做「改名」不做「清空」：新文件由调用方的 ``open(path, "a")`` 建立。
+    任何 ``OSError``（文件被占用、目录只读、备份删不掉）都返回 False 且
+    **不动落点**——日志写不进去是小事，把唯一一份现场弄丢是大事。
+    """
+    try:
+        if os.path.getsize(path) < max_bytes:
+            return False
+    except OSError:
+        return False
+    try:
+        os.replace(path, path + ".1")
+    except OSError:
+        return False
+    return True
+
+
+def open_log_append(path: str):
+    """以**行缓冲**追加打开日志文件（调用方负责关闭）。
+
+    行缓冲是关键：日志一行一条，换行即落盘；打包版 stderr 直接指向这个句柄，
+    进程被硬杀时最多丢最后半行，不会把整段 traceback 留在缓冲区里——
+    I4 记的「崩溃前 flush」缺的正是这一点（不做解释器被杀也能保全的承诺）。
+    """
+    return open(path, "a", encoding="utf-8", errors="replace", buffering=1)
+
+
 def append_startup_log(text: str) -> str:
     """写一行启动日志；无持久落点时进内存缓冲并返回空字符串。"""
     global _LAST_LOG_PATH
@@ -82,7 +119,8 @@ def append_startup_log(text: str) -> str:
         _LOG_BUFFER.append(line)
         return ""
     try:
-        with open(path, "a", encoding="utf-8", errors="replace") as f:
+        rotate_log_if_needed(path)
+        with open_log_append(path) as f:
             f.write(line + "\n")
         _LAST_LOG_PATH = path
         return path

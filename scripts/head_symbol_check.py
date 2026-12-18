@@ -42,12 +42,15 @@ import argparse
 import ast
 import builtins
 import json
+import logging
 import os
 import re
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 MAX_ALLOWLIST_ENTRIES = 12
 DEFAULT_ALLOWLIST = Path(__file__).with_name("symbol_check_allowlist.json")
@@ -186,7 +189,9 @@ class _BlobReader:
             if self.proc.stdin:
                 self.proc.stdin.close()
             self.proc.wait(timeout=10)
-        except Exception:  # noqa: BLE001 - 清理失败不影响结论
+        except Exception as exc:  # noqa: BLE001 - 清理失败不影响结论
+            # 正常收尾失败才走 kill；哪个进程、什么异常必须留痕
+            logger.debug("head_symbol_check 读取进程收尾失败（改 kill）: %s", exc)
             self.proc.kill()
 
 

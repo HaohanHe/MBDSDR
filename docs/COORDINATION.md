@@ -162,7 +162,7 @@ harness），要求"深度调研学习完，再根据它看我们 agent 有什�
 翻车"的硬机制，逐条对照我们的 agent 层。完整报告
 `docs/learn/agent-harness-gap-audit.md`。
 
-- **P0（已修）模型对话通道没有写入门**：`tool_registry.call()` 全段不看 — `da7eebee` — `mbdsdr_ai/tool_registry.py:549` — `MODEL_HARD_GATE_PATTERNS`（基准 `18d1a06b`）
+- **P0（已修）模型对话通道没有写入门**：`tool_registry.call()` 全段不看 — `da7eebee` — `mbdsdr_ai/tool_registry.py:557` — `MODEL_HARD_GATE_PATTERNS`（基准 `18d1a06b`）
   write 标记；`WRITE_TOOL_NAME_PATTERNS` 列了几十个写/发射工具，全仓
   `resolve_write_authorization` 只有 6 处。结果：同一工具走 MCP 通道会被
   拦，走 `agent.chat()` 直接执行——`radio_ptt` / `radio_send_cw` 裸奔。
@@ -474,7 +474,7 @@ astronomicalDuskJD)`，时刻由 `getRTSTime(core, altitude)` 按**真实太阳�
 - **示例站**：复用 `mbdsdr_ai.solar_system.SAMPLE_SITE`（中性 45°N/120°E，
   源码明写「不指向任何真实默认站址」）。UI 层不写死城市坐标 ——
   防回潮守卫专禁硬编码个人假坐标（真实城市坐标变体），
-  第一版就撞了这条已改。示例坐标不写配置、不参与过境，GNSS/手填立即 — `c6805f7c` — `mbdsdr_ai/solar_system.py:1128` — `SAMPLE_SITE`（基准 `c6805f7c`）
+  第一版就撞了这条已改。示例坐标不写配置、不参与过境，GNSS/手填立即 — `c6805f7c` — `mbdsdr_ai/solar_system.py:1146` — `SAMPLE_SITE`（基准 `c6805f7c`）
   覆盖；全程标注「非你的位置 / 未校准」。
 - **示例态历表**：点示例才建 SatelliteTracker，太阳/月亮按该点真算；
   `_stars_hidden_by_daylight` 加保守门（示例态太阳高度未知 → 不画星），
@@ -1319,7 +1319,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
   1. ~~cpp/ctest `engine_integration`（slow）~~ **已销账（fbbe5c8）**——
      本地单跑 3 次全过、全量 ctest 162/162 绿，判定 CI runner 环境特有
      flaky，非代码真错；
-  2. ~~tests/(B) `test_identity_redline` 误伤~~ **已修（fe43c74，WorkBuddy）**——〔证：`fe43c74` — `tests/test_identity_redline.py:201` — `def test_phone_rule_ignores_hashes_but_flags_prose():`（基准 `fe43c747`）〕
+  2. ~~tests/(B) `test_identity_redline` 误伤~~ **已修（fe43c74，WorkBuddy）**——〔证：`fe43c74` — `tests/test_identity_redline.py:205` — `def test_phone_rule_ignores_hashes_but_flags_prose():`（基准 `fe43c747`）〕
      49dc00d 入库的金样 `tests/golden/dvbs2_ldpc_vectors.json` 里 SHA-256
      摘要十六进制串内嵌 11 位号码形态（摘要巧合，非 PII）；扫描器学会忽略
      长 hex/base64 token 内的数字巧合（散文里的真号照咬，双向钉扎）
@@ -1502,7 +1502,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
 ## 三、接下来要办啥（队列）
 
 0. **[我，续]** 队列第 0 条（2026-11-08 下午复核）：
-   ① **存量挂起已修复销账**：`test_user_layouts.py` fixture 改 module — `692fb3ce` — `tests/test_user_layouts.py:33` — `scope="module"`
+   ① **存量挂起已修复销账**：`test_user_layouts.py` fixture 改 module — `692fb3ce` — `tests/test_user_layouts.py:36` — `scope="module"`
    scope（共用窗口），整文件 10 passed / 8.32s，随机顺序 7.78s 全绿（历史记录：2026-11-08 下午复核）；
    根因是每例新建 MainWindow 的 Qt 对象累积，非产品代码。
    ② **真机复验仍待设备**：本轮 COM4 与 RTL2832U 都不在位（只有蓝牙
@@ -1557,7 +1557,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
    （纯擦除上限 32 = 纯纠错 16 的两倍）。真录 40-80s 宽窗实测：**盲解
    0 条 → 擦除链 9 条**（另 1 条 version=2 被结构判据剔除）。
    ⚠ 顺带挖出真 bug：原 `decode()` 缺伴随式验证，t 超限时把不自洽解当
-   成功（17 错报 1 错、重编码距离 33）——已修，C++ 同步补验证 — `a694b322` — `mbdsdr_ai/fec.py:372` — `decode_with_reliability`。
+   成功（17 错报 1 错、重编码距离 33）——已修，C++ 同步补验证 — `a694b322` — `mbdsdr_ai/fec.py:375` — `decode_with_reliability`（基准 `a694b322`）。
 10. **[已闭环（afb76976，11-08 夜）]** 图像链收尾件：
     ~~C++ lrptDecodeCadu 同迁 woven~~ **已做（a694b322，未编译验证）**；
     ~~形状判据过滤~~ **已做（真录 fixture 层 version=1 过滤）**；
@@ -1716,7 +1716,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
    - `tests/test_ui_stability_resources.py`：`mw` 没请求 `isolated_profile`，
      直接 `MainWindow()` 且 `close()` 触发 `settings.flush()`。守卫实测
      1074→1074 bytes、sha256 不变、仅 mtime 变（**+0 bytes 的同内容写入
-     同样判红**）。**已修 `f0f68cc6`**（`mw(qapp, isolated_profile)`），〔证：`f0f68cc6` — `tests/test_ui_stability_resources.py:79` — `def mw(qapp, isolated_profile):`（基准 `f0f68cc6`）〕
+     同样判红**）。**已修 `f0f68cc6`**（`mw(qapp, isolated_profile)`），〔证：`f0f68cc6` — `tests/test_ui_stability_resources.py:82` — `def mw(qapp, isolated_profile):`（基准 `f0f68cc6`）〕
      连跑两次守卫绿、真实配置 sha/长度/mtime 全不变；**没有把守卫改成
      忽略 mtime**。
    - `tests/test_device_switch_flow.py`：**不是写配置的文件**。单文件复跑
@@ -1766,7 +1766,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
   全绿（行尾根治生效）。队列 #8 销账，收尾件拆出 #10。
 
 - 2026-11-05（接续线）：`mbdsdr_ai/agent.py` 自编程四工具从 arm_manual 自报改为外部确认一次性 `confirm_token`（`tx_guard` 单一事实源），schema 移除 arm_manual；`desktop/mcp_protocol.py` 仅改 schema 注入（执行层真人确认不变）。**报备审计线**：本次动到 `agent.py`，但只动 `_register_code_editor_tools` 段（约 3078-3244），未碰 catch-all；若审计棘轮同段在途，按 hunk 归属拆分，别整文件覆盖。
-- 2026-11-05（接续线，**给操作逻辑线**）：PTT 置灰问题已修 `9b803d07`，按钮状态可复位；复跑 `pytest tests/test_backend_tx_capability.py`。〔证：`9b803d07` — `mbdsdr_ai/sdr_backend.py:982` — `def supports_tx(self) -> bool:`（基准 `9b803d07`）〕
+- 2026-11-05（接续线，**给操作逻辑线**）：PTT 置灰问题已修 `9b803d07`，按钮状态可复位；复跑 `pytest tests/test_backend_tx_capability.py`。〔证：`9b803d07` — `mbdsdr_ai/sdr_backend.py:999` — `def supports_tx(self) -> bool:`（基准 `9b803d07`）〕
   `sdr_backend.SDRBackend` 新增
   `supports_tx()`（单一事实源：设备声明 ∧ 本类确有 `write_tx` ∧ 运行时就绪）
   与 `tx_capability()`（declared/implemented/ready/verified 四态）。HackRF / USRP /
@@ -1826,7 +1826,7 @@ No supported devices found），GNSS+SDR 同开复验没做成；离线那次
   / `core/controller` / 注册表测试 / 本文档；未碰 main_window / rf_sky_view /
   spectrum_widget。未推送。
 
-- 2026-11-05（硬编码线，补交 `6ed9ee7`，接上条 `12a43a0`）：③ 采样率已落地，不再是受阻项。〔证：`6ed9ee7` — `mbdsdr_ai/sdr_backend.py:2098` — `# 默认采样率：项目统一首选 2.4 MS/s（模块级 DEFAULT_SAMPLE_RATE_HZ）。`（基准 `6ed9ee7d`）〕
+- 2026-11-05（硬编码线，补交 `6ed9ee7`，接上条 `12a43a0`）：③ 采样率已落地，不再是受阻项。〔证：`6ed9ee7` — `mbdsdr_ai/sdr_backend.py:2151` — `# 默认采样率：项目统一首选 2.4 MS/s（模块级 DEFAULT_SAMPLE_RATE_HZ）。`（基准 `6ed9ee7d`）〕
   `sdr_backend.DEFAULT_SAMPLE_RATE_HZ` 2.048M → **2.4 MS/s**
   （"首选，不是保证"）；设备不支持时 `nearest_sample_rate()` 回落，
   `status.sample_rate_hz` 回报实际值。三套 RTL 基线收口：`osmosdr_source`
@@ -3627,6 +3627,1071 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 证据重定位线/7b2c（按 evidence-standard §7.7 重定位 67 条四元组（改坐标+补基准）） | 2026-12-11 01:13 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/81490f3e（修正 MODEL_HARD_GATE_PATTERNS 引用行号 539→542，改行需占档） | 2026-12-11 03:51 | 本笔 |
 | `docs/COORDINATION.md` | 证据线/248c3a42（修正 MODEL_HARD_GATE_PATTERNS 引用行号 542→549，改行需占档） | 2026-12-11 06:15 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（修正 MODEL_HARD_GATE_PATTERNS 引用行号 549→554（tool_registry 新增 _HOST_RE 后位移；改行需占档）） | 2026-12-11 06:46 | 本笔 |
+| `spatial/tools/check_release_apk.py` | 证据线/248c3a42（新增头显 release APK 安装面离线校验（包名/SDK/权限/ABI/启动别名/GLB 未压缩）） | 2026-12-11 20:20 | 本笔 |
+| `tests/test_spatial_release_apk_check.py` | 证据线/248c3a42（安装面校验的判据正反两面测试（含兄弟 intent-filter 误判回归）） | 2026-12-11 20:20 | 本笔 |
+| `spatial/README.md` | 证据线/248c3a42（构建章节登记 release 安装面校验命令与退出码口径） | 2026-12-11 20:20 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/SpectrumReader.kt` | 证据线/248c3a42（拼帧预算 10s→15s：容得下 12s 最坏续租，避免把健康会话按拼帧超时停掉） | 2026-12-11 20:43 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SpectrumReaderTest.kt` | 证据线/248c3a42（机制用例显式传预算 + 默认预算 11s/16s 两侧回归） | 2026-12-11 20:43 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（沉浸 HUD 的站址示例文案传实际站址名，不写死 0,0） | 2026-12-11 20:57 | 本笔 |
+| `spatial/app/src/main/res/values/strings.xml` | 证据线/248c3a42（hud_site_example 改为 %1 占位符） | 2026-12-11 20:57 | 本笔 |
+| `spatial/app/src/main/res/values-en/strings.xml` | 证据线/248c3a42（英文 hud_site_example 同步占位符） | 2026-12-11 20:57 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SdrSessionTest.kt` | 证据线/248c3a42（慢但成功的续租不得被判成拼帧超时（跨模块集成用例）） | 2026-12-11 21:05 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/task/BuiltinReplayArchive.kt` | 证据线/248c3a42（内置回放读取失败改为带原因的 Outcome，不再静默 null） | 2026-12-11 21:37 | 本笔 |
+| `AGENTS.md` | 证据线/248c3a42（mobile baseline 527→899（2026-12-11 实测，只升不降）） | 2026-12-11 22:05 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/TarotTest.kt` | 证据线/248c3a42（塔罗确定性/覆盖/可见性（8 例）） | 2026-12-11 23:34 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/ActionPathsTest.kt` | 证据线/248c3a42（冗余表逐行钉住 + 反例（6 例）） | 2026-12-11 23:34 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GestureRecognizerTest.kt` | 证据线/248c3a42（手势边界语义（7 例）） | 2026-12-11 23:34 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/gesture/GestureRecognizer.kt` | 证据线/248c3a42（手势状态机：停留/去抖/滞回/丢失宽限） | 2026-12-11 23:34 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/poetics/Narrative.kt` | 证据线/248c3a42（叙事文案层：缺测不编造，数字只来自事实层） | 2026-12-11 23:34 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/poetics/Tarot.kt` | 证据线/248c3a42（星象塔罗：确定性 + 绑定真实可见目标 + 叙事水印） | 2026-12-11 23:34 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/NarrativeTest.kt` | 证据线/248c3a42（叙事层禁词与缺测断言（18 例）） | 2026-12-11 23:34 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/ActionPaths.kt` | 证据线/248c3a42（关键动作冗余入口表（唯一事实源）） | 2026-12-11 23:34 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/poetics/SkyStory.kt` | 证据线/248c3a42（故事层输入汇总：牌面/星表/星历名字桥接 + 地平线过滤 + aimKey（22 张牌逐一对齐）） | 2026-12-12 00:05 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/poetics/StoryBeats.kt` | 证据线/248c3a42（首戴 3 分钟脚本：六步择句 + 五处逐步降级，不驱动自动操作） | 2026-12-12 00:05 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/poetics/Folklore.kt` | 证据线/248c3a42（民俗层：节气/月相/星座文化映射，默认关，不做干支（无可核验锚点）） | 2026-12-12 00:05 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/SkyStoryTest.kt` | 证据线/248c3a42（名字桥接/地平线过滤/22 张牌回声/节拍顺序（8 例）） | 2026-12-12 00:05 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/StoryBeatsTest.kt` | 证据线/248c3a42（开场时间轴/降级不中断/取句边界/禁词（5 例）） | 2026-12-12 00:05 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/FolkloreTest.kt` | 证据线/248c3a42（黄经↔节气已知点/越界不猜/标注常驻/禁词（6 例）） | 2026-12-12 00:05 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/gatewaycontroller.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：云量百分比与 weatherLine 共用校验） | 2026-12-12 00:07 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/gatewaysitetest.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：cloudPercent 正反用例） | 2026-12-12 00:07 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/gesture/HandGeometry.kt` | 证据线/248c3a42（手部几何阈值唯一出处：捏合/指出/捧合/掌心法线（左右手镜像）） | 2026-12-12 00:13 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/HandGeometryTest.kt` | 证据线/248c3a42（几何阈值/左右手镜像/退化输入（7 例）） | 2026-12-12 00:13 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/poetics/LinkLine.kt` | 证据线/248c3a42（SDR/GNSS 链路文案：未配对/等待/陈旧都如实写，频点只来自过境目录） | 2026-12-12 00:19 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/LinkLineTest.kt` | 证据线/248c3a42（链路文案四种状态与频点缺测（4 例）） | 2026-12-12 00:19 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/gatewaycontrollertest.kt` | 证据线/248c3a42（§6.1 补登记：站址自动跟随（静默全景成功/失败 2 例）） | 2026-12-12 00:35 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/data/StationFormat.kt` | 证据线/248c3a42（站址来源中文名公开给 HUD 复用（GNSS/手填/未知）） | 2026-12-12 00:44 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/StationFormatTest.kt` | 证据线/248c3a42（来源标签三分支 + 不臆造（1 例）） | 2026-12-12 00:44 | 本笔 |
+| `mbdsdr_ai/device_gateway.py` | 证据线/248c3a42（全景新增 site.source_kind 三态；source 保留为兼容说明文字） | 2026-12-12 01:18 | 本笔 |
+| `desktop/device_gateway_dialog.py` | 证据线/248c3a42（网关对话框可用站址来源三态；读取失败按 none） | 2026-12-12 01:18 | 本笔 |
+| `desktop/main_window.py` | 证据线/248c3a42（站址来源映射：gnss/manual，preview/None→none） | 2026-12-12 01:18 | 本笔 |
+| `tests/test_device_gateway_sensors.py` | 证据线/248c3a42（source_kind 三态与归一化（GNSS/模拟站）） | 2026-12-12 01:18 | 本笔 |
+| `tests/test_desktop_device_gateway_dialog.py` | 证据线/248c3a42（来源提供者注入 + 不冒充 GNSS） | 2026-12-12 01:18 | 本笔 |
+| `docs/hardcoded-parameters.md` | 证据线/248c3a42（main_window 行号 +14 后重定位 dbfs 引用） | 2026-12-12 01:28 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（main_window 行号 +14 后重定位采样率提示（4 处）） | 2026-12-12 01:28 | 本笔 |
+| `docs/PRD.md` | 证据线/248c3a42（main_window 行号 +14 后重定位 0 Hz 引用） | 2026-12-12 01:28 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（main_window 行号 +14 后重定位 _on_device_unplugged） | 2026-12-12 01:28 | 本笔 |
+| `docs/network-layer.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 03:45 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 03:45 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 03:45 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 03:45 | 本笔 |
+| `mobile/lib/services/device_gateway_status_controller.dart` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 03:45 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 03:45 | 本笔 |
+| `tests/test_device_gateway.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 03:45 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 03:56 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 03:56 | 本笔 |
+| `scripts/release_check.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 04:15 | 本笔 |
+| `tests/test_release_check_apk_step.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 04:15 | 本笔 |
+| `docs/packaging.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 04:15 | 本笔 |
+| `docs/packaging.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 04:20 | 本笔 |
+| `spatial/tools/check_release_apk.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 04:20 | 本笔 |
+| `tests/test_spatial_release_apk_check.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 04:20 | 本笔 |
+| `tests/test_release_check_apk_step.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 04:27 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 04:35 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/PassActions.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 04:35 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/PassActionsTest.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 04:35 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/ActionPaths.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 04:35 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/ActionPathsTest.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 04:35 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 04:57 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/LinkModeHint.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:03 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/LinkModeHintTest.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:03 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:03 | 本笔 |
+| `mbdsdr_ai/device_gateway.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:12 | 本笔 |
+| `desktop/device_gateway_dialog.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:12 | 本笔 |
+| `tests/test_device_gateway_sensors.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:12 | 本笔 |
+| `tests/test_desktop_device_gateway_dialog.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:12 | 本笔 |
+| `docs/network-layer.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:12 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:16 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/data/StationFormat.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:16 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/StationFormatTest.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:16 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:16 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:16 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:23 | 本笔 |
+| `mobile/lib/services/device_gateway_status_controller.dart` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:51 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:51 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:51 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:51 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 05:51 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/{Main.kt,ui/PassActions.kt}` | 证据线/248c3a42（「今晚」列表在过境数据陈旧时改口为「上次结果」，不再谎称最新 TLE） | 2026-12-12 06:06 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/PassActionsTest.kt` | 证据线/248c3a42（补 listCaption 两例（新鲜/陈旧）） | 2026-12-12 06:06 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/{Main.kt,net/GatewayController.kt}` | 证据线/248c3a42（「收听」把选中过境与链路模式一并交给射电页：新增 selectPass，短面板补 presetMode 与清理） | 2026-12-12 06:22 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（钉住 selectPass 切换整组字段、列表外过境不改状态） | 2026-12-12 06:22 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（「今晚」行标出当前选中过境（多普勒/HUD 以此为准）） | 2026-12-12 06:33 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（刷新过境时保持当前选中项，消失才退回第一条并说明） | 2026-12-12 06:38 | 本笔 |
+| `mbdsdr_ai/device_gateway.py` | 证据线/248c3a42（/passes 增 tle_epoch_utc/tle_epoch_oldest_utc/tle_age_hours：让头显能说 TLE 有多旧） | 2026-12-12 06:53 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/{Main.kt,net/GatewayController.kt,ui/PassActions.kt}` | 证据线/248c3a42（解析并展示 TLE 龄：列表抬头「TLE 距今 X」替代笼统的「最新 TLE」） | 2026-12-12 06:53 | 本笔 |
+| `tests/test_device_gateway.py` | 证据线/248c3a42（钉住历元字段与「解析不出就 null」） | 2026-12-12 06:53 | 本笔 |
+| `spatial/README.md` | 证据线/248c3a42（补 /passes 的 TLE 龄字段与「今晚」抬头口径） | 2026-12-12 06:56 | 本笔 |
+| `mobile/lib/{pages/settings_page.dart,services/device_gateway_status_controller.dart}` | 证据线/248c3a42（过境摘要追加 TLE 龄（formatTleAge），老网关不给就不写） | 2026-12-12 07:00 | 本笔 |
+| `mobile/lib/l10n/app_{zh,en,ja}.arb` | 证据线/248c3a42（补 TLE 龄三语文案（分钟/小时/历元在未来）） | 2026-12-12 07:00 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（钉住 TLE 龄三态与摘要追加） | 2026-12-12 07:00 | 本笔 |
+| `mbdsdr_ai/device_gateway.py` | 证据线/248c3a42（/passes 的 count 改为截断前总数、returned 为带回条数（此前 count 恒等于 returned）） | 2026-12-12 07:15 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（过境摘要：count 大于列出条数时加省略号） | 2026-12-12 07:15 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 证据线/248c3a42（过境摘要：总次数大于列出条数时加省略号） | 2026-12-12 07:15 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（过境可追判据改为 LOS（缺 set_unix 才退回峰值），过峰值后不再凭空消失） | 2026-12-12 07:22 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/PassTargetTest.kt` | 证据线/248c3a42（§6.1 补登记（LOS 判据用例）） | 2026-12-12 07:22 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（过境摘要时刻补 UTC 标记 Z（与手机同口径），缺失仍是 —） | 2026-12-12 07:36 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/{Main.kt,poetics/LinkLine.kt}` | 证据线/248c3a42（HUD SDR 段按 AOS..LOS 区分「正在过境/下一条/刚落地平线」，倒计时改到 AOS） | 2026-12-12 07:42 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/poetics/LinkLine.kt` | 证据线/248c3a42（星象牌过境链接：窗口内标「正在过境」，与 HUD 同口径） | 2026-12-12 07:51 | 本笔 |
+| `mobile/lib/pages/remote_sky_page.dart` | 证据线/248c3a42（远程天空过境行补 TLE 龄，与头显/设置页同口径） | 2026-12-12 07:54 | 本笔 |
+| `mobile/test/remote_sky_page_test.dart` | 证据线/248c3a42（§6.1 补登记（远程天空 TLE 龄断言）） | 2026-12-12 07:54 | 本笔 |
+| `mobile/lib/{pages/remote_sky_page.dart,l10n/app_zh.arb,l10n/app_en.arb,l10n/app_ja.arb}` | 证据线/248c3a42（远程天空跳过已落地平线的过境并给出「都已结束（等刷新）」文案） | 2026-12-12 07:58 | 本笔 |
+| `mobile/test/remote_sky_page_test.dart` | 证据线/248c3a42（钉住「跳过已结束」与「全部过期」两态） | 2026-12-12 07:58 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/{Main.kt,net/GatewayController.kt,ui/PassActions.kt}` | 证据线/248c3a42（今晚按 AOS..LOS 标 进行中/已结束，已结束不再给对准/收听；PassTarget 增 losUnix） | 2026-12-12 08:07 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（今晚行状态加 30s 墙钟心跳，过 AOS/LOS 不再等别的重组） | 2026-12-12 08:12 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（换过境只在仍可追的过境里循环；全部结束则保持现选中项） | 2026-12-12 08:18 | 本笔 |
+| `mobile/lib/{pages/remote_sky_page.dart,l10n/app_zh.arb,l10n/app_en.arb,l10n/app_ja.arb}` | 证据线/248c3a42（远程天空过境中改口「正在过境」，不再叫「下一过境」） | 2026-12-12 08:21 | 本笔 |
+| `mobile/test/remote_sky_page_test.dart` | 证据线/248c3a42（钉住过境中前缀改口） | 2026-12-12 08:21 | 本笔 |
+| `mbdsdr_ai/runtime_sources.py` | 证据线/248c3a42（SDR 读停顿带 data_age_s（仅在线；负数不夹）） | 2026-12-12 08:42 | 本笔 |
+| `tests/test_desktop_hotplug_autorecovery.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-12 08:42 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrEntryGates.kt` | 证据线/248c3a42（SDR「收听」入口门控纯函数（紧凑模式与完整面板同口径）） | 2026-12-12 10:19 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/ui/SdrEntryGatesTest.kt` | 证据线/248c3a42（SDR「收听」入口门控单测） | 2026-12-12 10:19 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/LiveStepExecutorTest.kt` | 证据线/248c3a42（实时执行器调谐门控单测（多下行未选 vs 没有频点）） | 2026-12-12 10:41 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/task/TaskExecution.kt` | 证据线/248c3a42（任务流调谐失败区分多下行未选与没有频点） | 2026-12-12 10:41 | 本笔 |
+| `mbdsdr_ai/core/mcp_server.py` | 证据线/248c3a42（sat_pass_capture 多下行必须显式 link_index） | 2026-12-12 11:01 | 本笔 |
+| `mbdsdr_ai/pass_capture.py` | 证据线/248c3a42（过境捕获计划多下行不默认取第一条） | 2026-12-12 11:01 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（sat_pass_capture 工具参数与描述同步多下行口径） | 2026-12-12 11:01 | 本笔 |
+| `mbdsdr_ai/tests/test_pass_capture.py` | 证据线/248c3a42（多下行显式选择用例） | 2026-12-12 11:01 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（四元组按 §7.7 重定位（sdr_tools 行号前移）） | 2026-12-12 11:08 | 本笔 |
+| `mbdsdr_ai/sat_links.py` | 证据线/248c3a42（tuning_advice：多链路必须显式 link_mode） | 2026-12-12 11:49 | 本笔 |
+| `mbdsdr_ai/tests/test_sat_links.py` | 证据线/248c3a42（tuning_advice 用例） | 2026-12-12 11:49 | 本笔 |
+| `mbdsdr_ai/tests/test_sat_link_tools.py` | 证据线/248c3a42（MCP 面多链路 tuning 用例） | 2026-12-12 11:49 | 本笔 |
+| `desktop/rf_sky_view.py` | 证据线/248c3a42（信息卡/HUD 多链路不写死第一条） | 2026-12-12 12:01 | 本笔 |
+| `mbdsdr_ai/satellite/tracker.py` | 证据线/248c3a42（tune_command 带回链路歧义上下文） | 2026-12-12 12:01 | 本笔 |
+| `tests/test_satellite_tracker.py` | 证据线/248c3a42（多链路 tune_command 用例） | 2026-12-12 12:01 | 本笔 |
+| `tests/test_rf_sky_view_satlink.py` | 证据线/248c3a42（信息卡候选与调谐声明用例） | 2026-12-12 12:01 | 本笔 |
+| `desktop/rf_sky_view.py` | 证据线/248c3a42（目录展示频点：多链路星不给单一频点） | 2026-12-12 12:07 | 本笔 |
+| `tests/test_rf_sky_view_satlink.py` | 证据线/248c3a42（目录展示频点用例） | 2026-12-12 12:07 | 本笔 |
+| `docs/2026-11-12-user-decisions.md` | 证据线/248c3a42（四元组 §7.7 行号重定位） | 2026-12-12 12:07 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（四元组 §7.7 行号重定位） | 2026-12-12 12:07 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（四元组行号重定位（3006→3001）） | 2026-12-12 12:09 | 本笔 |
+| `docs/sky_ar_pointing_plan.md` | 证据线/248c3a42（四元组行号重定位（2309→2304）） | 2026-12-12 12:09 | 本笔 |
+| `tests/test_satellite_catnr_identity.py` | 证据线/248c3a42（架构护栏：加载器替身改为可判别（特征频点 155.5），证明走 tuning_advice） | 2026-12-12 12:20 | 本笔 |
+| `mbdsdr_ai/tests/test_sat_links.py` | 证据线/248c3a42（架构护栏：find_tuning_for 生产调用点归零 + 反证用例） | 2026-12-12 12:20 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（工作台多下行候选可点：选一条即预填频点+模式） | 2026-12-12 12:25 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/PassActions.kt` | 证据线/248c3a42（downlinkChoices/Label/Mhz 纯函数） | 2026-12-12 12:25 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/PassActionsTest.kt` | 证据线/248c3a42（多下行候选可点用例） | 2026-12-12 12:25 | 本笔 |
+| `mbdsdr_ai/tests/test_sat_links.py` | 证据线/248c3a42（下层护栏：禁止业务代码直接取 downlinks[0]（含反证）） | 2026-12-12 12:39 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/sdr/LinkModeHint.kt` | 证据线/248c3a42（补 fm/packet/bpsk/cw/raw 五种目录真实模式） | 2026-12-12 12:51 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/LinkModeHintTest.kt` | 证据线/248c3a42（目录模式全覆盖用例） | 2026-12-12 12:51 | 本笔 |
+| `desktop/rf_sky_view.py` | 证据线/248c3a42（解调映射三级判据：声明 demod 优先，其次模式名，最后频率启发式） | 2026-12-12 12:52 | 本笔 |
+| `mbdsdr_ai/satellite/tracker.py` | 证据线/248c3a42（tune_command 增 link_demod（目录声明调制原样带出）） | 2026-12-12 12:52 | 本笔 |
+| `tests/test_rf_sky_view_satlink.py` | 证据线/248c3a42（解调跟随目录（usb/cw/fm/声明优先）用例） | 2026-12-12 12:52 | 本笔 |
+| `tests/test_satellite_tracker.py` | 证据线/248c3a42（link_demod 与候选 demod 用例） | 2026-12-12 12:52 | 本笔 |
+| `docs/2026-11-12-user-decisions.md` | 证据线/248c3a42（§7.7 重定位：rf_sky_view 7941→7949（_compass_dim_ink）） | 2026-12-12 12:55 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（§7.7 重定位：rf_sky_view 11359→11367（PASS_REFRESH_SIM_S）） | 2026-12-12 12:55 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（§7.7 重定位：本轮两处四元组（5661→5669、6776→6784）） | 2026-12-12 12:55 | 本笔 |
+| `desktop/rf_sky_view.py` | 证据线/248c3a42（多链路星「调到该星」候选菜单；按频点记住用户选的那条） | 2026-12-12 13:07 | 本笔 |
+| `mbdsdr_ai/satellite/tracker.py` | 证据线/248c3a42（tune_command(link_hz) 按用户选的链路调（1 kHz 容差，对不上回落）） | 2026-12-12 13:07 | 本笔 |
+| `tests/test_rf_sky_view_satlink.py` | 证据线/248c3a42（候选菜单/挑一条/换星丢弃旧选择 用例） | 2026-12-12 13:07 | 本笔 |
+| `tests/test_satellite_tracker.py` | 证据线/248c3a42（link_hz 命中/容差/对不上回落 用例） | 2026-12-12 13:07 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（§7.7 重定位 3001→3006（notify_time_jump）） | 2026-12-12 13:10 | 本笔 |
+| `docs/2026-11-12-user-decisions.md` | 证据线/248c3a42（§7.7 重定位 7949→8012（_compass_dim_ink）） | 2026-12-12 13:10 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（§7.7 重定位 11367→11432（PASS_REFRESH_SIM_S）） | 2026-12-12 13:10 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（§7.7 重定位本轮两处（5669→5732、6784→6847）） | 2026-12-12 13:10 | 本笔 |
+| `desktop/rf_sky_view.py` | 证据线/248c3a42（跟踪中换链路：停旧环→按新频点重开） | 2026-12-12 13:12 | 本笔 |
+| `tests/test_rf_sky_view_satlink.py` | 证据线/248c3a42（跟踪换链重开用例） | 2026-12-12 13:12 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（§7.7 重定位（5732→5746、6847→6861）） | 2026-12-12 13:15 | 本笔 |
+| `docs/2026-11-12-user-decisions.md` | 证据线/248c3a42（§7.7 重定位 8012→8026） | 2026-12-12 13:15 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（§7.7 重定位 11432→11446） | 2026-12-12 13:15 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/PassActions.kt` | 证据线/248c3a42（dopplerBaseHz：网关下行优先、其次用户挑的链路） | 2026-12-12 13:20 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/SdrPanel.kt` | 证据线/248c3a42（多普勒跟随基准与门用 pickedLinkHz 兜底） | 2026-12-12 13:20 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/PassActionsTest.kt` | 证据线/248c3a42（dopplerBaseHz 用例） | 2026-12-12 13:20 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（HUD 下行/多普勒用 pickedLinkHz（限本过境）） | 2026-12-12 13:26 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/ui/PassActions.kt` | 证据线/248c3a42（pickedLinkHzFor：过境名对得上才交频点） | 2026-12-12 13:26 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/PassActionsTest.kt` | 证据线/248c3a42（过境归属用例） | 2026-12-12 13:26 | 本笔 |
+| `mbdsdr_ai/link_status_text.py` | 证据线/248c3a42（新增：/status 的 SDR/GNSS 段写成一句人话（纯函数）） | 2026-12-12 13:39 | 本笔 |
+| `desktop/device_gateway_dialog.py` | 证据线/248c3a42（常显 SDR/GNSS 链路线（读 /status 同一提供者）） | 2026-12-12 13:39 | 本笔 |
+| `tests/test_link_status_text.py` | 证据线/248c3a42（链路线文案用例（含 missing 原因/坐标不外泄）） | 2026-12-12 13:39 | 本笔 |
+| `tests/test_desktop_device_gateway_dialog.py` | 证据线/248c3a42（对话框链路线用例 + 修 /passes count 截断假设） | 2026-12-12 13:39 | 本笔 |
+| `mbdsdr_ai/sat_links.py` | 证据线/248c3a42（carrier_offset_hz(link)：只认链路声明、严格校验） | 2026-12-12 13:52 | 本笔 |
+| `mbdsdr_ai/data/sat_links.json` | 证据线/248c3a42（_note 文档化可选 carrier_offset_hz（宁缺勿猜）） | 2026-12-12 13:52 | 本笔 |
+| `desktop/main_window.py` | 证据线/248c3a42（接收路径用 carrier_offset_hz(link)，非法值不传） | 2026-12-12 13:52 | 本笔 |
+| `mbdsdr_ai/tests/test_sat_links.py` | 证据线/248c3a42（BFO 校验用例） | 2026-12-12 13:52 | 本笔 |
+| `tests/test_main_window_satellite_reception.py` | 证据线/248c3a42（BFO 透传/非法丢弃用例） | 2026-12-12 13:52 | 本笔 |
+| `docs/hardcoded-parameters.md` | 证据线/248c3a42（§7.7 重定位 12282→12285） | 2026-12-12 13:59 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（§7.7 重定位 10376→10379（4 处）） | 2026-12-12 13:59 | 本笔 |
+| `docs/narrow-screen-plan.md` | 证据线/248c3a42（§7.7 重定位 5370→5373（3 处）） | 2026-12-12 13:59 | 本笔 |
+| `docs/PRD.md` | 证据线/248c3a42（§7.7 重定位 9119→9122） | 2026-12-12 13:59 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（§7.7 重定位 13659→13662（+13644→13647）） | 2026-12-12 13:59 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（登记 5fbe76d6 带动的 10 处重定位） | 2026-12-12 13:59 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（按现树复核 §2/§3/§6，作废五条已实现的旧结论） | 2026-12-12 14:11 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（修 device_watchdog 旧路径并在 §7 记护栏） | 2026-12-12 14:21 | 本笔 |
+| `tests/test_reference_mechanisms_refs.py` | 证据线/248c3a42（新增参考机制表引用落地护栏（含反证）） | 2026-12-12 14:21 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（S5 折射行同样已实现（绘制视高度/跟踪几何高度），改写该行并更正 §7 计数） | 2026-12-12 14:37 | 本笔 |
+| `desktop/right_column.py` | 证据线/248c3a42（延迟回调先自检对象存活（全量跑暴露的销毁后回调）） | 2026-12-12 15:03 | 本笔 |
+| `tests/test_right_column_timer_lifecycle.py` | 证据线/248c3a42（右栏排队回调生命周期用例（含反证）） | 2026-12-12 15:03 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（blob-revert 三哈希放行表与 claims 闸门收尾） | 2026-12-12 15:04 | 本笔 |
+| `docs/code-guards.md` | 证据线/248c3a42（blob-revert 三哈希放行表与 claims 闸门收尾） | 2026-12-12 15:04 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（blob-revert 三哈希放行表与 claims 闸门收尾） | 2026-12-12 15:04 | 本笔 |
+| `docs/blob-revert-allowlist.json` | 证据线/248c3a42（blob-revert 三哈希放行表与 claims 闸门收尾） | 2026-12-12 15:04 | 本笔 |
+| `scripts/find_blob_reverts.py` | 证据线/248c3a42（blob-revert 三哈希放行表与 claims 闸门收尾） | 2026-12-12 15:04 | 本笔 |
+| `tests/test_find_blob_reverts.py` | 证据线/248c3a42（blob-revert 三哈希放行表与 claims 闸门收尾） | 2026-12-12 15:04 | 本笔 |
+| `docs/mcp_tools.md` | 证据线/248c3a42（重生成工具清单（生成块滞后 9 行）） | 2026-12-12 16:09 | 本笔 |
+| `tests/test_desktop_hotplug_autorecovery.py` | 证据线/248c3a42（timeguard 判红修复：时间戳改局部变量注入） | 2026-12-12 16:10 | 本笔 |
+| `scripts/ai_tool_consistency.py` | 证据线/248c3a42（全量跑余下 4 红：注释误判/统计基准/两处年龄逐位比） | 2026-12-12 17:20 | 本笔 |
+| `tests/test_ai_tool_consistency.py` | 证据线/248c3a42（全量跑余下 4 红：注释误判/统计基准/两处年龄逐位比） | 2026-12-12 17:20 | 本笔 |
+| `docs/axioms.md` | 证据线/248c3a42（全量跑余下 4 红：注释误判/统计基准/两处年龄逐位比） | 2026-12-12 17:20 | 本笔 |
+| `tests/test_runtime_sources.py` | 证据线/248c3a42（全量跑余下 4 红：注释误判/统计基准/两处年龄逐位比） | 2026-12-12 17:20 | 本笔 |
+| `tests/test_gnss_runtime_wiring.py` | 证据线/248c3a42（全量跑余下 4 红：注释误判/统计基准/两处年龄逐位比） | 2026-12-12 17:20 | 本笔 |
+| `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（负载敏感红：生产者退出观察窗口/写隔离只看本配置文件） | 2026-12-12 19:04 | 本笔 |
+| `tests/test_settings_write_isolation.py` | 证据线/248c3a42（负载敏感红：生产者退出观察窗口/写隔离只看本配置文件） | 2026-12-12 19:04 | 本笔 |
+| `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（观察窗口只对真 Thread 生效（替身无 join）） | 2026-12-12 20:16 | 本笔 |
+| `tests/test_full_integration.py` | 证据线/248c3a42（dry-call 崩溃判据改看异常报告形态（裸类名不再命中）） | 2026-12-12 21:47 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（sdr_backend 前移 7 行，按 §7.7 重定位 1820→1827） | 2026-12-12 22:55 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/data/StationFormat.kt` | 证据线/248c3a42（HUD 站址标签带 GNSS 定位年龄（口径与桌面/手机同源）） | 2026-12-12 23:05 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（HUD 站址标签带 GNSS 定位年龄（口径与桌面/手机同源）） | 2026-12-12 23:05 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 证据线/248c3a42（HUD 站址标签带 GNSS 定位年龄（口径与桌面/手机同源）） | 2026-12-12 23:05 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/StationFormatTest.kt` | 证据线/248c3a42（HUD 站址标签带 GNSS 定位年龄（口径与桌面/手机同源）） | 2026-12-12 23:05 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（HUD 站址标签带 GNSS 定位年龄（口径与桌面/手机同源）） | 2026-12-12 23:05 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（S6 标签避让：离屏实测三种 FOV 的重叠剔除明细写入参考表，(a) 面积阈值判为无收益不做、(b) 150ms 淡入仍待办） | 2026-12-12 23:12 | 本笔 |
+| `desktop/spectrum_widget.py` | 证据线/248c3a42（P15 频段彩带左右边界线：新增 _band_edges_visible 判据与 _draw_band_edges（overlay 遍，画在谱迹之上），接管 多机线/42 的过期 claim） | 2026-12-12 23:28 | 本笔 |
+| `tests/test_spectrum_bandplan.py` | 证据线/248c3a42（P15 边界线：9 条用例（判据纯函数 + 有无边线像素对拍 + 裁切侧不画线），接管 多机线/42 的过期 claim） | 2026-12-12 23:28 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（P15 边界线四元组入库（2d51c823 / spectrum_widget.py:2133），次批候选收敛到 S6(b)/P6/S5） | 2026-12-12 23:34 | 本笔 |
+| `desktop/spectrum_widget.py` | 证据线/248c3a42（P6 衰减 hold：generator 加 hold_decay_db/set_hold_decay_db + _update_hold 衰减口径，「更多」加保持衰减旋钮） | 2026-12-12 23:52 | 本笔 |
+| `tests/test_hold_snr.py` | 证据线/248c3a42（P6 衰减 hold 5 条用例（max/min 回落、默认永久、坏值夹 0 不清包络、旋钮接线）） | 2026-12-12 23:52 | 本笔 |
+| `tests/test_spectrum_display_controls_disconnected.py` | 证据线/248c3a42（新增保持衰减旋钮后：显示项元组 +1、菜单行数 10→11、可用控件 9→10） | 2026-12-12 23:52 | 本笔 |
+| `docs/tooltip-dynamic-baseline.json` | 证据线/248c3a42（登记新透传 tooltip decay_tip 两处（原因 passthrough，运行时用例同 gate_tip）） | 2026-12-12 23:52 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（P6 衰减 hold 四元组入库 + spectrum_widget 前移 24 行导致四处引用按 §7.7 重定位） | 2026-12-12 23:59 | 本笔 |
+| `desktop/rf_sky_view.py` | 证据线/248c3a42（S6(b) 标签 150 ms 淡入：_flush_labels 按文本身份缓存 alpha，首帧满 alpha、新标签按真实 dt 抬升；不做淡出（会与避让结果叠字）） | 2026-12-13 00:05 | 本笔 |
+| `tests/test_sky_label_fade.py` | 证据线/248c3a42（新增 S6(b) 淡入专测 5 条（首帧满 alpha、150ms 到位、消失清态、关层清态、alpha 真接画笔）） | 2026-12-13 00:05 | 本笔 |
+| `tests/test_sky_label_collision.py` | 证据线/248c3a42（对拍帧改为按首帧语义渲染，避让断言口径不变） | 2026-12-13 00:05 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（S6(b) 淡入四元组入库 + rf_sky_view 前移 21 行后两处引用按 §7.7 重定位（8026→8047、11446→11467）） | 2026-12-13 00:11 | 本笔 |
+| `mobile/lib/services/device_gateway_status_controller.dart` | 证据线/248c3a42（负数年龄写明「时钟回拨」：控制器新增分支 + 三语 l10n + 断言同步） | 2026-12-13 01:26 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 证据线/248c3a42（负数年龄写明「时钟回拨」：控制器新增分支 + 三语 l10n + 断言同步） | 2026-12-13 01:26 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 证据线/248c3a42（负数年龄写明「时钟回拨」：控制器新增分支 + 三语 l10n + 断言同步） | 2026-12-13 01:26 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 证据线/248c3a42（负数年龄写明「时钟回拨」：控制器新增分支 + 三语 l10n + 断言同步） | 2026-12-13 01:26 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（负数年龄写明「时钟回拨」：控制器新增分支 + 三语 l10n + 断言同步） | 2026-12-13 01:26 | 本笔 |
+| `AGENTS.md` | 证据线/248c3a42（移动端基线更新为 2026-12-13 实测：flutter test 913 passed、analyze 0 error/0 warning / 106 info） | 2026-12-13 01:28 | 本笔 |
+| `mbdsdr_ai/link_status_text.py` | 证据线/248c3a42（年龄 ≥60 s 换分钟（向下取整），与头显同一口径；新增分钟 l10n 与断言） | 2026-12-13 01:34 | 本笔 |
+| `tests/test_link_status_text.py` | 证据线/248c3a42（年龄 ≥60 s 换分钟（向下取整），与头显同一口径；新增分钟 l10n 与断言） | 2026-12-13 01:34 | 本笔 |
+| `mobile/lib/services/device_gateway_status_controller.dart` | 证据线/248c3a42（年龄 ≥60 s 换分钟（向下取整），与头显同一口径；新增分钟 l10n 与断言） | 2026-12-13 01:34 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（年龄 ≥60 s 换分钟（向下取整），与头显同一口径；新增分钟 l10n 与断言） | 2026-12-13 01:34 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 证据线/248c3a42（年龄 ≥60 s 换分钟（向下取整），与头显同一口径；新增分钟 l10n 与断言） | 2026-12-13 01:34 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 证据线/248c3a42（年龄 ≥60 s 换分钟（向下取整），与头显同一口径；新增分钟 l10n 与断言） | 2026-12-13 01:34 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 证据线/248c3a42（年龄 ≥60 s 换分钟（向下取整），与头显同一口径；新增分钟 l10n 与断言） | 2026-12-13 01:34 | 本笔 |
+| `desktop/spectrum_widget.py` | 证据线/248c3a42（P15 瀑布顶缘条复用 _band_edges_visible/_draw_band_edges，线只占 4px 条带） | 2026-12-13 01:36 | 本笔 |
+| `tests/test_spectrum_bandplan.py` | 证据线/248c3a42（顶缘条边界线 2 条像素用例（对拍 + 不渗进数据区）） | 2026-12-13 01:36 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（P15 行补瀑布顶缘条半边（9c6e658f，_draw_bandplan_wf_strip 复用同一边界判据）） | 2026-12-13 01:41 | 本笔 |
+| `desktop/spectrum_widget.py` | 证据线/248c3a42（P6 衰减档位改为与 C++ tokens.h 同源（0.5/1.5/3.0 + 永久），新增 tokens.h 对拍用例） | 2026-12-13 01:44 | 本笔 |
+| `tests/test_hold_snr.py` | 证据线/248c3a42（P6 衰减档位改为与 C++ tokens.h 同源（0.5/1.5/3.0 + 永久），新增 tokens.h 对拍用例） | 2026-12-13 01:44 | 本笔 |
+| `tests/test_spectrum_display_controls_disconnected.py` | 证据线/248c3a42（P6 衰减档位改为与 C++ tokens.h 同源（0.5/1.5/3.0 + 永久），新增 tokens.h 对拍用例） | 2026-12-13 01:44 | 本笔 |
+| `tests/test_hold_decay_tiers.py` | 证据线/248c3a42（P6 衰减档位改为与 C++ tokens.h 同源（0.5/1.5/3.0 + 永久），新增 tokens.h 对拍用例） | 2026-12-13 01:44 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（§17 陈年错引 5 处按实测重定位（D5/D6/T1/T5/频谱职责）+ P6 行改写为三档下拉并与 tokens.h 同源说明） | 2026-12-13 01:48 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（全量引用审计：P9/I4/D4/D5/T5/X3 六处行号按现树重定位（含 I4 结论改为日志已统一初始化）） | 2026-12-13 01:54 | 本笔 |
+| `tests/test_reference_mechanisms_refs.py` | 证据线/248c3a42（引用门禁新增「起始行空行/闭括号」判据 + 反证，全量审计脚本 146 处 0 可疑） | 2026-12-13 01:54 | 本笔 |
+| `desktop/startup_paths.py` | 证据线/248c3a42（I4：启动日志超 2 MiB 滚一代备份（rotate_log_if_needed），滚动失败降级追加；四条用例 + 参考表结论同步） | 2026-12-13 02:11 | 本笔 |
+| `desktop/main.py` | 证据线/248c3a42（I4：启动日志超 2 MiB 滚一代备份（rotate_log_if_needed），滚动失败降级追加；四条用例 + 参考表结论同步） | 2026-12-13 02:11 | 本笔 |
+| `tests/test_startup_log_policy.py` | 证据线/248c3a42（I4：启动日志超 2 MiB 滚一代备份（rotate_log_if_needed），滚动失败降级追加；四条用例 + 参考表结论同步） | 2026-12-13 02:11 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（I4：启动日志超 2 MiB 滚一代备份（rotate_log_if_needed），滚动失败降级追加；四条用例 + 参考表结论同步） | 2026-12-13 02:11 | 本笔 |
+| `docs/packaging.md` | 证据线/248c3a42（main.py 因日志轮转前移 1/4 行，本文件四元组按 §7.7 用新 HEAD blame 重定位（基准 hash 不变）） | 2026-12-13 02:16 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（main.py 因日志轮转前移 1/4 行，本文件四元组按 §7.7 用新 HEAD blame 重定位（基准 hash 不变）） | 2026-12-13 02:16 | 本笔 |
+| `docs/performance-baseline.md` | 证据线/248c3a42（main.py 因日志轮转前移 1/4 行，本文件四元组按 §7.7 用新 HEAD blame 重定位（基准 hash 不变）） | 2026-12-13 02:16 | 本笔 |
+| `desktop/startup_paths.py` | 证据线/248c3a42（启动日志改行缓冲（换行即落盘）：open_log_append 统一句柄；main.py +1 行致三文档四元组再重定位） | 2026-12-13 02:18 | 本笔 |
+| `desktop/main.py` | 证据线/248c3a42（启动日志改行缓冲（换行即落盘）：open_log_append 统一句柄；main.py +1 行致三文档四元组再重定位） | 2026-12-13 02:18 | 本笔 |
+| `tests/test_startup_log_policy.py` | 证据线/248c3a42（启动日志改行缓冲（换行即落盘）：open_log_append 统一句柄；main.py +1 行致三文档四元组再重定位） | 2026-12-13 02:18 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（启动日志改行缓冲（换行即落盘）：open_log_append 统一句柄；main.py +1 行致三文档四元组再重定位） | 2026-12-13 02:18 | 本笔 |
+| `docs/packaging.md` | 证据线/248c3a42（启动日志改行缓冲（换行即落盘）：open_log_append 统一句柄；main.py +1 行致三文档四元组再重定位） | 2026-12-13 02:18 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（启动日志改行缓冲（换行即落盘）：open_log_append 统一句柄；main.py +1 行致三文档四元组再重定位） | 2026-12-13 02:18 | 本笔 |
+| `docs/performance-baseline.md` | 证据线/248c3a42（启动日志改行缓冲（换行即落盘）：open_log_append 统一句柄；main.py +1 行致三文档四元组再重定位） | 2026-12-13 02:19 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（活文档 prose 行号审计：起始行空/闭括号的 11 处按符号重定位（证据标准 §7.7 同一口径）） | 2026-12-13 02:23 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（活文档 prose 行号审计：起始行空/闭括号的 11 处按符号重定位（证据标准 §7.7 同一口径）） | 2026-12-13 02:23 | 本笔 |
+| `docs/settings-inventory.md` | 证据线/248c3a42（活文档 prose 行号审计：起始行空/闭括号的 11 处按符号重定位（证据标准 §7.7 同一口径）） | 2026-12-13 02:23 | 本笔 |
+| `docs/design-basis.md` | 证据线/248c3a42（活文档 prose 行号审计：起始行空/闭括号的 11 处按符号重定位（证据标准 §7.7 同一口径）） | 2026-12-13 02:23 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（活文档 prose 行号审计：起始行空/闭括号的 11 处按符号重定位（证据标准 §7.7 同一口径）） | 2026-12-13 02:23 | 本笔 |
+| `tests/test_doc_prose_refs.py` | 证据线/248c3a42（新增活文档 prose 行号引用门禁（起始行空/闭括号即红，历史陈述按三元组白名单），含反证） | 2026-12-13 02:31 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（频谱职责行：Python 三处引用改为现结构（:879/:795-835/:2388）；C++ 侧自 dd72ba1c 后无改动，30 条判定见 parameter-unification D.7） | 2026-12-13 02:32 | 本笔 |
+| `docs/hw-acceptance.md` | 证据线/248c3a42（hw-acceptance 纳入 prose 门禁（9 份）；太阳判据引用 157→159-160） | 2026-12-13 02:35 | 本笔 |
+| `tests/test_doc_prose_refs.py` | 证据线/248c3a42（hw-acceptance 纳入 prose 门禁（9 份）；太阳判据引用 157→159-160） | 2026-12-13 02:35 | 本笔 |
+| `docs/error-code-visibility.md` | 证据线/248c3a42（§三 判定总表 25 处行号按错误码字面量重定位；§9.2/§9.3 标明 2026-11-06 快照不随重构更新） | 2026-12-13 02:40 | 本笔 |
+| `tests/test_doc_prose_refs.py` | 证据线/248c3a42（LIVING_DOCS 扩到 10 份：加入 doppler-compensation.md（9 处引用 0 问题）） | 2026-12-13 02:57 | 本笔 |
+| `tests/test_planet_brightness_model.py` | 证据线/248c3a42（淡入让首帧标签 alpha≈0，像素探针改按稳态渲染（_label_fade_forget）；断言与 VISIBLE_MIN 未动） | 2026-12-13 04:07 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K01–K04 旧注入点行号 244/348 作废；改指现注入点 :294 与 _star_selection 6130，prose 门禁当场咬出） | 2026-12-13 04:45 | 本笔 |
+| `mbdsdr_ai/link_status_text.py` | 证据线/248c3a42（三端统一：GNSS 卫星数只认非负整数、HDOP 只认 (0,+∞)；小数/负数/0/NaN 一律不占位（桌面省略、手机/头显写 —）） | 2026-12-13 05:36 | 本笔 |
+| `tests/test_link_status_text.py` | 证据线/248c3a42（三端统一：GNSS 卫星数只认非负整数、HDOP 只认 (0,+∞)；小数/负数/0/NaN 一律不占位（桌面省略、手机/头显写 —）） | 2026-12-13 05:36 | 本笔 |
+| `mobile/lib/services/device_gateway_status_controller.dart` | 证据线/248c3a42（三端统一：GNSS 卫星数只认非负整数、HDOP 只认 (0,+∞)；小数/负数/0/NaN 一律不占位（桌面省略、手机/头显写 —）） | 2026-12-13 05:36 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（三端统一：GNSS 卫星数只认非负整数、HDOP 只认 (0,+∞)；小数/负数/0/NaN 一律不占位（桌面省略、手机/头显写 —）） | 2026-12-13 05:36 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（三端统一：GNSS 卫星数只认非负整数、HDOP 只认 (0,+∞)；小数/负数/0/NaN 一律不占位（桌面省略、手机/头显写 —）） | 2026-12-13 05:36 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（三端统一：GNSS 卫星数只认非负整数、HDOP 只认 (0,+∞)；小数/负数/0/NaN 一律不占位（桌面省略、手机/头显写 —）） | 2026-12-13 05:36 | 本笔 |
+| `AGENTS.md` | 证据线/248c3a42（移动端基线 913→914（新增一条三端 GNSS 读数门用例）） | 2026-12-13 05:38 | 本笔 |
+| `mbdsdr_ai/runtime_sources.py` | 证据线/248c3a42（GNSS 读数源头门：卫星数只认非负整数、HDOP 只认 (0,+∞)（/status 信封不再产出假整数）） | 2026-12-13 05:42 | 本笔 |
+| `tests/test_runtime_sources.py` | 证据线/248c3a42（补两个入口的读数门用例（在线监视器 + 天空图 record_fix）） | 2026-12-13 05:42 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔读出源头门改动） | 2026-12-13 05:42 | 本笔 |
+| `web/remote/index.html` | 证据线/248c3a42（远程只读页：卫星数/HDOP 只渲染可信读数（null/小数/负数不占位）） | 2026-12-13 05:49 | 本笔 |
+| `tests/test_remote_sky.py` | 证据线/248c3a42（补远程页读数门结构断言 + node 行为断言） | 2026-12-13 05:49 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔远程页读数门改动） | 2026-12-13 05:49 | 本笔 |
+| `tests/test_remote_sky.py` | 证据线/248c3a42（远程页读数门改为 renderStatus 行为断言（源码 pin 棘轮不许新增）） | 2026-12-13 06:57 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 pin 棘轮修复） | 2026-12-13 06:57 | 本笔 |
+| `mbdsdr_ai/atmosphere.py` | 证据线/248c3a42（airmass 收口：新增 kasten_young_airmass 唯一公式源） | 2026-12-13 07:44 | 本笔 |
+| `mbdsdr_ai/astronomy.py` | 证据线/248c3a42（compute_airmass 改调唯一公式源（保留 99 口径）） | 2026-12-13 07:44 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（S4 行更新：airmass 已收口，折射三份差异待定口径） | 2026-12-13 07:44 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 airmass 收口） | 2026-12-13 07:44 | 本笔 |
+| `tests/test_airmass_single_source.py` | 证据线/248c3a42（两入口 airmass 逐位对拍 + 口径反证） | 2026-12-13 07:44 | 本笔 |
+| `web/remote/index.html` | 证据线/248c3a42（GNSS 状态行：fix true → 已定位，缺失不替权威端断言） | 2026-12-13 07:47 | 本笔 |
+| `tests/test_remote_sky.py` | 证据线/248c3a42（renderStatus 行为用例扩到 GNSS 行） | 2026-12-13 07:47 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔远程页 GNSS 措辞修正） | 2026-12-13 07:47 | 本笔 |
+| `scripts/append_coordination_row.py` | 证据线/248c3a42（note 完成态关键词前置拒绝（K30 源头护栏）） | 2026-12-13 08:58 | 本笔 |
+| `tests/test_append_coordination_row.py` | 证据线/248c3a42（反证：注记含完成态关键词必须拒绝） | 2026-12-13 08:58 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K30：§6.1 台账行注记误判的精确指纹豁免） | 2026-12-13 08:58 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（S4 行补四元组（aab3c611 / atmosphere.py:175）） | 2026-12-13 08:58 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 claims 豁免与源头护栏） | 2026-12-13 08:58 | 本笔 |
+| `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（K06 批次 A：断开/切换/回读失败加 debug 留痕（11 处）） | 2026-12-13 09:10 | 本笔 |
+| `mbdsdr_ai/runtime_sources.py` | 证据线/248c3a42（K06 批次 A：时间引擎读取失败加 debug 留痕（3 处）） | 2026-12-13 09:10 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 复核读数与批次 A 进度） | 2026-12-13 09:10 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 K06 批次 A） | 2026-12-13 09:10 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（按 §7.7 重定位 sdr_backend 三处四元组行号） | 2026-12-13 09:15 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 §7.7 重定位） | 2026-12-13 09:15 | 本笔 |
+| `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（K06 批次 B：AISDR/HackRF/Soapy/USRP/Pluto 断开与回读留痕（19 处）） | 2026-12-13 09:20 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 B 读数（1861/1859）） | 2026-12-13 09:20 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 K06 批次 B） | 2026-12-13 09:20 | 本笔 |
+| `scripts/append_coordination_row.py` | 证据线/248c3a42（缺 verify_claims 时用本地退路词表（整跑 5 红修复）） | 2026-12-13 10:12 | 本笔 |
+| `tests/test_append_coordination_row.py` | 证据线/248c3a42（退路词表与闸门逐字对拍） | 2026-12-13 10:12 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔追加工具退路修复） | 2026-12-13 10:12 | 本笔 |
+| `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（K06 批次 C：高频路径改 _log_once（同一种只记一条）） | 2026-12-13 11:23 | 本笔 |
+| `tests/test_swallow_log_once.py` | 证据线/248c3a42（_log_once 行为钉扎（首次记/重复计数）） | 2026-12-13 11:23 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 C 读数（1854/1852）） | 2026-12-13 11:23 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 K06 批次 C） | 2026-12-13 11:23 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（按 §7.7 重定位 sdr_backend 三处四元组（批次 C 位移）） | 2026-12-13 11:26 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 §7.7 重定位（批次 C）） | 2026-12-13 11:26 | 本笔 |
+| `docs/doppler-compensation.md` | 证据线/248c3a42（prose 引用重定位到构造初始值行） | 2026-12-13 11:30 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 §7.7 重定位（批次 C 含 doppler prose）） | 2026-12-13 11:30 | 本笔 |
+| `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（K06 批次 D：枚举/探测/可选依赖留痕（10 处）） | 2026-12-13 11:35 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 D 读数（1844/1842）） | 2026-12-13 11:35 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（记录本笔 K06 批次 D） | 2026-12-13 11:35 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（批次 D 留痕后 sdr_backend.py 下移，按 §7.7 重定位三处四元组行号（998→999 / 1844→1845 / 2123→2125），仅改行号不改基准与字面量） | 2026-12-13 11:41 | 本笔 |
+| `mbdsdr_ai/{atmosphere.py,astronomy.py}` | 证据线/248c3a42（折射公式唯一来源：atmosphere.saemundsson_arcmin/bennett_arcmin 为唯一本体，三入口（atmosphere/astronomy.compute_refraction/astronomy.refraction）只留高度域口径；compute_refraction 低仰角不再用反向的 Bennett 系数） | 2026-12-13 11:52 | 本笔 |
+| `mbdsdr_ai/astronomy/refraction.py` | 证据线/248c3a42（折射公式委托唯一本体，保留本模块 P=1010/T=10 与 -5° 口径） | 2026-12-13 11:52 | 本笔 |
+| `tests/test_refraction.py` | 证据线/248c3a42（新增三入口同源与 -2..0° 反向 Bennett 反证钉扎） | 2026-12-13 11:52 | 本笔 |
+| `mbdsdr_ai/agent.py` | 证据线/248c3a42（K06 批次 E：工具录制/状态登记/会话事件/钩子/子代理冒泡/流回调/流关闭/指标登记的降级改留痕（仍吞异常）） | 2026-12-13 13:04 | 本笔 |
+| `mbdsdr_ai/{core/controller.py,device_manager.py,subagents.py}` | 证据线/248c3a42（K06 批次 F：连接回滚/迟到句柄、音频收尾与声卡写入、Soapy 探测与流配置、子代理事件与回调的降级改留痕（setupStream 失败提到 warning）） | 2026-12-13 13:12 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L68：Soapy setupStream 失败只 warn 不 fail-closed，改契约需先定产品语义） | 2026-12-13 13:22 | 本笔 |
+| `mbdsdr_ai/{sky_layer_tools.py,sky_resolver.py,sky_weather.py}` | 证据线/248c3a42（K06 批次 G：天空层工具失败信封留痕 + 修 visible_satellites_now/sky_weather 误用已删私有别名 _network_disabled（可见卫星曾恒空、离线门恒 False）） | 2026-12-13 13:28 | 本笔 |
+| `mbdsdr_ai/tests/test_sky_layer.py` | 证据线/248c3a42（新增可见卫星清单三条钉扎 + sky_weather 离线门钉扎） | 2026-12-13 13:28 | 本笔 |
+| `mbdsdr_ai/net_policy.py` | 证据线/248c3a42（net_policy docstring 按现树改写：orbit 未保留 _network_disabled 别名，做法是改调用点而非补别名） | 2026-12-13 13:28 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（补 8da1a67f 二次整组全量（根套件两组 + mbdsdr_ai/tests）读数与口径说明） | 2026-12-13 14:34 | 本笔 |
+| `mbdsdr_ai/{device_gateway.py,sky_resolver.py}` | 证据线/248c3a42（K06 批次 H：网关 5xx/503 与天空层降级链留痕（500 用 warning，其余 debug）） | 2026-12-13 14:39 | 本笔 |
+| `tests/test_import_identity_guard.py` | 证据线/248c3a42（新增死导入常驻守卫（私有名必须在目标模块存在），带一次反证） | 2026-12-13 14:46 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（S4 另一半定口径：物理 airmass 用 KY、渲染链保持 sec z；差异由 test_astronomy 新用例钉住） | 2026-12-13 14:52 | 本笔 |
+| `tests/test_astronomy.py` | 证据线/248c3a42（新增 sec z 与 KY 分口径钉扎（逐点等值 + 三点不等 + 方向）） | 2026-12-13 14:52 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（补 f175ce6b 第三次全量（组 0/1 + 内核包）读数与耗时归因） | 2026-12-13 16:25 | 本笔 |
+| `mbdsdr_ai/{sdr_backend.py,gnss_monitor.py,runtime_sources.py}` | 证据线/248c3a42（K06 批次 I：SDR 枚举/rtl_tcp/增益/AGC/PPM/Soapy 范围与 GNSS fix 发布、RMC 两级解析的 ERROR 级静默清零（只留痕不改语义）） | 2026-12-13 16:34 | 本笔 |
+| `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 J：startup_sequence/diag_guard 收尾路径留痕，K06 读数更新为 1746/1744） | 2026-12-13 16:45 | 本笔 |
+| `mbdsdr_ai/diag_guard.py` | 证据线/248c3a42（批次 J：诊断子进程终止/残留复查失败留痕） | 2026-12-13 16:45 | 本笔 |
+| `mbdsdr_ai/startup_sequence.py` | 证据线/248c3a42（批次 J：启动序列收尾（读状态/停播放器/断开/频率区间回落）留痕） | 2026-12-13 16:45 | 本笔 |
+| `mbdsdr_ai/orbit_tools.py` | 证据线/248c3a42（批次 K：13 块轨道积木失败信封先留痕） | 2026-12-13 17:03 | 本笔 |
+| `mbdsdr_ai/acquisition.py` | 证据线/248c3a42（批次 K：采集工具失败信封/空间天气回落先留痕） | 2026-12-13 17:03 | 本笔 |
+| `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 K：K06 读数更新为 1724/1722） | 2026-12-13 17:03 | 本笔 |
+| `mbdsdr_ai/sat_passes.py` | 证据线/248c3a42（批次 L：过境预测 12 处回落留痕 + 删除被遮蔽的死重复定义） | 2026-12-13 17:14 | 本笔 |
+| `tests/test_import_identity_guard.py` | 证据线/248c3a42（批次 L：新增顶层重名定义守卫与反证） | 2026-12-13 17:14 | 本笔 |
+| `tests/test_planetarium_entry_visibility.py` | 证据线/248c3a42（批次 L：同名测试去重（保留更强版本并并入 1440 档）） | 2026-12-13 17:14 | 本笔 |
+| `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 L：K06 读数更新为 1711/1709，并记录重名定义守卫） | 2026-12-13 17:14 | 本笔 |
+| `docs/{hardcoded-parameters.md,sat-illumination.md}` | 证据线/248c3a42（批次 L：sat_passes 行号位移，按 §7.7 重定位两处四元组） | 2026-12-13 17:19 | 本笔 |
+| `mbdsdr_ai/decoders.py` | 证据线/248c3a42（批次 M：解码链 10 处失败留痕） | 2026-12-13 17:22 | 本笔 |
+| `mbdsdr_ai/sdrpp_decoders.py` | 证据线/248c3a42（批次 M：SDR++ 解码适配 4 处失败留痕） | 2026-12-13 17:22 | 本笔 |
+| `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 M：K06 读数更新为 1697/1695） | 2026-12-13 17:22 | 本笔 |
+| `mbdsdr_ai/serial_gnss.py` | 证据线/248c3a42（批次 N：GNSS 串口探测/读/重连/回调 9 处留痕） | 2026-12-13 17:33 | 本笔 |
+| `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 N：K06 读数更新为 1688/1686） | 2026-12-13 17:33 | 本笔 |
+| `docs/axioms.md` | 证据线/248c3a42（计数基准过期（组 1 红），重跑 current_stats 更新基准） | 2026-12-13 19:24 | 本笔 |
+| `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（第四次整组全量读数与基准过期归因） | 2026-12-13 19:24 | 本笔 |
+| `mbdsdr_ai/radio_control.py` | 证据线/248c3a42（批次 O：电台回读/断开/PTT 4 处留痕） | 2026-12-13 19:36 | 本笔 |
+| `mbdsdr_ai/satellite_rx.py` | 证据线/248c3a42（批次 O：卫星接收/解码/云台 6 处留痕） | 2026-12-13 19:36 | 本笔 |
+| `mbdsdr_ai/solar_system.py` | 证据线/248c3a42（批次 O：DE421 下载/加载与 jplephem 段 8 处留痕） | 2026-12-13 19:36 | 本笔 |
+| `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 O：K06 读数更新为 1670/1668） | 2026-12-13 19:36 | 本笔 |
+| `docs/{limitations-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 O：solar_system 行号位移，按 §7.7 重定位三处四元组） | 2026-12-13 19:43 | 本笔 |
+| `mbdsdr_ai/reconnection.py` | 证据线/248c3a42（批次 P：重连状态探测/设置恢复 7 处留痕） | 2026-12-13 19:57 | 本笔 |
+| `mbdsdr_ai/rtltcp_client.py` | 证据线/248c3a42（批次 P：rtl_tcp 连接释放 4 处留痕） | 2026-12-13 19:57 | 本笔 |
+| `mbdsdr_ai/spyserver_client.py` | 证据线/248c3a42（批次 P：SpyServer 连接释放 6 处留痕） | 2026-12-13 19:57 | 本笔 |
+| `mbdsdr_ai/rtklib_adapter.py` | 证据线/248c3a42（批次 P：RTK/NTRIP 链路 7 处留痕） | 2026-12-13 19:57 | 本笔 |
+| `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 P：K06 读数更新为 1646/1644） | 2026-12-13 19:57 | 本笔 |
+| `mbdsdr_ai/hal_enhanced.py` | 证据线/248c3a42（批次 Q：健康检查 4 处留痕） | 2026-12-13 20:03 | 本笔 |
+| `mbdsdr_ai/hooks.py` | 证据线/248c3a42（批次 Q：钩子失败记录 4 处留痕（并去掉冗余包裹）） | 2026-12-13 20:03 | 本笔 |
+| `mbdsdr_ai/mcp_client.py` | 证据线/248c3a42（批次 Q：MCP 子进程/transport 收尾 4 处留痕） | 2026-12-13 20:03 | 本笔 |
+| `mbdsdr_ai/time_format.py` | 证据线/248c3a42（批次 Q：三条时区探测失败留痕） | 2026-12-13 20:03 | 本笔 |
+| `mbdsdr_ai/windows_setup.py` | 证据线/248c3a42（批次 Q：DLL 搜索目录 3 处留痕） | 2026-12-13 20:03 | 本笔 |
+| `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 Q：K06 读数更新为 1627/1625） | 2026-12-13 20:03 | 本笔 |
+| `mbdsdr_ai/agent.py` | 证据线/248c3a42（批次 R：48 处工具错误信封插入 debug 留痕） | 2026-12-13 20:09 | 本笔 |
+| `docs/{known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 R：K06 读数更新为 1594/1592） | 2026-12-13 20:09 | 本笔 |
+| `docs/{limitations-register.md,COORDINATION.md}` | 证据线/248c3a42（批次 R：agent.py 行号位移，按 §7.7 重定位一处四元组） | 2026-12-13 20:14 | 本笔 |
+| `docs/{limitations-register.md,known-red-register.md,COORDINATION.md}` | 证据线/248c3a42（第五次整组全量读数；修掉 rtklib_adapter prose 引用漂移（组 1 唯一红）） | 2026-12-13 22:10 | 本笔 |
+| `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（批次 S：四个后端能力探测/降级 38 处补 debug 留痕（回退枚举/网络探测/写频回读/VFO）） | 2026-12-13 22:35 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 S：silent 1594->1556 / defects 1592->1554 读数与分级口径记录） | 2026-12-13 22:35 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（§7.7：sdr_backend 一处四元组行号随批次 S 下移重定位（1845->1854）） | 2026-12-13 22:42 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（§7.7：sdr_backend 默认采样率注释行号重定位（2125->2134）） | 2026-12-13 22:42 | 本笔 |
+| `mbdsdr_ai/core/controller.py` | 证据线/248c3a42（批次 T：控制面可选能力降级 20 处补 debug 留痕（音频签名自适应/录制收尾/服务启动）） | 2026-12-13 22:48 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 T：silent 1556->1536 / defects 1554->1534 读数与分级口径） | 2026-12-13 22:48 | 本笔 |
+| `mbdsdr_ai/device_manager.py` | 证据线/248c3a42（批次 U：写频/建链/音频泵 10 处留痕，两处 catch-all 收窄为 queue.Full/Empty） | 2026-12-13 22:52 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 U：silent 1536->1526 / defects 1534->1524 读数记录） | 2026-12-13 22:52 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（补编号命名空间口径：主表与附录各自独立编号，引用须带附录名（5 组同号已注明）） | 2026-12-13 23:00 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（H1-H8 设备抽象行号按现树复核（DeviceManager 687/list_devices 846/open 884/start_monitor 1087，hal 71）；H3 的 L48 指向与 xfail 措辞按附 N 现状改写） | 2026-12-13 23:00 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（limitations 顶部新增 6 行说明后，history 叙述里的 prose 引用行号随之改为 123） | 2026-12-13 23:02 | 本笔 |
+| `mbdsdr_ai/runtime_sources.py` | 证据线/248c3a42（批次 V：运行时快照读取 10 处回退留痕（属性/回调/连接态/重连态/NMEA 时间/读停顿）） | 2026-12-13 23:06 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 V：silent 1526->1516 / defects 1524->1514 读数记录） | 2026-12-13 23:06 | 本笔 |
+| `mbdsdr_ai/gnss_monitor.py` | 证据线/248c3a42（批次 W：GNSS 监控读取 8 处回退留痕（导入两路/start/连接态/fix/GSV/RMC/GSA）） | 2026-12-13 23:11 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 W：silent 1516->1508 / defects 1514->1506 读数记录） | 2026-12-13 23:11 | 本笔 |
+| `mbdsdr_ai/subagents.py` | 证据线/248c3a42（批次 X：子代理视图/上下文/执行异常 8 处 debug 留痕） | 2026-12-13 23:16 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 X：silent 1508->1500 / defects 1506->1498 读数记录） | 2026-12-13 23:16 | 本笔 |
+| `mbdsdr_ai/sat_tracker.py` | 证据线/248c3a42（批次 Y：跟踪链路 7 处留痕（刷新/时间引擎/缓存/EarthSatellite/时钟守卫/多普勒变化率/预测）） | 2026-12-13 23:21 | 本笔 |
+| `mbdsdr_ai/pointing_session.py` | 证据线/248c3a42（批次 Y：两级指向回调失败 7 处留痕（粗/精/能力/Abort/轮询/解算）） | 2026-12-13 23:21 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 Y：silent 1500->1486 / defects 1498->1484 读数记录） | 2026-12-13 23:21 | 本笔 |
+| `mbdsdr_ai/code_editor.py` | 证据线/248c3a42（批次 Z：git 探测/子进程/热加载/提交/状态/回滚 7 处 debug 留痕） | 2026-12-13 23:27 | 本笔 |
+| `mbdsdr_ai/sky_tools.py` | 证据线/248c3a42（批次 Z：时间引擎/月球采样/时刻格式化/星名/星官/时间源 6 处 debug 留痕） | 2026-12-13 23:27 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 Z：silent 1486->1473 / defects 1484->1471 读数记录） | 2026-12-13 23:27 | 本笔 |
+| `mbdsdr_ai/modulation.py` | 证据线/248c3a42（批次 AA：调制/解调/星座/误码/眼图/抽头 7 处错误信封 debug 留痕） | 2026-12-13 23:37 | 本笔 |
+| `mbdsdr_ai/orbit_determination.py` | 证据线/248c3a42（批次 AA：旁注采样率/框架/星历回退/定轨/出图 6 处 debug 留痕） | 2026-12-13 23:37 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AA：silent 1473->1460 / defects 1471->1458 读数记录） | 2026-12-13 23:37 | 本笔 |
+| `tests/test_new_spacetime_timeline.py` | 证据线/248c3a42（去墙钟依赖：取轨迹最完整的完整过境，替代 well[0]） | 2026-12-14 00:32 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（H3 验收门引用补回带行号形态（tests/...py:880），恢复 tests 前缀覆盖面） | 2026-12-14 00:32 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（六次全量组 0 读数与两条红的定位/修法记账） | 2026-12-14 00:32 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（失败 2 叙述不再写反引号内的省略路径，避免引用门把 tests/...py 当真实路径） | 2026-12-14 00:34 | 本笔 |
+| `mbdsdr_ai/startup_sequence.py` | 证据线/248c3a42（批次 AB：音频枚举/windows_setup/start_audio/体检两项 7 处 debug 留痕） | 2026-12-14 00:34 | 本笔 |
+| `mbdsdr_ai/diag_guard.py` | 证据线/248c3a42（批次 AB：进度 JSON/读 JSON/命令行/进程清单/poll/stderr 6 处 debug 留痕） | 2026-12-14 00:34 | 本笔 |
+| `mbdsdr_ai/tx_guard.py` | 证据线/248c3a42（批次 AB：HAL 信息/设备存活/欠载/参数下发/写波/暂停接收 6 处 debug 留痕） | 2026-12-14 00:34 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AB：silent 1460->1441 / defects 1458->1439 读数记录） | 2026-12-14 00:34 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（六次全量回填：组 1 8303 passed / 内核 3306 passed，并注明组 0 未整组重跑） | 2026-12-14 01:19 | 本笔 |
+| `mbdsdr_ai/sync_tools.py` | 证据线/248c3a42（批次 AC：FLL/符号同步/GMSK/频率轨迹/Costas 6 处 debug 留痕） | 2026-12-14 01:22 | 本笔 |
+| `mbdsdr_ai/sky_weather.py` | 证据线/248c3a42（批次 AC：天气源/晨昏窗口/天体趋势/过境降级 6 处 debug 留痕） | 2026-12-14 01:22 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AC：silent 1441->1429 / defects 1439->1427 读数记录） | 2026-12-14 01:22 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 批次 AD：音频输出 audio_out.py 5 处与设备枚举 audio_device_manager.py 5 处留痕；模块级 sounddevice 导入已有 debug，删除其白名单豁免（silent 1419 / whitelisted 1 / stale 0）） | 2026-12-14 01:34 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：mbdsdr_ai/audio_device_manager.py 属批次 AD 同一笔，见 4054 行） | 2026-12-14 01:34 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：mbdsdr_ai/audio_out.py 属批次 AD 同一笔，见 4054 行） | 2026-12-14 01:34 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：scripts/swallow_whitelist.json 属批次 AD 同一笔，见 4054 行） | 2026-12-14 01:34 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：tests/test_swallow_guard.py 属批次 AD 同一笔，见 4054 行） | 2026-12-14 01:34 | 本笔 |
+| `mbdsdr_ai/audio_device_manager.py` | 证据线/248c3a42（批次 AD 同一笔：mbdsdr_ai/audio_device_manager.py 的留痕/白名单调整；上一条把 --path 误填成文档路径，以本条正位登记为准） | 2026-12-14 01:34 | 本笔 |
+| `mbdsdr_ai/audio_out.py` | 证据线/248c3a42（批次 AD 同一笔：mbdsdr_ai/audio_out.py 的留痕/白名单调整；上一条把 --path 误填成文档路径，以本条正位登记为准） | 2026-12-14 01:34 | 本笔 |
+| `scripts/swallow_whitelist.json` | 证据线/248c3a42（批次 AD 同一笔：scripts/swallow_whitelist.json 的留痕/白名单调整；上一条把 --path 误填成文档路径，以本条正位登记为准） | 2026-12-14 01:34 | 本笔 |
+| `tests/test_swallow_guard.py` | 证据线/248c3a42（批次 AD 同一笔：tests/test_swallow_guard.py 的留痕/白名单调整；上一条把 --path 误填成文档路径，以本条正位登记为准） | 2026-12-14 01:34 | 本笔 |
+| `mbdsdr_ai/context_manager.py` | 证据线/248c3a42（K06 批次 AE：tiktoken 加载/编码、状态序列化、摘要回调两路、账本文案共 6 处 debug 留痕（silent 1419->1413）） | 2026-12-14 01:40 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AE 读数记录 + 批次 AD defects 口径按实测 1418 校正） | 2026-12-14 01:40 | 本笔 |
+| `mbdsdr_ai/agent.py` | 证据线/248c3a42（K06 批次 AF：克隆校验/地面站配置/天文时间/工具选择四路/事件流/重复守卫/并发兜底/流式失败/观测层三段/两个斜杠命令共 19 处 debug 留痕（silent 1413->1394）） | 2026-12-14 01:46 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AF 读数记录） | 2026-12-14 01:46 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（§7.7 重定位：L40 证据四元组 agent.py 4452->4458，基准 hash 与字面量不动） | 2026-12-14 01:48 | 本笔 |
+| `mbdsdr_ai/sat_reception.py` | 证据线/248c3a42（K06 批次 AG：时基 blocker/本地 TLE 缓存/内置快照/过境预测/档案查询/needs_tle 共 6 处 debug 留痕（silent 1394->1383）） | 2026-12-14 01:51 | 本笔 |
+| `mbdsdr_ai/hal.py` | 证据线/248c3a42（K06 批次 AG：Soapy 硬件键/VISA 单台跳过/SCPI 查询/两处枚举错误条目共 5 处 debug 留痕） | 2026-12-14 01:51 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AG 读数记录） | 2026-12-14 01:51 | 本笔 |
+| `mbdsdr_ai/sky_solve.py` | 证据线/248c3a42（K06 批次 AH：tetra3 导入/初始化/解算调用/两处赤道地平换算共 5 处 debug 留痕（silent 1383->1373）） | 2026-12-14 01:54 | 本笔 |
+| `mbdsdr_ai/web/server.py` | 证据线/248c3a42（K06 批次 AH：WebSocket 首帧/连接态/单字段/运行时快照两路共 5 处 debug 留痕） | 2026-12-14 01:54 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AH 读数记录） | 2026-12-14 01:54 | 本笔 |
+| `docs/sky_ar_pointing_plan.md` | 证据线/248c3a42（§7.7 重定位：解算适配证据 sky_solve.py 327->332，基准 hash 与字面量不动） | 2026-12-14 01:57 | 本笔 |
+| `mbdsdr_ai/gimbal.py` | 证据线/248c3a42（K06 批次 AI：ping/IMU 回读/旋转器回读/RSSI 采样共 4 处 debug 留痕（silent 1373->1361）） | 2026-12-14 02:00 | 本笔 |
+| `mbdsdr_ai/sat_consistency.py` | 证据线/248c3a42（K06 批次 AI：两套校核的 skyfield/sgp4 路径建立失败共 4 处 debug 留痕） | 2026-12-14 02:00 | 本笔 |
+| `mbdsdr_ai/sky_pointing_pipeline.py` | 证据线/248c3a42（K06 批次 AI：时刻转儒略日/地平反算/解算异常/赤道地平换算共 4 处 debug 留痕） | 2026-12-14 02:00 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AI 读数记录） | 2026-12-14 02:00 | 本笔 |
+| `docs/hardcoded-parameters.md` | 证据线/248c3a42（§7.7 重定位：sat_consistency 门限证据 143->150） | 2026-12-14 02:03 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（§7.7 重定位：T3 439->446、T4/X4 245->248） | 2026-12-14 02:03 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（七次整组全量读数（16 916 passed / 0 failed）与 K06 现状口径（silent 1361，历史 113 处为 11-09 口径）） | 2026-12-14 07:00 | 本笔 |
+| `mbdsdr_ai/audio_out.py` | 证据线/248c3a42（K06 批次 AJ：stop 的 stop/close 两路 ERROR 级补 debug） | 2026-12-14 07:14 | 本笔 |
+| `mbdsdr_ai/module_graph.py` | 证据线/248c3a42（K06 批次 AJ：源模块断开与模块图反向停止两处 ERROR 级补 debug） | 2026-12-14 07:14 | 本笔 |
+| `mbdsdr_ai/multi_user.py` | 证据线/248c3a42（K06 批次 AJ：共享后端 start/stop 两处 ERROR 级改为 warning） | 2026-12-14 07:14 | 本笔 |
+| `mbdsdr_ai/new_spacetime.py` | 证据线/248c3a42（K06 批次 AJ：utc_to_jd/jd_to_utc 时标回退两处 ERROR 级，整进程只记一次） | 2026-12-14 07:14 | 本笔 |
+| `mbdsdr_ai/spacetime_features.py` | 证据线/248c3a42（K06 批次 AJ：订阅回放与广播失败两处 ERROR 级补 debug） | 2026-12-14 07:14 | 本笔 |
+| `mbdsdr_ai/time_baseline.py` | 证据线/248c3a42（K06 批次 AJ：后台同步重试与重置旧实例两处 ERROR 级补 debug） | 2026-12-14 07:14 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AJ 读数记录（ERROR 级 35->21）） | 2026-12-14 07:14 | 本笔 |
+| `mbdsdr_ai/sandbox.py` | 证据线/248c3a42（K06 批次 AJ：临时文件删除与工作目录清理两处 ERROR 级补 debug） | 2026-12-14 07:14 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（prose 引用重定位：S14 实现位置 new_spacetime.py 142-190 -> 158-207） | 2026-12-14 07:16 | 本笔 |
+| `mbdsdr_ai/aprs_parser.py` | 证据线/248c3a42（K06 批次 AK：注释/气象段解析与位置中枢上报两处 ERROR 级补 debug） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/position_service.py` | 证据线/248c3a42（K06 批次 AK：位置订阅者回调失败补 debug） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/adsb_map.py` | 证据线/248c3a42（K06 批次 AK：ADS-B 位置上报失败补 debug） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/builtin_tle_meta.py` | 证据线/248c3a42（K06 批次 AK：内置 TLE 来源表生成失败补 debug） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/device_owner.py` | 证据线/248c3a42（K06 批次 AK：损坏证据理由写入失败补 debug） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/guardian.py` | 证据线/248c3a42（K06 批次 AK：快照单文件复制失败补 debug） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/playback.py` | 证据线/248c3a42（K06 批次 AK：mmap 关闭失败补 debug） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/web/streamer.py` | 证据线/248c3a42（K06 批次 AK：广播投递异常与死连接关闭补 debug） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/sstv_decoder.py` | 证据线/248c3a42（K06 批次 AK：三处 scipy 降级与 WAV 读取失败共 4 处补 debug（含 1 处 ERROR 级）） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/sky_tools.py` | 证据线/248c3a42（K06 批次 AK：星官索引缓存附加失败补 debug） | 2026-12-14 07:20 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AK 读数记录（内核 ERROR 级 21->10）） | 2026-12-14 07:20 | 本笔 |
+| `mbdsdr_ai/__init__.py` | 证据线/248c3a42（K06 批次 AL：Windows DLL 引导失败不再静默（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/core/mcp_server.py` | 证据线/248c3a42（K06 批次 AL：shutdown 断开外部 MCP 客户端失败补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/limesuite_params.py` | 证据线/248c3a42（K06 批次 AL：LimeSDR 停止流失败补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/nanovna_dump.py` | 证据线/248c3a42（K06 批次 AL：重试前半开连接清理失败补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/orbit_determination.py` | 证据线/248c3a42（K06 批次 AL：skyfield framelib 不可用改试 frames 补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/sat_pipeline_runner.py` | 证据线/248c3a42（K06 批次 AL：进度回调失败补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/satellite/tracker.py` | 证据线/248c3a42（K06 批次 AL：下行目录回落内置表补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/self_evolution.py` | 证据线/248c3a42（K06 批次 AL：回归 pytest 失败退静态检查补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/skill_registry.py` | 证据线/248c3a42（K06 批次 AL：技能激活事件分发失败补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `mbdsdr_ai/tx_guard.py` | 证据线/248c3a42（K06 批次 AL：拒绝计数写入后端失败补 debug（ERROR 级）） | 2026-12-14 07:33 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AL 读数记录（内核 ERROR 级清零 10->0）） | 2026-12-14 07:33 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 现状读数更新：silent 1322 / defects 1321 / 内核 ERROR 级 0（批次 AL 后）） | 2026-12-14 07:35 | 本笔 |
+| `scripts/gnss_diag.py` | 证据线/248c3a42（K06 批次 AM：GNSS 诊断 4 处（候选关闭/start 异常/收尾关闭/flush）补 debug） | 2026-12-14 07:38 | 本笔 |
+| `scripts/sdr_diag.py` | 证据线/248c3a42（K06 批次 AM：SDR 诊断 3 处（错误树导入/收尾关闭/阶段反序列化）补 debug） | 2026-12-14 07:38 | 本笔 |
+| `scripts/hw_acceptance/common.py` | 证据线/248c3a42（K06 批次 AM：验收公共层 4 处（设备计数/字符串枚举/枚举回落/失败清理）补 debug） | 2026-12-14 07:38 | 本笔 |
+| `scripts/hw_acceptance/ring1_connection.py` | 证据线/248c3a42（K06 批次 AM：环 1 连接 3 处（tuner/连接失败/末检）补 debug） | 2026-12-14 07:38 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 AM 读数记录（SDR/GNSS 验收工具链 14 处）） | 2026-12-14 07:38 | 本笔 |
+| `scripts/hw_acceptance/acceptance_suite.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `scripts/hw_acceptance/capture_throughput.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `scripts/hw_acceptance/manual_usb_cycle.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `scripts/hw_acceptance/station_stability.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `scripts/hw_acceptance/run_all.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `scripts/hw_acceptance/ring5_satellite_passes.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `scripts/hw_acceptance/ring6_sky_mode.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `scripts/hw_acceptance/ring7_tx_gate.py` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `scripts/swallow_whitelist.json` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `docs/code-guards-baseline.json` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十批：验收套件静默吞噬补 debug 留痕（AN）） | 2026-12-14 07:49 | 本笔 |
+| `scripts/hw_acceptance/ring5_satellite_passes.py` | 证据线/248c3a42（修 R5 stdout 污染（人类文案改走 stderr）并加契约测试锁住） | 2026-12-14 07:56 | 本笔 |
+| `tests/test_hw_acceptance_contract.py` | 证据线/248c3a42（修 R5 stdout 污染（人类文案改走 stderr）并加契约测试锁住） | 2026-12-14 07:56 | 本笔 |
+| `docs/hw-acceptance.md` | 证据线/248c3a42（修 R5 stdout 污染（人类文案改走 stderr）并加契约测试锁住） | 2026-12-14 07:56 | 本笔 |
+| `scripts/hw_acceptance/ring5_satellite_passes.py` | 证据线/248c3a42（R5 证据目录随 --out 走 + 单测改判 stderr/stdout 契约） | 2026-12-14 07:58 | 本笔 |
+| `docs/hw-acceptance.md` | 证据线/248c3a42（R5 证据目录随 --out 走 + 单测改判 stderr/stdout 契约） | 2026-12-14 07:58 | 本笔 |
+| `tests/test_hw_acceptance_r5_evidence.py` | 证据线/248c3a42（R5 证据目录随 --out 走 + 单测改判 stderr/stdout 契约） | 2026-12-14 07:58 | 本笔 |
+| `scripts/soak_receive_chain.py` | 证据线/248c3a42（K06 第四十一批：SDR/GNSS 长跑与探针脚本 11 处留痕（AO）） | 2026-12-14 08:03 | 本笔 |
+| `scripts/real_hw_acceptance.py` | 证据线/248c3a42（K06 第四十一批：SDR/GNSS 长跑与探针脚本 11 处留痕（AO）） | 2026-12-14 08:03 | 本笔 |
+| `scripts/rtl_selfcheck.py` | 证据线/248c3a42（K06 第四十一批：SDR/GNSS 长跑与探针脚本 11 处留痕（AO）） | 2026-12-14 08:03 | 本笔 |
+| `scripts/serial_gnss_probe.py` | 证据线/248c3a42（K06 第四十一批：SDR/GNSS 长跑与探针脚本 11 处留痕（AO）） | 2026-12-14 08:03 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十一批：SDR/GNSS 长跑与探针脚本 11 处留痕（AO）） | 2026-12-14 08:03 | 本笔 |
+| `docs/packaging.md` | 证据线/248c3a42（K06 第四十一批：SDR/GNSS 长跑与探针脚本 11 处留痕（AO）） | 2026-12-14 08:03 | 本笔 |
+| `docs/real_hw_acceptance_20261103.md` | 证据线/248c3a42（§7.7 重定位：real_hw_acceptance.py 四元组 221->224（仅行号）） | 2026-12-14 08:06 | 本笔 |
+| `scripts/qsettings_guard.py` | 证据线/248c3a42（K06 第四十二批：闸门/审计/演示链脚本 21 处留痕（AP）） | 2026-12-14 08:10 | 本笔 |
+| `scripts/release_gate.py` | 证据线/248c3a42（K06 第四十二批：闸门/审计/演示链脚本 21 处留痕（AP）） | 2026-12-14 08:10 | 本笔 |
+| `scripts/demo_chain.py` | 证据线/248c3a42（K06 第四十二批：闸门/审计/演示链脚本 21 处留痕（AP）） | 2026-12-14 08:10 | 本笔 |
+| `scripts/perf_probe.py` | 证据线/248c3a42（K06 第四十二批：闸门/审计/演示链脚本 21 处留痕（AP）） | 2026-12-14 08:10 | 本笔 |
+| `scripts/tool_availability_audit.py` | 证据线/248c3a42（K06 第四十二批：闸门/审计/演示链脚本 21 处留痕（AP）） | 2026-12-14 08:10 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十二批：闸门/审计/演示链脚本 21 处留痕（AP）） | 2026-12-14 08:10 | 本笔 |
+| `docs/hw-acceptance.md` | 证据线/248c3a42（补四元组：R5 stderr 修复证据（claims 闸门红）） | 2026-12-14 19:56 | 本笔 |
+| `docs/axioms.md` | 证据线/248c3a42（重设计数基准：基线 sha=5ae03741，生成时刻 2026-12-14T21:44:31+08:00） | 2026-12-14 21:46 | 本笔 |
+| `scripts/release_check.py` | 证据线/248c3a42（K06 第四十三批：发布检查/清单/哨兵公共层 9 处留痕（AQ）） | 2026-12-14 22:04 | 本笔 |
+| `scripts/release_manifest.py` | 证据线/248c3a42（K06 第四十三批：发布检查/清单/哨兵公共层 9 处留痕（AQ）） | 2026-12-14 22:04 | 本笔 |
+| `scripts/guard_common.py` | 证据线/248c3a42（K06 第四十三批：发布检查/清单/哨兵公共层 9 处留痕（AQ）） | 2026-12-14 22:04 | 本笔 |
+| `scripts/config_write_guard.py` | 证据线/248c3a42（K06 第四十三批：发布检查/清单/哨兵公共层 9 处留痕（AQ）） | 2026-12-14 22:04 | 本笔 |
+| `scripts/bench_dsp_throughput.py` | 证据线/248c3a42（K06 第四十三批：发布检查/清单/哨兵公共层 9 处留痕（AQ）） | 2026-12-14 22:04 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十三批：发布检查/清单/哨兵公共层 9 处留痕（AQ）） | 2026-12-14 22:04 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（§7.7 重定位：release_manifest 四元组行号（131->133、806->810）并补坐标基准） | 2026-12-14 22:09 | 本笔 |
+| `docs/packaging.md` | 证据线/248c3a42（§7.7 重定位：release_manifest 四元组行号（131->133、806->810）并补坐标基准） | 2026-12-14 22:09 | 本笔 |
+| `scripts/gui_panel_smoke.py` | 证据线/248c3a42（K06 第四十四批：GUI 冒烟/路线图/工具一致性 10 处留痕（AR）） | 2026-12-14 22:18 | 本笔 |
+| `scripts/check_roadmap_blocking.py` | 证据线/248c3a42（K06 第四十四批：GUI 冒烟/路线图/工具一致性 10 处留痕（AR）） | 2026-12-14 22:18 | 本笔 |
+| `scripts/ai_tool_consistency.py` | 证据线/248c3a42（K06 第四十四批：GUI 冒烟/路线图/工具一致性 10 处留痕（AR）） | 2026-12-14 22:18 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十四批：GUI 冒烟/路线图/工具一致性 10 处留痕（AR）） | 2026-12-14 22:18 | 本笔 |
+| `scripts/ai_guidance_smoke.py` | 证据线/248c3a42（K06 第四十五批（AS）：AI 指导/意图回归、文化长廊、空间包导出、解码灵敏度静默吞噬补 debug 留痕） | 2026-12-14 22:27 | 本笔 |
+| `scripts/ai_intent_regression.py` | 证据线/248c3a42（K06 第四十五批（AS）：AI 指导/意图回归、文化长廊、空间包导出、解码灵敏度静默吞噬补 debug 留痕） | 2026-12-14 22:27 | 本笔 |
+| `scripts/culture_gallery.py` | 证据线/248c3a42（K06 第四十五批（AS）：AI 指导/意图回归、文化长廊、空间包导出、解码灵敏度静默吞噬补 debug 留痕） | 2026-12-14 22:27 | 本笔 |
+| `scripts/export_spatial_bundle.py` | 证据线/248c3a42（K06 第四十五批（AS）：AI 指导/意图回归、文化长廊、空间包导出、解码灵敏度静默吞噬补 debug 留痕） | 2026-12-14 22:27 | 本笔 |
+| `scripts/decode_sensitivity.py` | 证据线/248c3a42（K06 第四十五批（AS）：AI 指导/意图回归、文化长廊、空间包导出、解码灵敏度静默吞噬补 debug 留痕） | 2026-12-14 22:27 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十五批（AS）：AI 指导/意图回归、文化长廊、空间包导出、解码灵敏度静默吞噬补 debug 留痕） | 2026-12-14 22:27 | 本笔 |
+| `scripts/access_layer_fault_injection.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `scripts/audit_source_text_pins.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `scripts/audit_unclaimed_changes.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `scripts/check_generated_artifacts.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `scripts/head_symbol_check.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `scripts/perf_probe_deep.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `scripts/report_token_dual_values.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `scripts/system_diag.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `scripts/ui_interaction_audit.py` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十六批（AT）：审计/自检脚本静默吞噬补 debug 留痕） | 2026-12-14 22:36 | 本笔 |
+| `tools/axioms/checks.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `tools/axioms/model.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `tools/axioms/survey.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `tools/hw_selfcheck/selfcheck.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `tools/onboarding/onboard.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `mbdsdr_mcp_client.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/satellite_rx/scripts/stack_up.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/satellite_rx/scripts/passes_leo.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/satellite_rx/scripts/sat_radar.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/satellite_rx/scripts/sat_catch.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/satellite_rx/scripts/pass_recorder.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/satellite_rx/scripts/mbdsdr_ctl.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/nanovna_rh770/scripts/vna_capture2.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/nanovna_rh770/scripts/vna_capture3.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/exp_digital_modes.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/exp_fhss_detection.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/exp_llm_baseline.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/exp_ota_run.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/exp_sstv_identification.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/exp_weak_model_toolcall.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `experiments/satellite_rx/data/check_tles.py` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十七批（AU）：公理/自检/引导/MCP/卫星实测脚本静默吞噬补 debug） | 2026-12-14 23:20 | 本笔 |
+| `docs/learn/phase14/pass_predict.py` | 证据线/248c3a42（K06 第四十八批（AV）：pass_predict 留痕 + refraction.py 调用面按实测写明 API-only） | 2026-12-14 23:48 | 本笔 |
+| `mbdsdr_ai/astronomy/refraction.py` | 证据线/248c3a42（K06 第四十八批（AV）：pass_predict 留痕 + refraction.py 调用面按实测写明 API-only） | 2026-12-14 23:48 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十八批（AV）：pass_predict 留痕 + refraction.py 调用面按实测写明 API-only） | 2026-12-14 23:48 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（claims 闸门：批次 AV 段落的措辞按现树改写（去掉完成态关键词）） | 2026-12-14 23:52 | 本笔 |
+| `mbdsdr_ai/gnss_orientation.py` | 证据线/248c3a42（K06 第四十九批（AW）：GNSS/GPS 内核静默吞噬补 debug） | 2026-12-15 00:02 | 本笔 |
+| `mbdsdr_ai/gnss_timestamps.py` | 证据线/248c3a42（K06 第四十九批（AW）：GNSS/GPS 内核静默吞噬补 debug） | 2026-12-15 00:02 | 本笔 |
+| `mbdsdr_ai/gnss_tools.py` | 证据线/248c3a42（K06 第四十九批（AW）：GNSS/GPS 内核静默吞噬补 debug） | 2026-12-15 00:02 | 本笔 |
+| `mbdsdr_ai/gps_bit_sync.py` | 证据线/248c3a42（K06 第四十九批（AW）：GNSS/GPS 内核静默吞噬补 debug） | 2026-12-15 00:02 | 本笔 |
+| `mbdsdr_ai/gps_ca.py` | 证据线/248c3a42（K06 第四十九批（AW）：GNSS/GPS 内核静默吞噬补 debug） | 2026-12-15 00:02 | 本笔 |
+| `mbdsdr_ai/gps_nav.py` | 证据线/248c3a42（K06 第四十九批（AW）：GNSS/GPS 内核静默吞噬补 debug） | 2026-12-15 00:02 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第四十九批（AW）：GNSS/GPS 内核静默吞噬补 debug） | 2026-12-15 00:02 | 本笔 |
+| `mbdsdr_ai/bch_codecs.py` | 证据线/248c3a42（K06 第五十批（AX）：信号处理/帧协议工具静默吞噬补 debug） | 2026-12-15 00:13 | 本笔 |
+| `mbdsdr_ai/blind_param_est.py` | 证据线/248c3a42（K06 第五十批（AX）：信号处理/帧协议工具静默吞噬补 debug） | 2026-12-15 00:13 | 本笔 |
+| `mbdsdr_ai/ccsds_tools.py` | 证据线/248c3a42（K06 第五十批（AX）：信号处理/帧协议工具静默吞噬补 debug） | 2026-12-15 00:13 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第五十批（AX）：信号处理/帧协议工具静默吞噬补 debug） | 2026-12-15 00:13 | 本笔 |
+| `mbdsdr_ai/m17_adapter.py` | 证据线/248c3a42（K06 第五十一批（AY）：数字语音/SDR 适配器静默吞噬补 debug） | 2026-12-15 00:23 | 本笔 |
+| `mbdsdr_ai/op25_adapter.py` | 证据线/248c3a42（K06 第五十一批（AY）：数字语音/SDR 适配器静默吞噬补 debug） | 2026-12-15 00:23 | 本笔 |
+| `mbdsdr_ai/sdrsharp_adapter.py` | 证据线/248c3a42（K06 第五十一批（AY）：数字语音/SDR 适配器静默吞噬补 debug） | 2026-12-15 00:23 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第五十一批（AY）：数字语音/SDR 适配器静默吞噬补 debug） | 2026-12-15 00:23 | 本笔 |
+| `mbdsdr_ai/openwebrx_adapter.py` | 证据线/248c3a42（K06 第五十二批（AZ）：在线接收/集群无线电适配器静默吞噬补 debug） | 2026-12-15 00:27 | 本笔 |
+| `mbdsdr_ai/sdrtrunk_adapter.py` | 证据线/248c3a42（K06 第五十二批（AZ）：在线接收/集群无线电适配器静默吞噬补 debug） | 2026-12-15 00:27 | 本笔 |
+| `mbdsdr_ai/urh_adapter.py` | 证据线/248c3a42（K06 第五十二批（AZ）：在线接收/集群无线电适配器静默吞噬补 debug） | 2026-12-15 00:27 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第五十二批（AZ）：在线接收/集群无线电适配器静默吞噬补 debug） | 2026-12-15 00:27 | 本笔 |
+| `mbdsdr_ai/pat_adapter.py` | 证据线/248c3a42（K06 第五十三批（BA）：业余无线电传输/外部在线 API 静默吞噬补 debug） | 2026-12-15 00:41 | 本笔 |
+| `mbdsdr_ai/openapi_integration.py` | 证据线/248c3a42（K06 第五十三批（BA）：业余无线电传输/外部在线 API 静默吞噬补 debug） | 2026-12-15 00:41 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第五十三批（BA）：业余无线电传输/外部在线 API 静默吞噬补 debug） | 2026-12-15 00:41 | 本笔 |
+| `mbdsdr_ai/space_weather.py` | 证据线/248c3a42（K06 第五十四批（BB）：空间天气/帧布局/时空时间轴静默吞噬补 debug） | 2026-12-15 00:47 | 本笔 |
+| `mbdsdr_ai/frame_layout_tool.py` | 证据线/248c3a42（K06 第五十四批（BB）：空间天气/帧布局/时空时间轴静默吞噬补 debug） | 2026-12-15 00:47 | 本笔 |
+| `mbdsdr_ai/new_spacetime_timeline.py` | 证据线/248c3a42（K06 第五十四批（BB）：空间天气/帧布局/时空时间轴静默吞噬补 debug） | 2026-12-15 00:47 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第五十四批（BB）：空间天气/帧布局/时空时间轴静默吞噬补 debug） | 2026-12-15 00:47 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（§7.7：批次 BB 插入 import 导致 new_spacetime_timeline.py 行号漂移，四元组按现树重定位） | 2026-12-15 00:49 | 本笔 |
+| `mbdsdr_ai/cubicsdr_adapter.py` | 证据线/248c3a42（K06 第五十五批（BC）：桌面 SDR 图形界面适配器静默吞噬补 debug） | 2026-12-15 00:52 | 本笔 |
+| `mbdsdr_ai/gqrx_receiver.py` | 证据线/248c3a42（K06 第五十五批（BC）：桌面 SDR 图形界面适配器静默吞噬补 debug） | 2026-12-15 00:52 | 本笔 |
+| `mbdsdr_ai/hdsdr_adapter.py` | 证据线/248c3a42（K06 第五十五批（BC）：桌面 SDR 图形界面适配器静默吞噬补 debug） | 2026-12-15 00:52 | 本笔 |
+| `mbdsdr_ai/inspectrum_adapter.py` | 证据线/248c3a42（K06 第五十五批（BC）：桌面 SDR 图形界面适配器静默吞噬补 debug） | 2026-12-15 00:52 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第五十五批（BC）：桌面 SDR 图形界面适配器静默吞噬补 debug） | 2026-12-15 00:52 | 本笔 |
+| `mbdsdr_ai/fengyun_sat.py` | 证据线/248c3a42（K06 第五十六批（BD）：气象卫星下行链静默吞噬补 debug） | 2026-12-15 00:58 | 本笔 |
+| `mbdsdr_ai/lrpt_vcdu.py` | 证据线/248c3a42（K06 第五十六批（BD）：气象卫星下行链静默吞噬补 debug） | 2026-12-15 00:58 | 本笔 |
+| `mbdsdr_ai/ardop_adapter.py` | 证据线/248c3a42（K06 第五十六批（BD）：气象卫星下行链静默吞噬补 debug） | 2026-12-15 00:58 | 本笔 |
+| `mbdsdr_ai/js8call_adapter.py` | 证据线/248c3a42（K06 第五十六批（BD）：气象卫星下行链静默吞噬补 debug） | 2026-12-15 00:58 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 第五十六批（BD）：气象卫星下行链静默吞噬补 debug） | 2026-12-15 00:58 | 本笔 |
+| `mbdsdr_ai/orbit.py` | 证据线/248c3a42（批次 BE：TLE 下载线程 / 单星取 TLE / 过境记录取 TLE 三处补 debug，异常仍原样上抛） | 2026-12-15 01:06 | 本笔 |
+| `mbdsdr_ai/pass_capture.py` | 证据线/248c3a42（批次 BE：采集循环 / 录制器 close / 恢复调谐三处补 debug，失败出口不变） | 2026-12-15 01:06 | 本笔 |
+| `mbdsdr_ai/pointing_solver.py` | 证据线/248c3a42（批次 BE：折射按 0 / 视差角 None / 时间引擎回退墙钟三处补 debug） | 2026-12-15 01:06 | 本笔 |
+| `mbdsdr_ai/skyengine/satellites.py` | 证据线/248c3a42（批次 BE：COSPAR 与 NORAD 解析、升落单点传播三处补 debug，占位值不变） | 2026-12-15 01:06 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=1057 / defects=1056 / ratchet=164，批次 BE 记账） | 2026-12-15 01:06 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BE 十二处）） | 2026-12-15 01:06 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（orbit.py 顶部加 import/logging 后行号 +5：受晒快照、二分、粗扫、allow_stale 四处引用按现树重定位） | 2026-12-15 01:08 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（受晒四元组 533→538、快照区间改 498-538（orbit.py 顶部增行导致）） | 2026-12-15 01:08 | 本笔 |
+| `mbdsdr_ai/xastir_adapter.py` | 证据线/248c3a42（批次 BF：APRS 对象编码 / 帧解码 / 地理围栏三处补 debug，ToolResult 正文不变） | 2026-12-15 01:18 | 本笔 |
+| `mbdsdr_ai/sigdigger_adapter.py` | 证据线/248c3a42（批次 BF：信道检测 / 调制识别 / 峰值检测三处补 debug） | 2026-12-15 01:18 | 本笔 |
+| `mbdsdr_ai/gpredict_adapter.py` | 证据线/248c3a42（批次 BF：粗采样站位失败置 None 与时间引擎回退墙钟两处补 debug） | 2026-12-15 01:18 | 本笔 |
+| `mbdsdr_ai/r2cloud_adapter.py` | 证据线/248c3a42（批次 BF：调度与元数据两处补 debug，error 码不变） | 2026-12-15 01:18 | 本笔 |
+| `mbdsdr_ai/gnuradio_blocks.py` | 证据线/248c3a42（批次 BF：无 scipy 的滤波/重采样两处降级补 debug） | 2026-12-15 01:18 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=1045 / defects=1044 / ratchet=164，批次 BF 记账） | 2026-12-15 01:18 | 本笔 |
+| `docs/error-code-visibility.md` | 证据线/248c3a42（r2cloud 两处 error 码行号随 import 增行重定位 380→385、388→395） | 2026-12-15 01:18 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BF 十二处）） | 2026-12-15 01:18 | 本笔 |
+| `mbdsdr_ai/preconnect.py` | 证据线/248c3a42（批次 BG：读配置失败 / 保存失败 / 清除失败三处补 debug，证据行不变） | 2026-12-15 01:26 | 本笔 |
+| `mbdsdr_ai/usb_hotplug.py` | 证据线/248c3a42（批次 BG：探针失败与探针抛异常两处补 debug，仍报 PROBE_FAILED 不报不在） | 2026-12-15 01:26 | 本笔 |
+| `mbdsdr_ai/device_gateway.py` | 证据线/248c3a42（批次 BG：配置态 SDR 与运行时快照（sdr.live/gnss）两处补 debug） | 2026-12-15 01:26 | 本笔 |
+| `mbdsdr_ai/device_identity.py` | 证据线/248c3a42（批次 BG：canonical 键降级与别名解析两处补 debug） | 2026-12-15 01:26 | 本笔 |
+| `mbdsdr_ai/device_owner.py` | 证据线/248c3a42（批次 BG：进程启动时刻读取失败按未知处理并补 debug） | 2026-12-15 01:26 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（批次 BG：枚举失败跳过提示、运行时快照退回 mgr.gnss 两处补 debug） | 2026-12-15 01:26 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=1033 / defects=1032 / ratchet=158，批次 BG 记账） | 2026-12-15 01:26 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BG 十二处）） | 2026-12-15 01:26 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（sdr_tools 顶部增行后站址提醒四元组 5064→5066（保留基准 cff501fc）） | 2026-12-15 01:29 | 本笔 |
+| `mbdsdr_ai/session_log.py` | 证据线/248c3a42（批次 BH：初始化/序列化/写盘失败三处补 debug（接管 2026-11-13 起超时的旧 claim A03静默降级线/6ae85f56，已超时 45944 分钟）） | 2026-12-15 01:36 | 本笔 |
+| `mbdsdr_ai/model_manager.py` | 证据线/248c3a42（批次 BH：工具参数与弱模型 JSON 三处解析失败补 debug） | 2026-12-15 01:36 | 本笔 |
+| `mbdsdr_ai/llm_judge.py` | 证据线/248c3a42（批次 BH：LLM 评判回退与解析失败默认分两处补 debug，占位分已注明） | 2026-12-15 01:36 | 本笔 |
+| `mbdsdr_ai/self_evolution.py` | 证据线/248c3a42（批次 BH：py_compile 执行异常与真实文件回滚失败两处补 debug） | 2026-12-15 01:36 | 本笔 |
+| `mbdsdr_ai/interference_eval.py` | 证据线/248c3a42（批次 BH：干扰合成与评估失败两处补 debug） | 2026-12-15 01:36 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=1021 / defects=1020 / ratchet=157，批次 BH 记账并写明 repro 不入白名单的口径） | 2026-12-15 01:36 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BH 十二处）） | 2026-12-15 01:36 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（R8 清账：K 条目 1308/1502/1594/2009/2164 按实测重跑后把验证提交更新到 85926a51（check_red_lifecycle 由 FAIL 7 回到 FAIL 0）） | 2026-12-15 01:44 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（R8 清账）） | 2026-12-15 01:44 | 本笔 |
+| `mbdsdr_ai/sat_links.py` | 证据线/248c3a42（批次 BI：链路书签/卫星档案/频率反查三处补 debug，ToolResult 正文不变） | 2026-12-15 01:55 | 本笔 |
+| `mbdsdr_ai/sat_links_fetch.py` | 证据线/248c3a42（批次 BI：下载线程异常与单星发射机库拉取失败两处补 debug） | 2026-12-15 01:55 | 本笔 |
+| `mbdsdr_ai/sat_profile.py` | 证据线/248c3a42（批次 BI：卫星参数与帧布局两处补 debug） | 2026-12-15 01:55 | 本笔 |
+| `mbdsdr_ai/tc_uplink.py` | 证据线/248c3a42（批次 BI：TC 帧构建/解析/调制三处补 debug，不改 CRC 判定） | 2026-12-15 01:55 | 本笔 |
+| `mbdsdr_ai/doppler_link.py` | 证据线/248c3a42（批次 BI：取位置失败与时间引擎不可用两处补 debug） | 2026-12-15 01:55 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=1009 / defects=1008 / ratchet=155，批次 BI 记账） | 2026-12-15 01:55 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L39 四元组随 tc_uplink 增行 46→49（保留基准 bc9eaabd）） | 2026-12-15 01:55 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BI 十二处）） | 2026-12-15 01:55 | 本笔 |
+| `mbdsdr_ai/df_position.py` | 证据线/248c3a42（批次 BJ：阵列测向与 TDOA 两处补 debug，schema 判定不变） | 2026-12-15 02:06 | 本笔 |
+| `mbdsdr_ai/df_amplitude.py` | 证据线/248c3a42（批次 BJ：比幅测向失败补 debug） | 2026-12-15 02:06 | 本笔 |
+| `mbdsdr_ai/interferometry.py` | 证据线/248c3a42（批次 BJ：互相关测向与分辨率/可见度两处补 debug） | 2026-12-15 02:06 | 本笔 |
+| `mbdsdr_ai/fhss_dehop.py` | 证据线/248c3a42（批次 BJ：跳频跟踪与解跳解调两处补 debug） | 2026-12-15 02:06 | 本笔 |
+| `mbdsdr_ai/doppler_compensation.py` | 证据线/248c3a42（批次 BJ：读源读数失败按空表并补 debug） | 2026-12-15 02:06 | 本笔 |
+| `mbdsdr_ai/orbit_perturbation.py` | 证据线/248c3a42（批次 BJ：J2 STM 传播与 Laplace 初轨两处补 debug） | 2026-12-15 02:06 | 本笔 |
+| `mbdsdr_ai/time_format.py` | 证据线/248c3a42（批次 BJ：tzwinlocal/tzlocal 不可用两处补 debug） | 2026-12-15 02:06 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=997 / defects=996 / ratchet=154，批次 BJ 记账） | 2026-12-15 02:06 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L41 两处 schema 行号按现树重定位 406-411→413-418、431-434→438-441） | 2026-12-15 02:06 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BJ 十二处）） | 2026-12-15 02:06 | 本笔 |
+| `mbdsdr_ai/overlay_asterisms.py` | 证据线/248c3a42（批次 BK：站址转换/星官数据源/投影异常三处补 debug，NaN 占位不变） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/astronomy.py` | 证据线/248c3a42（批次 BK：unix_to_jd 与过境缺省时刻的时间引擎回退两处补 debug） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/ground_track.py` | 证据线/248c3a42（批次 BK：TLE 新鲜度算不出按 none 并补 debug） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/new_spacetime.py` | 证据线/248c3a42（批次 BK：skyfield timescale 回退纯 Python 补 debug） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/satellite/tracker.py` | 证据线/248c3a42（批次 BK：时间引擎回退墙钟补 debug） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/sky_calibration.py` | 证据线/248c3a42（批次 BK：档案迁移失败补 debug） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/sky_resolver.py` | 证据线/248c3a42（批次 BK：行星历表失败只保留恒星/DSO 并补 debug） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/sky_satellites.py` | 证据线/248c3a42（批次 BK：位置计算失败 reason 不变并补 debug） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/spacetime_features.py` | 证据线/248c3a42（批次 BK：引擎不可用按 unknown 上下文并补 debug） | 2026-12-15 02:14 | 本笔 |
+| `mbdsdr_ai/time_baseline.py` | 证据线/248c3a42（批次 BK：NTP 查询异常信封不变并补 debug） | 2026-12-15 02:14 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=984 / defects=983 / ratchet=147，批次 BK 记账并写明子串误改已复原） | 2026-12-15 02:14 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（astronomy 与 new_spacetime 顶部增行后三处行号按现树重定位） | 2026-12-15 02:14 | 本笔 |
+| `docs/PRD.md` | 证据线/248c3a42（S14 行号 new_spacetime 142-190→144-192） | 2026-12-15 02:14 | 本笔 |
+| `docs/PRD-现状对照.md` | 证据线/248c3a42（P0-03 行号 new_spacetime 121→123（含锚点；接管 2026-12-05 起超时的旧 claim 多机线/42）） | 2026-12-15 02:14 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BK 十三处）） | 2026-12-15 02:14 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（BK 段落措辞按 R1 改写（自伤记录去掉完成态关键词，check_red_lifecycle 回到 FAIL 0）） | 2026-12-15 02:16 | 本笔 |
+| `mbdsdr_ai/ax25.py` | 证据线/248c3a42（批次 BL：APRS 信息字段解码与 AFSK 解调失败两处补 debug，空表语义不变） | 2026-12-15 02:29 | 本笔 |
+| `mbdsdr_ai/digital_modes.py` | 证据线/248c3a42（批次 BL：demod 两路导入失败两处补 debug，仍置 None） | 2026-12-15 02:29 | 本笔 |
+| `mbdsdr_ai/protocol_stack.py` | 证据线/248c3a42（批次 BL：协议解码/列出/工具侧三处补 debug） | 2026-12-15 02:29 | 本笔 |
+| `mbdsdr_ai/tool_registry.py` | 证据线/248c3a42（批次 BL：JSON 提升/像素投影/gpredict 导入三处补 debug（接管 2026-12-05 起超时的旧 claim 多机线/42）） | 2026-12-15 02:29 | 本笔 |
+| `mbdsdr_ai/verify_chain.py` | 证据线/248c3a42（批次 BL：验证链整体与单项锚点失败两处补 debug，items 结构不变） | 2026-12-15 02:29 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 读数推进至 silent=972 / defects=971 / ratchet=146，批次 BL 记账） | 2026-12-15 02:29 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（本笔逐文件占档（批次 BL 十二处）） | 2026-12-15 02:29 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 第六十五批（BM）：外部适配器/服务链路（kismet/mobile_server/nanovna/osmosdr/remote_control/satnogs/sdrangel/tle_fetch/web_bridge_mcp）12 处异常降级补 debug；读数 silent 972→960、ratchet 146→145、内核顶层 54→42；mobile_server.py 按过期 46000 分钟接管（旧线 A03静默降级线）） | 2026-12-15 02:42 | 本笔 |
+| `mbdsdr_ai/kismet_adapter.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `mbdsdr_ai/mobile_server.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `mbdsdr_ai/osmosdr_source.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `mbdsdr_ai/remote_control.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `mbdsdr_ai/satnogs_adapter.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `mbdsdr_ai/sdrangel_plugins.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `mbdsdr_ai/tle_fetch.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `mbdsdr_ai/web_bridge_mcp.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `docs/learn/nanovna/feature-parity.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十五批（BM）在该文件补异常降级 debug 日志） | 2026-12-15 02:43 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 第六十六批（BN）：任务编排/流水线守护 12 文件异常降级补 debug（feature_manager/guardian/module_graph/pointing_runner/sat_image_processing/sat_pipeline_runner/scheduler/skill_registry/star_detect/tool_budget/vna_pipeline/workflow_engine）；读数 silent 960→948、ratchet 145→143、内核顶层 42→30；tool_budget.py 按过期 14167 分钟接管（旧线 多机线/42）） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/feature_manager.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/guardian.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/module_graph.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/pointing_runner.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/sat_image_processing.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/sat_pipeline_runner.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/scheduler.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/skill_registry.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/star_detect.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/tool_budget.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/vna_pipeline.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `mbdsdr_ai/workflow_engine.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十六批（BN）在该文件补异常降级 debug 日志） | 2026-12-15 02:57 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 第六十七批（BO）：SDR 数字信号处理与解码链（channelizer/cma_equalizer/dsp/fec/audio_resampler/fm_scan/background_decoder/decode_router/mimo_v2/meteor_sat/lrpt_image/lrpt_pipeline）12 处异常降级补 debug；读数 silent 948→936、ratchet 143→142、内核顶层 30→18；§7.7 重定位 reference-mechanisms D6 四元组 143→146） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/channelizer.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/cma_equalizer.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/dsp.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/fec.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/audio_resampler.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/fm_scan.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/background_decoder.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/decode_router.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/mimo_v2.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/meteor_sat.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/lrpt_image.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `mbdsdr_ai/lrpt_pipeline.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十七批（BO）在该文件补异常降级 debug 日志） | 2026-12-15 03:10 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 第六十八批（BP）：动作总线/星图/资产/审计面（tripo_assets/ui_actions/sky_actions/sky_hud/sky_layer_tools/time_sync/golden_regression/bounded_read/tool_guard）12 处异常降级补 debug；读数 silent 936→924、ratchet 142→137、内核顶层 18→6；PRD-现状对照 P0-11 行号 37→40/60→63 重定位） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/tripo_assets.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/ui_actions.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/sky_actions.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/sky_hud.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/sky_layer_tools.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/time_sync.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/golden_regression.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/bounded_read.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `mbdsdr_ai/tool_guard.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `docs/PRD-现状对照.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十八批（BP）在该文件补异常降级 debug 日志） | 2026-12-15 03:19 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 第六十九批（BQ）：GNSS/定位与解析收尾（aprs_parser/atmosphere/audio_io/orbit_dynamics/rtcm3_decoder/rtk_solver）6 处异常降级补 debug；读数 silent 924→918、ratchet 137→136，内核顶层 6→0；§7.7 重定位 reference-mechanisms atmosphere 213→219） | 2026-12-15 03:33 | 本笔 |
+| `mbdsdr_ai/aprs_parser.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十九批（BQ）在该文件补异常降级 debug 日志） | 2026-12-15 03:33 | 本笔 |
+| `mbdsdr_ai/atmosphere.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十九批（BQ）在该文件补异常降级 debug 日志） | 2026-12-15 03:33 | 本笔 |
+| `mbdsdr_ai/audio_io.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十九批（BQ）在该文件补异常降级 debug 日志） | 2026-12-15 03:33 | 本笔 |
+| `mbdsdr_ai/orbit_dynamics.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十九批（BQ）在该文件补异常降级 debug 日志） | 2026-12-15 03:33 | 本笔 |
+| `mbdsdr_ai/rtcm3_decoder.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十九批（BQ）在该文件补异常降级 debug 日志） | 2026-12-15 03:33 | 本笔 |
+| `mbdsdr_ai/rtk_solver.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十九批（BQ）在该文件补异常降级 debug 日志） | 2026-12-15 03:33 | 本笔 |
+| `docs/reference-mechanisms.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第六十九批（BQ）在该文件补异常降级 debug 日志） | 2026-12-15 03:33 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 第七十批（BR）：内核服务面（core/cli、core/mcp_server 两处、core/tool_surface_map）4 处异常降级补 debug；读数 silent 918→914、ratchet 136→134，内核产品代码（顶层+core+web）清零；tool_surface_map.py 按过期 14025 分钟接管（旧线 多机线/42）） | 2026-12-15 03:46 | 本笔 |
+| `mbdsdr_ai/core/cli.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第七十批（BR）在该文件补异常降级 debug 日志） | 2026-12-15 03:46 | 本笔 |
+| `mbdsdr_ai/core/mcp_server.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第七十批（BR）在该文件补异常降级 debug 日志） | 2026-12-15 03:46 | 本笔 |
+| `mbdsdr_ai/core/tool_surface_map.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第七十批（BR）在该文件补异常降级 debug 日志） | 2026-12-15 03:46 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 第七十一批（BS）：桌面接收流水线关停路径 desktop/receive_pipeline.py 12 处 except: pass 补 debug；读数 silent 914→902；§7.7 重定位 PRD-现状对照 第10行 receive_pipeline 133→156） | 2026-12-15 03:52 | 本笔 |
+| `desktop/receive_pipeline.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第七十一批（BS）在该文件补关停路径 debug 日志） | 2026-12-15 03:52 | 本笔 |
+| `docs/PRD-现状对照.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第七十一批（BS）在该文件补关停路径 debug 日志） | 2026-12-15 03:52 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 第七十二批（BT）：桌面频谱控件 desktop/spectrum_widget.py 12 处（4 处可选依赖兜底 + 8 处 except pass）补 debug；读数 silent 902→890、ratchet 134→133） | 2026-12-15 04:04 | 本笔 |
+| `desktop/spectrum_widget.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第七十二批（BT）在该文件补可选依赖与绘制路径 debug 日志） | 2026-12-15 04:04 | 本笔 |
+| `docs/hardcoded-parameters.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第七十二批（BT）后行号重定位） | 2026-12-15 04:09 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）：K06 第七十二批（BT）后行号重定位） | 2026-12-15 04:09 | 本笔 |
+| `desktop/status_panel.py` | 证据线/248c3a42（K06 批次 BU：六处 except 分支补 logger.debug（连接时长换算/连接卡片刷新/属性读取/运行时快照/天线状态/SNR 排序/时间戳解析），判定与文案不变） | 2026-12-15 04:38 | 本笔 |
+| `desktop/scanner_panel.py` | 证据线/248c3a42（K06 批次 BU：五处 except 分支补 logger.debug（clean_exc 退化/采样率兜底/调谐失败/读样本失败/活动段转 dict），扫频结论与提示不变） | 2026-12-15 04:38 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 BU 台账：顶部现状读数改 878/877/131、逐批复核段补 BU 一段（面板占位口径）） | 2026-12-15 04:44 | 本笔 |
+| `desktop/touch_helpers.py` | 证据线/248c3a42（K06 批次 BV：六处 except 分支补 logger.debug（触屏/手势类导入、触摸属性、最小尺寸、手势注册、滚动区标记）） | 2026-12-15 04:58 | 本笔 |
+| `desktop/capability_drawer.py` | 证据线/248c3a42（K06 批次 BV：六处 except 分支补 logger.debug（工具列举/Hooks 事件类/统计/编排/本地桥/明细），接管原 WorkBuddy 过期占用） | 2026-12-15 04:58 | 本笔 |
+| `desktop/sat_ground_map.py` | 证据线/248c3a42（K06 批次 BW：九处 except 分支补 logger.debug（要素层/时间广播/位置中枢/退订/关闭/上报/覆盖圈/台址数据/缩放）） | 2026-12-15 05:03 | 本笔 |
+| `desktop/notification_bar.py` | 证据线/248c3a42（K06 批次 BW：三处 except 分支补 log.debug（错误码层查询/状态色令牌/主题色板），通知级别与兜底色不变） | 2026-12-15 05:03 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 BV/BW 台账：现状读数改 854/853/128，补两段口径（触屏降级、地图断链可追）） | 2026-12-15 05:03 | 本笔 |
+| `desktop/device_panel.py` | 证据线/248c3a42（K06 批次 BX：九处 except 分支补 logger.debug（内核导入/采样率兜底/声卡枚举/枚举任务/同步枚举/身份别名/index 转换/占用查询/损坏证据）） | 2026-12-15 05:13 | 本笔 |
+| `desktop/panel_registry.py` | 证据线/248c3a42（K06 批次 BX：三处 except 分支补 logger.debug（可选面板导入/构造失败、星象仪工厂回退）） | 2026-12-15 05:13 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 BX：device_panel 两处行号锚点重定位为 371/501（失败消息原文与首红提交不变）） | 2026-12-15 05:13 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（§7.7 重定位 panel_registry.py:39→42（新增 logging 行导致下移，基准 6685cd72 不变）） | 2026-12-15 05:15 | 本笔 |
+| `desktop/satellite_image_panel.py` | 证据线/248c3a42（K06 批次 BY：八处 except 分支补 logger.debug（APT/clean_exc 导入、APT/SSTV 线程、LRPT 导入、内存解码、出图保存、云图另存）） | 2026-12-15 05:20 | 本笔 |
+| `desktop/location_panel.py` | 证据线/248c3a42（K06 批次 BY：四处 except 分支补 logger.debug（检索数据层/OSM 控件降级、检索异常、provider 构造），接管原多机线过期占用） | 2026-12-15 05:20 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 BX/BY 台账：读数改 830/829/124，补两段口径与 device_panel 锚点重定位说明） | 2026-12-15 05:23 | 本笔 |
+| `desktop/ai_panel.py` | 证据线/248c3a42（K06 批次 BZ：八处 except 分支补 logger.debug（clean_exc/上下文用量/端点体检/观测站同步/本地桥构造与刷新/实时状态/流式增量）） | 2026-12-15 05:30 | 本笔 |
+| `desktop/device_gateway_dialog.py` | 证据线/248c3a42（K06 批次 BZ：八处 except 分支补 logger.debug（频谱帧/链路来源/站址三态/名册/融合位姿/SDR 租约/桌面占用）） | 2026-12-15 05:30 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 BZ 台账：读数改 814/813/122，补「读取失败必须可归因」口径一段） | 2026-12-15 05:33 | 本笔 |
+| `desktop/osm_map.py` | 证据线/248c3a42（K06 批次 CA：七处 except 分支补 logger.debug（系统代理/请求头超时/暗色写盘/手势 mixin 与信号/图层绘制/注入瓦片源）） | 2026-12-15 05:46 | 本笔 |
+| `desktop/local_agent_bridge.py` | 证据线/248c3a42（K06 批次 CA：七处 except 分支补 logger.debug（工具清单/Hooks 否决/任务登记/调用异常/统计与清单）） | 2026-12-15 05:46 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 CA 台账：读数改 800/799/120，补「没有底图 vs 加载失败」口径一段） | 2026-12-15 05:49 | 本笔 |
+| `desktop/touch_manager.py` | 证据线/248c3a42（K06 批次 CB：五处 except 分支补 logger.debug（Qt5/Qt6 触控类导入、两路设备枚举、Win32 能力查询）） | 2026-12-15 05:53 | 本笔 |
+| `desktop/gain_panel.py` | 证据线/248c3a42（K06 批次 CB：五处 except 分支补 logger.debug（分级模块导入、回读/stage_info/分级信息、总增益累加）） | 2026-12-15 05:53 | 本笔 |
+| `desktop/ntrip_panel.py` | 证据线/248c3a42（K06 批次 CB：六处 except 分支补 logger.debug（连接/下发/停止/字节数/轮询/关闭），不写口令） | 2026-12-15 05:53 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 CB 台账：读数改 784/783/117，补触屏三态与 NTRIP 不写口令口径一段） | 2026-12-15 05:56 | 本笔 |
+| `desktop/aprs_panel.py` | 证据线/248c3a42（K06 批次 CC：五处 except 分支补 logger.debug（AX.25/APRS 导入、解调、帧序列化、帧解析）） | 2026-12-15 06:05 | 本笔 |
+| `desktop/spacetime_map_layer.py` | 证据线/248c3a42（K06 批次 CC：五处 except 分支补 logger.debug（picked 连接/断开、状态色令牌、详情回调、广播退订）） | 2026-12-15 06:05 | 本笔 |
+| `desktop/bookmark_panel.py` | 证据线/248c3a42（K06 批次 CC：五处 except 分支补 logger.debug（clean_exc、管理器初始化、列表读取、两处当前频率）） | 2026-12-15 06:05 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 CC 台账：读数改 769/768/115，补「没收到包 vs 解不开」口径一段） | 2026-12-15 06:09 | 本笔 |
+| `desktop/dock_layout_manager.py` | 证据线/248c3a42（K06 批次 CD：十九处 except 分支补 logger.debug（布局快照/恢复/删除/出厂/分隔条复位/启动恢复）） | 2026-12-15 06:17 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 CD 台账：读数改 750/749/115，补「布局恢复退回可用状态」口径一段） | 2026-12-15 06:20 | 本笔 |
+| `desktop/adsb_map_panel.py` | 证据线/248c3a42（K06 批次 CE：八处 except 分支补 logger.debug（触屏/地图/解码模块导入、滚动模式、解码异常、总线异常、主题、底图回退）） | 2026-12-15 06:24 | 本笔 |
+| `desktop/mcp_worker.py` | 证据线/248c3a42（K06 批次 CE：四处 except 分支补 logger.debug（clean_exc、两处关闭客户端、同步调用失败）） | 2026-12-15 06:24 | 本笔 |
+| `desktop/right_column.py` | 证据线/248c3a42（K06 批次 CE：三处 except 分支补 logger.debug（tokens/shiboken6 导入降级、_alive 判定异常）） | 2026-12-15 06:24 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（批次 CE 台账：读数改 735/734/112，补「解码器坏了 vs 没信号」口径一段） | 2026-12-15 06:28 | 本笔 |
+| `desktop/layout_store.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-15 06:38 | 本笔 |
+| `desktop/search_providers.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-15 06:38 | 本笔 |
+| `desktop/themes.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-15 06:38 | 本笔 |
+| `desktop/vfo_panel.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-15 06:38 | 本笔 |
+| `desktop/weather_panel.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-15 06:38 | 本笔 |
+| `desktop/adsb_panel.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CG 补 debug 日志）） | 2026-12-15 06:50 | 本笔 |
+| `desktop/anr_panel.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CG 补 debug 日志）） | 2026-12-15 06:50 | 本笔 |
+| `desktop/module_panel.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CG 补 debug 日志）） | 2026-12-15 06:50 | 本笔 |
+| `desktop/modulation_panel.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CG 补 debug 日志）） | 2026-12-15 06:50 | 本笔 |
+| `desktop/new_spacetime_panel.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CH 补 debug 日志）） | 2026-12-15 07:02 | 本笔 |
+| `desktop/recording_library_dialog.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CH 补 debug 日志）） | 2026-12-15 07:02 | 本笔 |
+| `desktop/remote_sky.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CH 补 debug 日志）） | 2026-12-15 07:02 | 本笔 |
+| `desktop/sat_track_panel.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CH 补 debug 日志）） | 2026-12-15 07:02 | 本笔 |
+| `desktop/main.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CI 补 debug 日志）） | 2026-12-15 07:16 | 本笔 |
+| `desktop/rf_sky_view.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CI 补 debug 日志）） | 2026-12-15 07:16 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（四元组行号重定位（rf_sky_view 指向行下移）） | 2026-12-15 07:22 | 本笔 |
+| `desktop/rf_sky_view.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CJ 补 debug 日志）） | 2026-12-15 18:06 | 本笔 |
+| `tests/conftest.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CK 补 debug 日志）） | 2026-12-15 18:19 | 本笔 |
+| `tests/test_flowgraph_runtime.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CK 补 debug 日志）） | 2026-12-15 18:19 | 本笔 |
+| `tests/test_ui_hard_defects.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CK 补 debug 日志）） | 2026-12-15 18:19 | 本笔 |
+| `tests/test_app_mode_default.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CL 补 debug 日志）） | 2026-12-15 18:27 | 本笔 |
+| `tests/test_gui_real_hardware.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CL 补 debug 日志）） | 2026-12-15 18:27 | 本笔 |
+| `tests/test_copy_entry_points.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CL 补 debug 日志）） | 2026-12-15 18:27 | 本笔 |
+| `tests/test_default_surface_no_mechanism_terms.py` | 证据线/248c3a42（§6.1 补登记（K06 批次 CL 补 debug 日志）） | 2026-12-15 18:27 | 本笔 |
+| `tests/network_hotplug_regression.py` | 证据线/248c3a42（K06 批次 CM：pyrtlsdr 缺失与设备枚举失败两处 SKIP 分支补 debug 日志） | 2026-12-15 18:36 | 本笔 |
+| `tests/test_replay_archive_ui.py` | 证据线/248c3a42（K06 批次 CM：fixture 收回/拆连接收尾两处 except 补 debug 日志） | 2026-12-15 18:36 | 本笔 |
+| `tests/test_tab_order_after_panel_roundtrip.py` | 证据线/248c3a42（K06 批次 CM：fixture 收尾与控件文案回退两处 except 补 debug 日志） | 2026-12-15 18:36 | 本笔 |
+| `tests/test_sat_tracking_gate.py` | 证据线/248c3a42（K06 批次 CM：模块级窗口与闸门用例两处收尾 except 补 debug 日志） | 2026-12-15 18:36 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CM 台账留痕：现状读数 590/589/94 与逐批复核段） | 2026-12-15 18:40 | 本笔 |
+| `mbdsdr_ai/tests/test_sat_links_machine.py` | 证据线/248c3a42（K06 批次 CN：两处子进程失败回报分支补 debug 日志） | 2026-12-15 18:44 | 本笔 |
+| `tests/test_sdr_backend_audio.py` | 证据线/248c3a42（K06 批次 CN：假后端断开停音频与读样本失败两处补 debug 日志） | 2026-12-15 18:44 | 本笔 |
+| `tests/tool_selftest.py` | 证据线/248c3a42（K06 批次 CN：取 definition 失败与工具调用抛异常两处补 debug 日志） | 2026-12-15 18:44 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CN 台账留痕：现状读数 584/583/93 与逐批复核段） | 2026-12-15 18:48 | 本笔 |
+| `tests/test_interaction_wiring.py` | 证据线/248c3a42（K06 批次 CO：停启动定时器与收尾拆连接两处补 debug 日志） | 2026-12-15 18:55 | 本笔 |
+| `tests/test_record_replay_fidelity.py` | 证据线/248c3a42（K06 批次 CO：收尾停回放与拆连接两处补 debug 日志） | 2026-12-15 18:55 | 本笔 |
+| `tests/test_ui_interaction_guard.py` | 证据线/248c3a42（K06 批次 CO：停启动定时器与收尾拆连接两处补 debug 日志） | 2026-12-15 18:55 | 本笔 |
+| `tests/test_ui_layout_actions.py` | 证据线/248c3a42（K06 批次 CO：清理窗口几何配置与停启动定时器两处补 debug 日志） | 2026-12-15 18:55 | 本笔 |
+| `tests/test_ui_stability_resources.py` | 证据线/248c3a42（K06 批次 CO：两处复原观测点后重套用站址失败补 debug 日志） | 2026-12-15 18:55 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CO 台账留痕：现状读数 574/573/91 与逐批复核段） | 2026-12-15 18:58 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 批次 CO 后四元组重定位：test_ui_stability_resources.py:79→82（基准 f0f68cc6 不变）） | 2026-12-15 19:02 | 本笔 |
+| `tests/test_bookmark_bandwidth.py` | 证据线/248c3a42（K06 批次 CP：夹具收尾拆连接与还原设置落盘两处补 debug 日志） | 2026-12-15 19:11 | 本笔 |
+| `tests/test_lrpt_meteor_real_golden.py` | 证据线/248c3a42（K06 批次 CP：真录 Viterbi 与 CADU 擦除解码失败两处补 debug 日志） | 2026-12-15 19:11 | 本笔 |
+| `tests/test_theme_switch_feedback.py` | 证据线/248c3a42（K06 批次 CP：模块级窗口关闭与收尾切回原主题两处补 debug 日志） | 2026-12-15 19:11 | 本笔 |
+| `tests/test_ui_vfo_constellation.py` | 证据线/248c3a42（K06 批次 CP：两处停热插拔轮询定时器失败补 debug 日志） | 2026-12-15 19:11 | 本笔 |
+| `tests/test_import_identity_guard.py` | 证据线/248c3a42（K06 批次 CP：用例收尾拆连接与私有导入点目标模块导入失败两处补 debug 日志） | 2026-12-15 19:12 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CP 台账留痕：现状读数 564/563/88 与逐批复核段） | 2026-12-15 19:16 | 本笔 |
+| `tests/tool_param_smoke.py` | 证据线/248c3a42（K06 批次 CQ：mock 设备连接失败与带参调用抛异常记为 CRASH 两处补 debug 日志） | 2026-12-15 19:20 | 本笔 |
+| `tests/test_right_column_collapse.py` | 证据线/248c3a42（K06 批次 CQ：夹具收尾复位录音停定时器关窗补 debug 日志） | 2026-12-15 19:20 | 本笔 |
+| `tests/test_recording_stop_guard.py` | 证据线/248c3a42（K06 批次 CQ：夹具收尾复位录音与拆连接补 debug 日志） | 2026-12-15 19:20 | 本笔 |
+| `tests/test_sat_tune_failure_surfaced.py` | 证据线/248c3a42（K06 批次 CQ：模块级窗口收尾停卫星跟踪补 debug 日志） | 2026-12-15 19:20 | 本笔 |
+| `tests/test_settings_convergence.py` | 证据线/248c3a42（K06 批次 CQ：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:20 | 本笔 |
+| `tests/test_serial_gnss.py` | 证据线/248c3a42（K06 批次 CQ：残缺 GGA 解析抛异常按缺陷判红前补 debug 日志） | 2026-12-15 19:20 | 本笔 |
+| `tests/test_sdr_toolchain_helper.py` | 证据线/248c3a42（K06 批次 CQ：连接首设备抛出异常区分 skip 与红前补 debug 日志） | 2026-12-15 19:20 | 本笔 |
+| `tests/test_record_replay_config.py` | 证据线/248c3a42（K06 批次 CQ：回放定时器线程已销毁停止失败补 debug 日志） | 2026-12-15 19:20 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CQ 台账留痕：现状读数 555/554/82 与逐批复核段） | 2026-12-15 19:23 | 本笔 |
+| `tests/test_panel_registry_factory.py` | 证据线/248c3a42（K06 批次 CR：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:36 | 本笔 |
+| `tests/test_orphan_connection.py` | 证据线/248c3a42（K06 批次 CR：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:36 | 本笔 |
+| `tests/test_settings_schema.py` | 证据线/248c3a42（K06 批次 CR：用例收尾拆连接补 debug 日志） | 2026-12-15 19:36 | 本笔 |
+| `tests/test_sample_rate_single_source.py` | 证据线/248c3a42（K06 批次 CR：git show 取源码失败退回磁盘补 debug 日志） | 2026-12-15 19:36 | 本笔 |
+| `tests/test_record_center_freq_changes.py` | 证据线/248c3a42（K06 批次 CR：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:36 | 本笔 |
+| `tests/test_mcp_server.py` | 证据线/248c3a42（K06 批次 CR：用例收尾关闭控制器补 debug 日志） | 2026-12-15 19:36 | 本笔 |
+| `tests/test_link_state_visibility.py` | 证据线/248c3a42（K06 批次 CR：夹具收尾停重连与拆连接补 debug 日志） | 2026-12-15 19:36 | 本笔 |
+| `tests/test_layout_store_corruption_recovery.py` | 证据线/248c3a42（K06 批次 CR：预设文件不可读按空预设返回补 debug 日志） | 2026-12-15 19:36 | 本笔 |
+| `tests/test_notification_bar.py` | 证据线/248c3a42（K06 批次 CR：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:36 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CR 台账留痕：现状读数 546/545/75 与逐批复核段） | 2026-12-15 19:39 | 本笔 |
+| `tests/test_main_window_session_gate.py` | 证据线/248c3a42（K06 批次 CS：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `tests/test_listen_state_machine.py` | 证据线/248c3a42（K06 批次 CS：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `tests/test_mcp_decoder_registry.py` | 证据线/248c3a42（K06 批次 CS：夹具收尾关闭控制器补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `tests/test_sky_daylight_stars.py` | 证据线/248c3a42（K06 批次 CS：星历换算 alt/az 失败跳过该星补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `tests/test_shortcuts_guard.py` | 证据线/248c3a42（K06 批次 CS：夹具清场拆连接补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `tests/test_keyboard_main_flow.py` | 证据线/248c3a42（K06 批次 CS：夹具清场拆连接补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `tests/test_headless_smoke.py` | 证据线/248c3a42（K06 批次 CS：夹具收尾关闭控制器补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `tests/test_ground_track.py` | 证据线/248c3a42（K06 批次 CS：skyfield 不可用按 skip 处理补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `tests/test_hw_rejection_visible.py` | 证据线/248c3a42（K06 批次 CS：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:43 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CS 台账留痕：现状读数 537/536/68 与逐批复核段） | 2026-12-15 19:54 | 本笔 |
+| `tests/fake_rtl.py` | 证据线/248c3a42（K06 批次 CT：同步 import rtlsdr 失败后继续装 fake 包补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_audio_route_anr.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_bookmark_apply.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_bookmark_tags.py` | 证据线/248c3a42（K06 批次 CT：收尾写回配置并落盘失败补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_clean_exc.py` | 证据线/248c3a42（K06 批次 CT：numpy 空数组 max 异常交由 clean_exc 处理补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_cli.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾关闭控制器补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_connect_backgrounded.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_connect_late_success.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_connect_timeout_race.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾关窗失败补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_connection_controls_guard.py` | 证据线/248c3a42（K06 批次 CT：用例收尾复位录音与拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_cross_panel_rendering.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_decoder_streamability.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾关闭控制器补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_desktop_connect_record_races.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_desktop_ui_responsiveness.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_device_name_fallback.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_discoverability_help.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾断开主窗口补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_escape_cancels_long_ops.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾复位 worker 与拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_floating_layout_memory.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾归位浮层补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_font_scale_note_contract.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾拆连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_four_entry_state_parity.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾关闭控制器补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_full_integration.py` | 证据线/248c3a42（K06 批次 CT：工具 dry-call 抛异常计入崩溃清单补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_gk2a_jp2.py` | 证据线/248c3a42（K06 批次 CT：截断 JP2 解码抛异常交断言判红前补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_hw_rollback_shows_device_truth.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾断开主窗口补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_identity_redline.py` | 证据线/248c3a42（K06 批次 CT：git ls-files 取不到清单退化目录扫描补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_sky_selection_cleanup.py` | 证据线/248c3a42（K06 批次 CT：收尾断开连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_sky_track_frame_merge.py` | 证据线/248c3a42（K06 批次 CT：收尾停卫星跟踪补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_start_decoder_capability_honesty.py` | 证据线/248c3a42（K06 批次 CT：夹具收尾关闭控制器补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_status_text_on_failure.py` | 证据线/248c3a42（K06 批次 CT：收尾断开连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_theme_qss_growth.py` | 证据线/248c3a42（K06 批次 CT：收尾关窗失败补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_touch_adaptation.py` | 证据线/248c3a42（K06 批次 CT：收尾断开连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_ui_gap_fill.py` | 证据线/248c3a42（K06 批次 CT：收尾切回 ide 形态失败补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_ui_hotpath_honesty.py` | 证据线/248c3a42（K06 批次 CT：收尾断开连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_ui_wiring_audit.py` | 证据线/248c3a42（K06 批次 CT：收尾断开连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/test_user_layouts.py` | 证据线/248c3a42（K06 批次 CT：收尾断开连接补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `tests/tool_health_check.py` | 证据线/248c3a42（K06 批次 CT：工具无参调用抛异常归 CRASH 后继续补 debug 日志） | 2026-12-15 19:55 | 本笔 |
+| `docs/COORDINATION.md` | 证据线/248c3a42（K06 批次 CT 后四元组重定位 3 条：identity_redline 201→205、user_layouts 33→36、ui_wiring_audit 73→76（基准均不变）） | 2026-12-15 20:01 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CT 台账留痕：现状读数 502/501/42 与 tests 归零说明） | 2026-12-15 20:01 | 本笔 |
+| `desktop/ai_sdr_session.py` | 证据线/248c3a42（K06 批次 CU：PySide6 不可用时 AI 会话退化为同线程执行补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/ai_steps.py` | 证据线/248c3a42（K06 批次 CU：工具参数无法 JSON 序列化时预览退回 str() 补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/connect_request_store.py` | 证据线/248c3a42（K06 批次 CU：constants 不可用时采样率载荷键退回字面量补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/constants.py` | 证据线/248c3a42（K06 批次 CU：sdr_backend 不可用时采样率基准退回字面量补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/diagnostics_data.py` | 证据线/248c3a42（K06 批次 CU：诊断取最近一次错误失败跳过该来源补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/mode_registry.py` | 证据线/248c3a42（K06 批次 CU：解调函数懒加载失败按不可用处理补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/perf_profile.py` | 证据线/248c3a42（K06 批次 CU：无法核对采样率离散表时按放行处理补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/pointing_dialog.py` | 证据线/248c3a42（K06 批次 CU：验证帧取帧源构建失败预览保持不可用补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/satellite_reception.py` | 证据线/248c3a42（K06 批次 CU：状态提示回调抛异常时本次提示丢弃并以 error 级留痕） | 2026-12-15 20:25 | 本笔 |
+| `desktop/settings_panel.py` | 证据线/248c3a42（K06 批次 CU：字号提示助手不可用时提示按空处理补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/situation_sound.py` | 证据线/248c3a42（K06 批次 CU：播放器不认音量设置时该声源音量保持原值补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/spatial_export.py` | 证据线/248c3a42（K06 批次 CU：导出 CLI 抛异常时按失败把原文交给界面补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `desktop/tokens.py` | 证据线/248c3a42（K06 批次 CU：字号令牌解析失败按默认 10pt 补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `mbdsdr_ai/tests/exp_phase58_multisat.py` | 证据线/248c3a42（K06 批次 CU：拉 TLE 失败该星记 FAIL 并继续补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `mbdsdr_ai/tests/test_mobile_server.py` | 证据线/248c3a42（K06 批次 CU：服务未起好 50ms 后重试连接补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `mbdsdr_ai/tests/test_optional_deps.py` | 证据线/248c3a42（K06 批次 CU：依赖导入失败按不可用处理补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `mbdsdr_ai/tests/test_time_basis.py` | 证据线/248c3a42（K06 批次 CU：缺 tzdata 时 DST 用例按跳过补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `scripts/hw_acceptance/ring6_sky_mode.py` | 证据线/248c3a42（K06 批次 CU：skyfield 或星历不可用时月亮参考返 UNVERIFIED 补 debug 日志） | 2026-12-15 20:25 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（K06 批次 CU 后 prose 锚点重定位：constants.py:33→44（符号 format_sample_rate，基准不变）） | 2026-12-15 20:30 | 本笔 |
+| `docs/design-basis.md` | 证据线/248c3a42（K06 批次 CU 后 prose 锚点重定位：tokens.py:401→404（符号 planetarium_strip_w，两处，基准不变）） | 2026-12-15 20:30 | 本笔 |
+| `docs/design_tokens_mapping.md` | 证据线/248c3a42（K06 批次 CU 后 prose 锚点重定位：tokens.py:211→214（字面量 #9A5F33，基准不变）） | 2026-12-15 20:30 | 本笔 |
+| `docs/redundancy-register.md` | 证据线/248c3a42（K06 批次 CU 后 prose 锚点重定位：connect_request_store.py:341→344（符号 fill_payload，基准不变）） | 2026-12-15 20:30 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 批次 CU 台账留痕：现状读数 484/483/32、desktop 剩余面按现树校准、逐批复核段） | 2026-12-15 20:31 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（R8 再检：K17 与 K20 绑定因 CU 触碰 settings_panel 后复跑，记录实测输出） | 2026-12-15 20:33 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（R8 绑定更新：K17 与 K20 段末条验证提交换为 446b4245） | 2026-12-15 20:33 | 本笔 |
+| `tests/test_repro_scripts_scope.py` | 证据线/248c3a42（K06 边界口径机械化：新增 repro 目录护栏（命名/反向 import/不被 pytest 收集三条 + 两处反证）） | 2026-12-15 20:39 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K06 边界口径按现树校准：repro 112 处、core/web 无剩余、护栏落到 tests/test_repro_scripts_scope.py） | 2026-12-15 20:39 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（claims 门：CU 段 desktop 表述按现树改写并补代码四元组（9256afa3）） | 2026-12-15 20:43 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（K07 xfail 说法按现树校准（全仓只剩 test_swallow_guard.py:329 一处），not_verified 段补缺设备原因） | 2026-12-15 20:48 | 本笔 |
+| `mbdsdr_ai/tests/test_sat_links.py` | 证据线/248c3a42（BFO 宁缺勿猜：新增目录来源与条数两条护栏，含无来源注入反证） | 2026-12-15 20:52 | 本笔 |
+| `mbdsdr_ai/tests/test_code_editor_git_rc.py` | 证据线/248c3a42（新增 git 返回码回归（add 失败与非仓库 status 两条反证）） | 2026-12-15 21:05 | 本笔 |
+| `tests/test_silent_override_guard.py` | 证据线/248c3a42（新增静默覆盖门禁（同名定义与 dict 重复键两类，访问器对与分支豁免）） | 2026-12-15 21:17 | 本笔 |
+| `tests/test_audio_device_manager.py` | 证据线/248c3a42（修 FakeSD 同名覆盖导致的递归替身并补一条流替身用例） | 2026-12-15 21:17 | 本笔 |
+| `tests/test_gnss_diag.py` | 证据线/248c3a42（补自动探测无 NMEA 时点名未试候选的用例（含单候选反面断言）） | 2026-12-15 21:25 | 本笔 |
+| `tests/test_rtl_selfcheck_exit_codes.py` | 证据线/248c3a42（新增 rtl_selfcheck 退出码三态与 --branch 契约用例（含两处反证）） | 2026-12-15 21:42 | 本笔 |
+| `tools/hw_selfcheck/test_selfcheck.py` | 证据线/248c3a42（补 --timeout 接线用例（run_cmd 认值 + main 装值，含反证）） | 2026-12-15 22:12 | 本笔 |
+| `tools/hw_selfcheck/README.md` | 证据线/248c3a42（--timeout 说明按实际语义改写为「覆盖每次子进程超时」） | 2026-12-15 22:12 | 本笔 |
+| `tests/test_agent_guidance_policy.py` | 证据线/248c3a42（新增「提示词本体不带观测数字」判据与喂毒反证） | 2026-12-15 22:17 | 本笔 |
+| `scripts/check_help_paths.py` | 证据线/248c3a42（把 rf_sky_view 移出延迟表，恢复闸门扫描（分组名按 PANEL_SECTIONS 核）） | 2026-12-15 22:34 | 本笔 |
+| `tests/test_real_software_wiring.py` | 证据线/248c3a42（用例 docstring 跟随设置页分组口径（天文观测），断言不动） | 2026-12-15 22:34 | 本笔 |
+| `docs/pending-patches/2026-11-11-mainwindow-copy-A6-A7-A10.md` | 证据线/248c3a42（A6 建议的分组名按设置页 PANEL_SECTIONS 口径（天文观测），并补复核说明） | 2026-12-15 22:34 | 本笔 |
+| `scripts/check_help_paths.py` | 证据线/248c3a42（设置路径第三段（项名）按节内行标题核，合写项拆段子串比对） | 2026-12-15 22:45 | 本笔 |
+| `tests/test_help_path_truthfulness.py` | 证据线/248c3a42（项名核验三条反证（错别字/跨组/防空转）） | 2026-12-15 22:46 | 本笔 |
+| `mbdsdr_ai/serial_gnss.py` | 证据线/248c3a42（静默口与重连失败的原因写进 last_error，链路恢复时清掉会自愈项） | 2026-12-15 22:55 | 本笔 |
+| `scripts/gnss_diag.py` | 证据线/248c3a42（无 NMEA 阶段的回执带上读线程自报的静默原因） | 2026-12-15 22:55 | 本笔 |
+| `tests/test_serial_gnss.py` | 证据线/248c3a42（静默口/自愈清理/重连失败三条用例） | 2026-12-15 22:55 | 本笔 |
+| `tests/test_gnss_diag.py` | 证据线/248c3a42（替身补 last_error，钉住回执展示静默原因） | 2026-12-15 22:55 | 本笔 |
+| `tests/test_help_path_truthfulness.py` | 证据线/248c3a42（延迟表自我作废：登记单须在、路径须仍对不上） | 2026-12-15 23:03 | 本笔 |
+| `mbdsdr_ai/serial_gnss.py` | 证据线/248c3a42（rx_bytes 累计原始字节（跨重连不清零），只供诊断分两种成因） | 2026-12-15 23:09 | 本笔 |
+| `scripts/gnss_diag.py` | 证据线/248c3a42（无 NMEA 时按本窗口字节数分「没东西在发」与「波特率不对」） | 2026-12-15 23:09 | 本笔 |
+| `tests/test_serial_gnss.py` | 证据线/248c3a42（垃圾字节仍计数且不冒充定位） | 2026-12-15 23:09 | 本笔 |
+| `tests/test_gnss_diag.py` | 证据线/248c3a42（零字节/有字节两种回执措辞） | 2026-12-15 23:09 | 本笔 |
+| `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（枚举三入口加 notes 出参：空表带上「后端不可用」的原因） | 2026-12-15 23:23 | 本笔 |
+| `mbdsdr_ai/agent.py` | 证据线/248c3a42（能力探测：有原因且零设备一律 unknown，不替用户断言没有 SDR） | 2026-12-15 23:24 | 本笔 |
+| `tests/test_capability_probe.py` | 证据线/248c3a42（notes→unknown / 无 notes→missing 分档，含两后端原因用例） | 2026-12-15 23:24 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L40 四元组重定位 agent.py 4458→4469（基准 81490f3e 不变）） | 2026-12-15 23:27 | 本笔 |
+| `tools/hw_selfcheck/selfcheck.py` | 证据线/248c3a42（GNSS 无 NMEA 按字节数分「零字节」与「有字节无语句」两种原因） | 2026-12-15 23:33 | 本笔 |
+| `tools/hw_selfcheck/test_selfcheck.py` | 证据线/248c3a42（两条原因分档纯函数用例） | 2026-12-15 23:33 | 本笔 |
+| `mbdsdr_ai/sdr_backend.py` | 证据线/248c3a42（PlutoSDR.enumerate 加 notes：无 libiio 记原因，有 libiio 无设备不记） | 2026-12-16 00:15 | 本笔 |
+| `tests/test_plutosdr_backend.py` | 证据线/248c3a42（有/无 libiio 两种空表原因用例） | 2026-12-16 00:15 | 本笔 |
+| `tests/test_soapysdr_backend.py` | 证据线/248c3a42（notes 跨后端透传用例） | 2026-12-16 00:15 | 本笔 |
+| `mbdsdr_ai/device_manager.py` | 证据线/248c3a42（list_devices 加 notes 出参：SoapySDR/RTL 不可用原因带出） | 2026-12-16 00:24 | 本笔 |
+| `scripts/sdr_diag.py` | 证据线/248c3a42（第 1 段回执追加「后端说明」，空表不再只说没发现） | 2026-12-16 00:24 | 本笔 |
+| `tests/test_device_manager.py` | 证据线/248c3a42（notes 收集用例 + 替身签名跟随） | 2026-12-16 00:24 | 本笔 |
+| `tests/test_sdr_diag.py` | 证据线/248c3a42（后端说明回执与纯函数用例） | 2026-12-16 00:24 | 本笔 |
+| `tests/test_wfm_stereo_deemph.py` | 证据线/248c3a42（枚举替身接受 notes 出参） | 2026-12-16 00:24 | 本笔 |
+| `mbdsdr_ai/runtime_sources.py` | 证据线/248c3a42（GNSS 快照新增 port_error（串口/重连原因，缺省 null）） | 2026-12-16 00:41 | 本笔 |
+| `desktop/status_panel.py` | 证据线/248c3a42（未连接细分「串口开着但没数据」，原因放 tooltip） | 2026-12-16 00:41 | 本笔 |
+| `mbdsdr_ai/device_gateway.py` | 证据线/248c3a42（状态信封放行 port_error） | 2026-12-16 00:41 | 本笔 |
+| `docs/network-layer.md` | 证据线/248c3a42（补 port_error 字段口径（缺省不写）） | 2026-12-16 00:41 | 本笔 |
+| `tests/test_runtime_sources.py` | 证据线/248c3a42（port_error 进快照/缺省 null 用例） | 2026-12-16 00:41 | 本笔 |
+| `tests/test_status_panel_gnss_antenna.py` | 证据线/248c3a42（未连接细分与 tooltip 三条用例（接管超时旧 claim）） | 2026-12-16 00:41 | 本笔 |
+| `tests/test_device_gateway.py` | 证据线/248c3a42（port_error 透传用例） | 2026-12-16 00:41 | 本笔 |
+| `mbdsdr_ai/link_status_text.py` | 证据线/248c3a42（第197轮：gnss_status_line 未连接时追加 port_error（先结论后原因），_reconnect_segment 展示 last_error 并截断到 80 字符） | 2026-12-16 00:47 | 本笔 |
+| `tests/test_link_status_text.py` | 证据线/248c3a42（第197轮：5 条用例钉住未连接时带 port_error、已连接不贴旧错、last_error 单独可报且长原因截断） | 2026-12-16 00:47 | 本笔 |
+| `mobile/lib/services/device_gateway_status_controller.dart` | 证据线/248c3a42（第198轮：手机摘要用 port_error 细分「口开着没数据」，紧凑行只给短句、明细带原因原文） | 2026-12-16 00:55 | 本笔 |
+| `mobile/lib/l10n/{app_zh,app_en,app_ja}.arb` | 证据线/248c3a42（第198轮：新增 settingsGatewayGnssPortOpenNoData 三语条目，配合手机摘要细分） | 2026-12-16 00:55 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（第198轮：新增 1 条用例，钉住口开着没数据与真没连分开说、已连接不贴旧原因） | 2026-12-16 00:55 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（第199轮：头显状态摘要读 gnss.port_error 细分「口开着没数据」，SDR 重连带 reconnect.last_error 并截断） | 2026-12-16 01:02 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（第199轮：两条用例钉住 port_error 与 reconnect.last_error 的头显口径（含截断与先后顺序）） | 2026-12-16 01:02 | 本笔 |
+| `docs/network-layer.md` | 证据线/248c3a42（第200轮：补 sdr.reconnect.last_error 语义与 port_error 四处客户端实现口径） | 2026-12-16 01:06 | 本笔 |
+| `mobile/lib/services/device_gateway_status_controller.dart` | 证据线/248c3a42（第201轮：SDR 重连有 stopped_reason 时说停与原因，last_error 展示并截断到 80 字符） | 2026-12-16 01:14 | 本笔 |
+| `mobile/lib/l10n/{app_zh,app_en,app_ja}.arb` | 证据线/248c3a42（第201轮：新增 settingsGatewaySdrReconnectStopped 与 settingsGatewaySdrLastError 三语条目） | 2026-12-16 01:14 | 本笔 |
+| `mobile/test/settings_page_gateway_test.dart` | 证据线/248c3a42（第201轮：新增 SDR 重连用例并同步三条含 last_error 的摘要期望） | 2026-12-16 01:14 | 本笔 |
+| `tests/test_desktop_device_gateway_dialog.py` | 证据线/248c3a42（第202轮：新增用例钉住对话框两条链路线转述 port_error 与 reconnect.last_error（先结论后原因）） | 2026-12-16 01:19 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（第204轮：两条用例补 hardwareSummary（HUD 硬件行）入口断言，原因两处入口都要有） | 2026-12-16 01:24 | 本笔 |
+| `mobile/lib/{gnss/usb_gnss_controller,widgets/usb_gnss_status_line}.dart` | 证据线/248c3a42（第209轮：5 s 无字节即报「串口开着但没数据」，收到字节/换会话/停止即撤；状态行照此细分） | 2026-12-16 01:39 | 本笔 |
+| `mobile/test/{usb_gnss_controller,usb_gnss_status_line}_test.dart` | 证据线/248c3a42（第209轮：新增 3 条用例（窗口未到不下结论、收到字节撤销、状态行文案）） | 2026-12-16 01:39 | 本笔 |
+| `desktop/constellation_panel.py` | 证据线/248c3a42（第210轮：星座图状态行与空态按 port_error 细分「串口开着但没数据」，有真 GSV 时不占位） | 2026-12-16 01:52 | 本笔 |
+| `desktop/main_window.py` | 证据线/248c3a42（第210轮：1s 轮询把 reader.last_error 作为 port_error 传给星座图） | 2026-12-16 01:52 | 本笔 |
+| `docs/tooltip-dynamic-baseline.json` | 证据线/248c3a42（第210轮：登记 status_panel 的 port_error 透传 tooltip（第196轮遗漏），并更新 constellation 表达式） | 2026-12-16 01:52 | 本笔 |
+| `tests/{test_ui_vfo_constellation,test_tooltip_dynamic_runtime}.py` | 证据线/248c3a42（第210轮：星座图细分用例 + 状态面板 port_error tooltip 运行时兜底用例） | 2026-12-16 01:52 | 本笔 |
+| `docs/known-red-register.md` | 证据线/248c3a42（第211轮：两条绑定 test_tooltip_dynamic_runtime 的条目按 R8 复跑并换绑到 94462cf4） | 2026-12-16 01:56 | 本笔 |
+| `docs/network-layer.md` | 证据线/248c3a42（第212轮：port_error 客户端口径由四处改五处（补主界面星座图，附状态行与 tooltip）） | 2026-12-16 01:58 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（第213轮：sdr_get_gps 在未连接时带出 port_error，且不再被 mgr 空态覆盖） | 2026-12-16 02:05 | 本笔 |
+| `tests/test_sdr_get_gps_runtime.py` | 证据线/248c3a42（第213轮：新增两条用例（原因进模型文案、空白原因退回旧口径）） | 2026-12-16 02:05 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（第214轮：sdr_list_devices 透传 Enumerate notes，空表且有原因给 success=False） | 2026-12-16 02:13 | 本笔 |
+| `tests/test_sdr_list_devices_notes.py` | 证据线/248c3a42（第214轮：新增 4 条用例钉住查不了/没有设备/正常/老替身四种形态） | 2026-12-16 02:13 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（sdr_status 无活跃设备时带出 last_connect_notice/last_conflict 原因，未连接时连接行带 status.error） | 2026-12-16 02:23 | 本笔 |
+| `tests/test_sdr_status_absent_reason.py` | 证据线/248c3a42（钉住 sdr_status 无设备时的原因透传与未连接 status.error 展示） | 2026-12-16 02:23 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L52 四元组坐标随 sdr_tools 插入重定位到 HEAD 现行行号） | 2026-12-16 02:23 | 本笔 |
+| `spatial/app/src/main/java/com/mbdsdr/spatial/net/GatewayController.kt` | 证据线/248c3a42（头显 SDR 摘要：stopped_reason 非空时写「重连已停（原因）」，不再报第 N 次/N s 后） | 2026-12-16 02:29 | 本笔 |
+| `spatial/app/src/test/java/com/mbdsdr/spatial/GatewayControllerTest.kt` | 证据线/248c3a42（新增 statusSummarySaysStoppedInsteadOfStillRetrying（含 HUD 行与空白原因反例）） | 2026-12-16 02:29 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（sdr_get_gps 已连接等定位时把 antenna open/short 一起交给模型） | 2026-12-16 02:35 | 本笔 |
+| `tests/test_sdr_get_gps_runtime.py` | 证据线/248c3a42（新增天线故障随「搜索中」一起报的用例（含 ok 不占位）） | 2026-12-16 02:35 | 本笔 |
+| `desktop/status_panel.py` | 证据线/248c3a42（面板「等待定位」时把 antenna open/short 一起写进 GPS 行并转 warning 色） | 2026-12-16 02:42 | 本笔 |
+| `tests/test_status_panel_gnss_antenna.py` | 证据线/248c3a42（新增等待定位×天线开/短告警与 ok 不占位用例；坐标用例改用 unknown 隔离） | 2026-12-16 02:42 | 本笔 |
+| `mbdsdr_ai/link_status_text.py` | 证据线/248c3a42（一句话版「已停流」后补 last_read_reason（空原因不补冒号）） | 2026-12-16 02:47 | 本笔 |
+| `tests/test_link_status_text.py` | 证据线/248c3a42（新增停流原因透传用例与无原因不补冒号断言） | 2026-12-16 02:47 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（sdr_status 增加链路健康行（link_state/error_category/last_data_age_s），stale 不再报成正常） | 2026-12-16 02:53 | 本笔 |
+| `tests/test_sdr_status_link_health.py` | 证据线/248c3a42（钉住链路健康行：stale/年龄/时钟回拨/未知态/仅错误类） | 2026-12-16 02:53 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（两处 sdr_tools 行号对齐实际字面量（6047/6132→6954/7039）） | 2026-12-16 02:53 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L52 四元组坐标 5125→5164（随链路健康插入）） | 2026-12-16 02:53 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（频谱分析/读频的无设备文案带 last_connect_notice/last_conflict 原因（_no_device_text）） | 2026-12-16 02:58 | 本笔 |
+| `tests/test_sdr_no_device_reason.py` | 证据线/248c3a42（钉住无设备原因透传与无原因朴素提示） | 2026-12-16 02:58 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L52 坐标 5164→5179（随 _no_device_text 插入）） | 2026-12-16 02:58 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（两处 sdr_tools 行号 6954/7039→6969/7054） | 2026-12-16 02:58 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（频谱截图/找信号/中心偏移/文本频谱与录音入口改用 _no_device_text（带原因）） | 2026-12-16 03:03 | 本笔 |
+| `tests/test_sdr_no_device_reason.py` | 证据线/248c3a42（新增频谱族参数化用例与录音入口用例） | 2026-12-16 03:03 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（分析/解码族（ADS-B/RDS/识别/跳频/测量/AI 扫频/找中心/校正/解调）无设备文案带原因） | 2026-12-16 03:08 | 本笔 |
+| `tests/test_sdr_no_device_reason.py` | 证据线/248c3a42（新增分析族与处理族参数化用例、解码工具失败信封用例） | 2026-12-16 03:08 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L52 坐标 5179→5181（解码工具失败信封多一行）） | 2026-12-16 03:12 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（两处 sdr_tools 行号 6969/7054→6971/7056） | 2026-12-16 03:12 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（NOAA APT/WFM 立体声/收听 FM 的未连接文案带原因；顺手修「，。」悬空标点） | 2026-12-16 03:16 | 本笔 |
+| `tests/test_sdr_no_device_reason.py` | 证据线/248c3a42（新增离线提示与原因并存、收听 FM 无悬空标点用例） | 2026-12-16 03:16 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L52 坐标 5181→5184） | 2026-12-16 03:16 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（两处 sdr_tools 行号 6971/7056→6974/7059） | 2026-12-16 03:16 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（sdr_get_imu：无通道写「不可用（未接入驱动，不等于设备没有 IMU）」，空读数写「无数据」，描述不再承诺 BMI260） | 2026-12-16 03:22 | 本笔 |
+| `tests/test_sdr_get_imu_honesty.py` | 证据线/248c3a42（钉住无通道/无数据/读取失败/真实读数四态） | 2026-12-16 03:22 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（两处 sdr_tools 行号 6974/7059→6976/7061） | 2026-12-16 03:22 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（sdr_status 频率行注来源（request/readback），新增采样率/带宽切换瞬态行） | 2026-12-16 03:28 | 本笔 |
+| `tests/test_sdr_status_frequency_source.py` | 证据线/248c3a42（钉住频率来源注记与切换进行中/失败/idle 不占位） | 2026-12-16 03:28 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L52 坐标 5184→5216） | 2026-12-16 03:28 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（两处 sdr_tools 行号 6976/7061→7008/7093） | 2026-12-16 03:28 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（sdr_status 新增数据质量行（丢弃样点/欠读/缓冲水位），全零不占位） | 2026-12-16 03:34 | 本笔 |
+| `tests/test_sdr_status_data_quality.py` | 证据线/248c3a42（钉住丢样/欠读/缓冲三态与干净态不占位） | 2026-12-16 03:34 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L52 坐标 5216→5245） | 2026-12-16 03:34 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（两处 sdr_tools 行号 7008/7093→7037/7122） | 2026-12-16 03:34 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（sdr_status 增「设备: 名字（id）」行，取不到就不出该行） | 2026-12-16 03:38 | 本笔 |
+| `tests/test_sdr_status_device_identity.py` | 证据线/248c3a42（钉住设备身份四种情形（全名/仅名/仅 id/无或抛错）） | 2026-12-16 03:38 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L52 坐标 5245→5270） | 2026-12-16 03:38 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（两处 sdr_tools 行号 7037/7122→7062/7147） | 2026-12-16 03:38 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 证据线/248c3a42（sdr_status 兑现温度：仅正有限值输出，0/None/NaN 不出行） | 2026-12-16 03:42 | 本笔 |
+| `tests/test_sdr_status_temperature.py` | 证据线/248c3a42（钉住温度输出与不伪造 0.0 三种输入） | 2026-12-16 03:42 | 本笔 |
+| `docs/limitations-register.md` | 证据线/248c3a42（L52 坐标 5270→5276） | 2026-12-16 03:42 | 本笔 |
+| `docs/parameter-unification.md` | 证据线/248c3a42（两处 sdr_tools 行号 7062/7147→7068/7153） | 2026-12-16 03:42 | 本笔 |
+| `tests/test_sdr_record_stop_honest.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 05:15 | 本笔 |
+| `tests/test_vfo_failure_reason.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 05:23 | 本笔 |
+| `tests/test_recordings_list_sidecar_keys.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 05:28 | 本笔 |
+| `tests/test_recording_failure_reason.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 05:35 | 本笔 |
+| `mbdsdr_ai/sdr_status.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 05:35 | 本笔 |
+| `tests/test_analyze_recording_sidecar_keys.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 05:43 | 本笔 |
+| `tests/test_open_iq_file_param_source.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 05:49 | 本笔 |
+| `tests/test_status_file_source_notes.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 05:53 | 本笔 |
+| `tests/test_status_panel_file_source.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 05:58 | 本笔 |
+| `tests/test_get_frequency_source_note.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 06:04 | 本笔 |
+| `tests/test_status_panel_provenance.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 06:09 | 本笔 |
+| `tests/test_gnss_fix_quality_surface.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 06:15 | 本笔 |
+| `tests/test_gnss_rmc_parser_honesty.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 06:21 | 本笔 |
+| `tests/test_gnss_snapshot_reading_fields.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 06:32 | 本笔 |
+| `tests/test_gnss_fix_dimension.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 06:47 | 本笔 |
+| `tests/test_sky_view_fix_dimension_text.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 06:59 | 本笔 |
+| `docs/prototype-gap.md` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 06:59 | 本笔 |
+| `tests/test_constellation_panel_gnss_used_honesty.py` | 证据线/248c3a42（§6.1 补登记（pre-commit ④ 拦截）） | 2026-12-16 07:07 | 本笔 |
 | `spatial/app/src/main/java/com/mbdsdr/spatial/Main.kt` | 冲刺线/6fc90c2d（参赛冲刺：演示路径 P0/P1 修复（控制台入口/收尾手随/星表竞态/站址文案/文案快修）） | 2026-12-16 18:36 | 本笔 |
 | `spatial/app/src/main/res/values/strings.xml` | 冲刺线/6fc90c2d（参赛冲刺：站址/听见/按钮文案快修） | 2026-12-16 18:36 | 本笔 |
 | `spatial/app/src/main/res/drawable/ic_launcher_foreground.xml` | 冲刺线/6fc90c2d（参赛冲刺：图标注释名称统一回 MBDSDR） | 2026-12-16 18:36 | 本笔 |
@@ -6706,7 +7771,7 @@ HEAD `2f83f482` 实测：白名单 103 行，`test_waivers_are_not_stale` 红 **
 |---|---|---|
 | P1 回放读盘移后台（`_replay_recording` 仍冻 GUI 4.9 s） | 操作逻辑线（`desktop/main_window.py` 持有中） | `docs/pending-patches/2026-11-06-handoff-p1-replay-main-window.md` |
 | P2-C `control_panel` 未连接增益标「—」 | 设置架构线（该文件工作树有在途改动） | `docs/pending-patches/2026-11-06-handoff-p2c-control-panel-gain.md` |
-| test_ui_wiring_audit 4 条基线红 + 1 条连带红 | 已修 4 条 — `86fdbd0b` — `tests/test_ui_wiring_audit.py:73` — `mw_window`（基准 `86fdbd0b`）（**测试侧**，改断言/白名单/接线判定，产品代码未动；详见 §7.3.1 A，复跑 `pytest tests/test_ui_wiring_audit.py`）；#5 留给 P2-C | `docs/pending-patches/2026-11-06-baseline-red-owners.md` |
+| test_ui_wiring_audit 4 条基线红 + 1 条连带红 | 已修 4 条 — `86fdbd0b` — `tests/test_ui_wiring_audit.py:76` — `mw_window`（基准 `86fdbd0b`）（**测试侧**，改断言/白名单/接线判定，产品代码未动；详见 §7.3.1 A，复跑 `pytest tests/test_ui_wiring_audit.py`）；#5 留给 P2-C | `docs/pending-patches/2026-11-06-baseline-red-owners.md` |
 
 其余待落库项（P2-A/B/D/E、P3）仍在
 `docs/pending-patches/2026-11-06-ux-basis-main-window.md`，每条附反证用例。
@@ -8438,7 +9503,7 @@ A10 → 已达标（`pytest tests/test_sky_dso_layer.py -q` → 34 passed）。
 赤道网格是可选层，开启时 8.4 ms 来自 18 条 `Qt.DotLine` 点线描边（不是 Python
 投影），合并路径会改变交叉点叠加观感，本批不动。
 
-**热力图真 bug（已修；复跑 `pytest tests/test_sky_layer_toggles.py -q -k heatmap` → `2 passed`）**〔证：`30f62a49` — `desktop/rf_sky_view.py:5686` — `self._draw_heatmap(painter)`（基准 `30f62a49`）〕：`_draw_heatmap` 此前只在类里定义，`paintEvent`
+**热力图真 bug（已修；复跑 `pytest tests/test_sky_layer_toggles.py -q -k heatmap` → `2 passed`）**〔证：`30f62a49` — `desktop/rf_sky_view.py:5790` — `self._draw_heatmap(painter)`（基准 `30f62a49`）〕：`_draw_heatmap` 此前只在类里定义，`paintEvent`
 从未调用——外部 `set_heatmap(cells)` 只设了 `_show_heatmap` 标志，画面永远
 空白，与「喂入真实扫描数据即绘制」的文档承诺不一致。现在 `paintEvent` 在
 网格/轨迹之后、天体层之前按 `_show_heatmap` 调用，并补 `_on_screen(pos, 15.0)`
@@ -8451,7 +9516,7 @@ A10 → 已达标（`pytest tests/test_sky_dso_layer.py -q` → 34 passed）。
 
 **文档一致性回填**（按「文档与实现不一致按 bug 处理」）：
 - `limitations-register.md` L26 旧写「视图只实现前 4 类 DSO 符号、新增两类落 fallback」
-  → 实际 6 类全有独立符号（`_draw_dso_glyph`，`tests/test_sky_dso_layer.py` 34 条），已改正〔证：`81afba7e` — `desktop/rf_sky_view.py:6801` — `def _draw_dso_glyph`（基准 `81afba7e`）〕；
+  → 实际 6 类全有独立符号（`_draw_dso_glyph`，`tests/test_sky_dso_layer.py` 34 条），已改正〔证：`81afba7e` — `desktop/rf_sky_view.py:6912` — `def _draw_dso_glyph`（基准 `81afba7e`）〕；
 - L34 旧写「后端快照没有 sunlit 字段、待后端」→ 实际已接通：
   `orbit._state_from_satrec` 输出 `sunlit/sunlit_status/illumination_model/
   boundary_uncertainty_s`，`SatelliteTracker` 四字段透传（`rf_sky_view.py:9802-9806`）。
@@ -8515,7 +9580,7 @@ description 里没有「距离 X km」）时发现两处把「未知」写成了
   `发射机库/下次过境` 为中文），属有意混排。
 
 **B. 距离改读字段（真缺陷，本轮修）**：信息卡的距离此前**只**能从
-`description` 文本正则抠（`_parse_distance_km`）。这与径向速度已修过的毛病〔证：`36d31748` — `desktop/rf_sky_view.py:1488` — `def format_distance_km`（基准 `36d31748`）〕（本项复跑 `pytest tests/test_sky_readouts.py -q` → `70 passed`）
+`description` 文本正则抠（`_parse_distance_km`）。这与径向速度已修过的毛病〔证：`36d31748` — `desktop/rf_sky_view.py:1468` — `def format_distance_km`（基准 `36d31748`）〕（本项复跑 `pytest tests/test_sky_readouts.py -q` → `70 passed`）
 同源——文案一变，卡片就静默退回「—」，且在解析失败时毫无提示。现按
 `range_rate_kms` 相同口径落字段：
 - `SkyObject` 新增 `range_km`（sgp4 原值，`None` = 未提供）；
@@ -10070,7 +11135,7 @@ RTL-SDR 的 USB 句柄。
 里标「该加」的 5 项）——Q1 通知条（`desktop/notification_bar.py`）、Q3 面板工厂
 （`PanelSpec.factory`）、D2 解调锁状态（`lrpt_modem.py` 双阈值迟滞）、T1 过境
 极坐标（`sat_track_panel.PolarPassPlot`）、P1 rtl_433 协议字段/统计
-（`rtl433_decoder.DeviceDecoder.fields/disabled/stats`）**都已落地**〔证：`6685cd72` — `desktop/panel_registry.py:39` — `class PanelSpec`〕，没有需要
+（`rtl433_decoder.DeviceDecoder.fields/disabled/stats`）**都已落地**〔证：`6685cd72` — `desktop/panel_registry.py:42` — `class PanelSpec`〕，没有需要
 重做的项。其余三项逐条证据：
 - D2 解调锁状态：〔证：`47427fd0` — `mbdsdr_ai/lrpt_modem.py:324` — `locked_once`〕
 - T1 过境极坐标：〔证：`651eafeb` — `desktop/sat_track_panel.py:113` — `class PolarPassPlot`〕
@@ -16679,7 +17744,7 @@ CLI 网关没有时间引擎时只能显示 wall_clock；天球算星仍用包�
 - headset `assembleDebug --offline` + `testDebugUnitTest` →
   **511 用例 / 0 失败 / 1 跳过**。
 
-**边界**：阶段只看轨迹首尾时间，不判断仰角是否已落地平线〔证：40a7e08e — spatial/README.md:155 — `不拿夹在端点的位置假装还在飞`（基准 `93296328`）〕（那交给
+**边界**：阶段只看轨迹首尾时间，不判断仰角是否已落地平线〔证：40a7e08e — spatial/README.md:203 — `不拿夹在端点的位置假装还在飞`（基准 `93296328`）〕（那交给
 `visiblePoint`）；HUD 文案与真机点按未目验；`/passes` 仍是手动刷新，
 结束后不会自动拉新列表。
 ## 354. SDR 峰值跳过中心 DC 伪峰（2026-11-29）

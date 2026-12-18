@@ -19,12 +19,15 @@
   * 整文件级：`MBDSDR_PARAM_LEDGER=<临时副本>` 指向「删掉 **2.16**」的副本，
     主用例必须红（生产文件不动）。
 """
+import logging
 import os
 import re
 import subprocess
 import sys
 from decimal import Decimal
 from pathlib import Path
+
+_log = logging.getLogger(__name__)
 
 _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT))
@@ -232,7 +235,8 @@ def _head_text(rel_path: str) -> str:
             cwd=str(_ROOT), capture_output=True, text=True,
             encoding="utf-8", check=True)
         return proc.stdout
-    except Exception:  # noqa: BLE001 - 任何 git 不可用都退回磁盘
+    except Exception as exc:  # noqa: BLE001 - 任何 git 不可用都退回磁盘
+        _log.debug("git show 取 %s 失败，退回磁盘文件: %s", rel_path, exc)
         return (_ROOT / rel_path).read_text(encoding="utf-8")
 
 

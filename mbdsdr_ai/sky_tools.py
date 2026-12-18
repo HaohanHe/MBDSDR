@@ -42,9 +42,12 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import time
 from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 from .tool_results import ToolResult
 
@@ -164,7 +167,8 @@ def _current_jd(agent) -> float:
     try:
         eng = get_time_engine()
         return float(eng.tick())
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 时间引擎不可用时退墙钟
+        logger.debug("时间引擎不可用，退墙钟 JD: %s", e)
         return utc_to_jd(_dt.datetime.now(_dt.timezone.utc))
 
 
@@ -209,7 +213,8 @@ def _moon_sample_at(lat: float, lon: float, jd: float):
             "at": when.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "source": f"local_ephemeris:{pos.backend}",
         }
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 月球采样失败按缺失返回
+        logger.debug("月球采样失败，按缺失返回: %s", e)
         return None
 
 
@@ -404,8 +409,9 @@ def _asterism_of_hip(agent) -> Dict[int, List[str]]:
         out[hip] = seen
     try:
         agent._sky_hip_to_asterism = out
-    except Exception:
-        pass
+    except Exception as e:
+        # 索引缓存挂到 agent 上失败只影响复用，本次返回值仍然可用
+        logger.debug("星官索引缓存附加到 agent 失败（不影响本次返回）: %s", e)
     return out
 
 
@@ -508,7 +514,8 @@ def build_panorama(lat: float, lon: float, *, jd: float,
     showers = report.get("meteor_showers") or {}
     try:
         at_utc = jd_to_utc(jd).strftime("%Y-%m-%dT%H:%M:%SZ")
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 时刻格式化失败留空并留痕
+        logger.debug("jd_to_utc 失败，at_utc 留空: %s", e)
         at_utc = ""
 
     return {
@@ -840,7 +847,8 @@ def register_sky_tools(agent) -> None:
                 if hit_hip is not None:
                     row_idx = index.by_hip(hit_hip)
                     matched_by = "中文星名"
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 中文星名匹配失败按未命中
+                logger.debug("中文星名匹配失败，按未命中处理: %s", e)
                 row_idx = None
 
         if row_idx is None:
@@ -865,7 +873,8 @@ def register_sky_tools(agent) -> None:
                     # 直接塞进 dict 会让工具结果无法序列化（实测 TypeError）。
                     zh = rec.zh_name or ""
                     zh_alt = list(rec.alt_names or ())[:4]
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 星官名查询失败则 zh 留空
+                logger.debug("星官名查询失败，zh 留空: %s", e)
                 zh = ""
 
         return {
@@ -1213,7 +1222,8 @@ def register_sky_tools(agent) -> None:
             from .new_spacetime import get_time_engine
             get_time_engine()
             time_source = "time_engine"
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 无时间引擎则按墙钟标注
+            logger.debug("时间引擎不可用，time_source 记 wall_clock: %s", e)
             time_source = "wall_clock"
         return build_panorama(
             float(lat), float(lon), jd=jd,
@@ -1542,7 +1552,10 @@ def register_sky_tools(agent) -> None:
                              f"{len(objects)} 条），没有不等于天上没有"),
                 }
         else:
-            raise ValueError("请给 name（名称/编号）或 az_deg + alt_deg（天区）")
+            # 空入参是**参数缺失**，不是内部错误：回失败信封，别抛异常
+            # （2026-12-11 模糊实测：empty_args 被兜成 exception:ValueError）。
+            return _failure("bad_param",
+                            "请给 name（名称/编号）或 az_deg + alt_deg（天区）")
 
         listed = []
         for o in hits[:12]:

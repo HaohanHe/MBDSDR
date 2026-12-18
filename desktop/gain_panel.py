@@ -17,6 +17,7 @@ MBDSDR 分段增益面板（desktop/gain_panel.py）
 """
 from __future__ import annotations
 
+import logging
 import math
 from typing import Optional, Dict
 
@@ -28,10 +29,13 @@ from PySide6.QtWidgets import (
 
 from tokens import tokens; from themes import qss_font_size
 
+logger = logging.getLogger(__name__)
+
 try:  # pragma: no cover
     from mbdsdr_ai.gain_staging import GainStager
     _GAIN_OK = True
-except Exception:  # noqa: BLE001
+except Exception as exc:  # noqa: BLE001
+    logger.debug("增益分级模块不可用，面板按「无回读能力」降级: %s", exc)
     GainStager = None  # type: ignore
     _GAIN_OK = False
 
@@ -168,8 +172,8 @@ class GainPanel(QWidget):
                                getattr(stager, "channel", 0), info.elem_name)
                 if value is not None and math.isfinite(float(value)):
                     return float(value)
-        except Exception:  # noqa: BLE001 - 无回读能力的设备一律视为「未知」
-            pass
+        except Exception as exc:  # noqa: BLE001 - 无回读能力的设备一律视为「未知」
+            logger.debug("增益回读失败（%s），按未知呈现: %s", logical, exc)
         return None
 
     def _mark_stage_failed(self, logical: str, requested: float,
@@ -197,8 +201,9 @@ class GainPanel(QWidget):
             info = self._stager.stage_info(logical)
             if info is not None and info.current_db is not None:
                 actual = float(info.current_db)
-        except Exception:  # noqa: BLE001 - 无 stage_info 的测试桩用请求值
-            pass
+        except Exception as exc:  # noqa: BLE001 - 无 stage_info 的测试桩用请求值
+            logger.debug("stage_info 读取失败（%s），按请求值标注: %s",
+                         logical, exc)
         self._applied[logical] = actual
         if sl is None:
             return
@@ -270,7 +275,8 @@ class GainPanel(QWidget):
                         bool(info.get("supported", False)),
                     )
                     sl.set_value(float(info.get("current_db", 0.0)))
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("分级信息读取失败，三档全部标为不支持: %s", exc)
                 self._stager = None
                 for sl in (self.lna, self.mixer, self.vga):
                     sl.setup_stage("", 0.0, 0.0, False)
@@ -334,6 +340,7 @@ class GainPanel(QWidget):
             if sl._supported:
                 try:
                     total += float(sl.slider.value()) + sl._min
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("总增益累加失败（%s），该档按 0 计: %s",
+                                 getattr(sl, "logical", "?"), exc)
         self.total_label.setText(f"总增益: {total:.1f} dB")

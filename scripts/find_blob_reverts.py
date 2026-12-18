@@ -22,6 +22,12 @@ reflog 发现不了的回退：
 只看已入库历史的 blob 三角关系，因此能发现「reset 台账」永远查不到的
 这一类。
 
+**已定性事件表**（`--allowlist`，默认 `docs/blob-revert-allowlist.json`）：
+判据只看 blob，分不出「丢改动」与「两次合法的行号重定位恰好把文件还原成旧
+字节」。放行表按 (path, source, undone, restore) **三哈希全等**登记这种事件，
+命中时打印 ``ALLOWED`` 而不是 ``REVERT``，不影响退出码；表是精确三元组而不是
+路径白名单，同一路径的新回退照样红。
+
 用法：
   python scripts/find_blob_reverts.py --rev-range 448d465f~1..4132d46f
   python scripts/find_blob_reverts.py --rev-range HEAD~80..HEAD
@@ -40,6 +46,14 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 REPO = Path(__file__).resolve().parents[1]
+
+#: 已定性事件表：三哈希全等才放行（打印 ALLOWED，不计入命中）。
+#: 为什么需要它：判据只看 blob 三角，分不出「丢改动」与「两次合法的行号重定位
+#: 恰好把文件还原成旧字节」。2026-12-12 的 `b2d21c9c`→`03d1fd48` 就是后者：
+#: `rf_sky_view.py` 中间插了 5 行，两笔各自把同一引用挪到当时的真实行号，
+#: 第一次 3006→3001、第二次 3001→3006，文件于是与更早的版本逐字节相同。
+#: 表是精确三元组而非「路径白名单」——同路径的新回退照样红。
+DEFAULT_ALLOWLIST = REPO / "docs" / "blob-revert-allowlist.json"
 
 # 共享文档是「陈旧 index 写回」的高发区：多线并发编辑，最容易整段回退。
 DEFAULT_PATHS = (
@@ -112,6 +126,35 @@ def find_hits(rev_range: str, paths: List[str]) -> List[Dict[str, str]]:
     return hits
 
 
+def _load_allowlist(path: Optional[Path]) -> List[Dict[str, str]]:
+    """读已定性事件表；文件缺失 = 空表（不放行任何命中）。
+
+    形状不合法（不是对象/entries 不是数组/条目缺键）一律抛错，不静默放行：
+    放行表本身出错时，宁可让扫描器失败，也不能把「读不懂」当成「允许」。
+    """
+    if path is None or not path.exists():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
+        raise ValueError(f"放行表结构不合法（缺 entries 数组）：{path}")
+    out: List[Dict[str, str]] = []
+    for i, entry in enumerate(data["entries"]):
+        if not isinstance(entry, dict):
+            raise ValueError(f"放行表第 {i + 1} 条不是对象：{path}")
+        keys = ("path", "source_commit", "undone_commit", "restore_commit")
+        missing = [k for k in keys if not str(entry.get(k) or "").strip()]
+        if missing:
+            raise ValueError(
+                f"放行表第 {i + 1} 条缺键 {missing}：{path}（必须三哈希精确匹配，"
+                "不接受按路径放行）")
+        out.append({k: str(entry[k]).strip() for k in keys})
+    return out
+
+
+def _allow_key(path: str, source: str, undone: str, restore: str) -> tuple:
+    return (path, source, undone, restore)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="按 blob 判据扫描写回旧 blob 型回退")
     parser.add_argument(
@@ -126,27 +169,58 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="要扫描的路径（默认 6 个共享文档）",
     )
     parser.add_argument("--json", action="store_true", help="输出机器可读 JSON")
+    parser.add_argument(
+        "--allowlist",
+        default=str(DEFAULT_ALLOWLIST),
+        help="已定性事件表（JSON）；默认 docs/blob-revert-allowlist.json，"
+             "传空串表示不使用",
+    )
     args = parser.parse_args(argv)
 
     try:
         hits = find_hits(args.rev_range, list(args.paths))
-    except SystemExit as exc:
+        allow_entries = _load_allowlist(
+            Path(args.allowlist) if args.allowlist else None)
+    except (SystemExit, ValueError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
 
+    allowed_keys = {_allow_key(e["path"], e["source_commit"],
+                               e["undone_commit"], e["restore_commit"])
+                    for e in allow_entries}
+    allowed = [h for h in hits if _allow_key(
+        h["path"], h["source_commit"], h["undone_commit"],
+        h["restore_commit"]) in allowed_keys]
+    real = [h for h in hits if h not in allowed]
+    used = {_allow_key(h["path"], h["source_commit"], h["undone_commit"],
+                       h["restore_commit"]) for h in allowed}
+    stale = [e for e in allow_entries
+             if _allow_key(e["path"], e["source_commit"], e["undone_commit"],
+                           e["restore_commit"]) not in used]
+
     if args.json:
-        print(json.dumps({"rev_range": args.rev_range, "hits": hits}, ensure_ascii=False, indent=2))
+        print(json.dumps(
+            {"rev_range": args.rev_range, "hits": real, "allowed": allowed,
+             "stale_allow": stale},
+            ensure_ascii=False, indent=2))
     else:
-        for h in hits:
+        for h in real:
             print(f"REVERT {h['path']}")
             print(f"  写回提交 {h['restore_line']}")
             print(f"  被回退   {h['undone_line']}")
             print(f"  回到版本（来源）{h['source_commit']}")
+        for h in allowed:
+            print(f"ALLOWED {h['path']}（已定性事件，见放行表）")
+            print(f"  写回提交 {h['restore_line']}")
+        for e in stale:
+            print(f"STALE_ALLOW {e['path']} {e['restore_commit'][:8]}"
+                  "（本次区间未命中：区间外或历史已变，不改变退出码）")
         print(
             f"SUMMARY: range={args.rev_range} paths={len(args.paths)} "
-            f"commits={len(_rev_list(args.rev_range))} hits={len(hits)}"
+            f"commits={len(_rev_list(args.rev_range))} hits={len(real)} "
+            f"allowed={len(allowed)}"
         )
-    return 1 if hits else 0
+    return 1 if real else 0
 
 
 if __name__ == "__main__":

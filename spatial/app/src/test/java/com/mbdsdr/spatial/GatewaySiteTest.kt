@@ -43,6 +43,52 @@ class GatewaySiteTest {
     }
 
     @Test
+    fun siteSourceUsesStrictKindAndNeverTranslatesNotes() {
+        // 新字段 source_kind 优先：gnss/manual/none 三态。
+        assertEquals(
+            "gnss",
+            GatewayFormat.siteSource(
+                json("""{"site":{"lat_deg":1,"lon_deg":2,"source_kind":"gnss"}}"""),
+            ),
+        )
+        // 老网关把说明文字放在 source；只有它本身是三态词时才采用。
+        assertEquals(
+            "manual",
+            GatewayFormat.siteSource(
+                json("""{"site":{"lat_deg":1,"lon_deg":2,"source":"manual"}}"""),
+            ),
+        )
+        // 说明文字（桌面权威端/GNSS COM6/config）不翻译成来源，交给 HUD 写未知。
+        assertNull(GatewayFormat.siteSource(
+            json("""{"site":{"lat_deg":1,"lon_deg":2,"source":"桌面权威端"}}""")))
+        assertNull(GatewayFormat.siteSource(
+            json("""{"site":{"lat_deg":1,"lon_deg":2,"source":"GNSS COM6"}}""")))
+        assertNull(GatewayFormat.siteSource(
+            json("""{"site":{"lat_deg":1,"lon_deg":2,"source":"config"}}""")))
+        // source_kind 给了不认识的值时退回说明文字；说明文字也不是三态 → null。
+        assertNull(GatewayFormat.siteSource(
+            json("""{"site":{"lat_deg":1,"lon_deg":2,
+                     "source":"设备网关（权威端）","source_kind":"mystery"}}""")))
+        // source_kind 不认识、source 是三态 → 仍可用。
+        assertEquals(
+            "gnss",
+            GatewayFormat.siteSource(
+                json("""{"site":{"lat_deg":1,"lon_deg":2,
+                         "source":"gnss","source_kind":"mystery"}}"""),
+            ),
+        )
+        assertNull(GatewayFormat.siteSource(json("""{"site":{"lat_deg":1,"lon_deg":2}}""")))
+        assertNull(GatewayFormat.siteSource(json("""{}""")))
+        assertNull(GatewayFormat.siteSource(json("""{"site":null}""")))
+    }
+
+    @Test
+    fun siteSourceWrongTypeIsProtocolFailure() {
+        val failure = runCatching { GatewayFormat.siteSource(json("""{"site":[]}""")) }
+        assertTrue("site 类型错误必须显式失败", failure.isFailure)
+    }
+
+    @Test
     fun weatherKnownShowsCloudAndTemperature() {
         val text = GatewayFormat.weatherLine(
             json("""{"weather":{"known":true,"cloud_cover_pct":25.0,"temperature_c":-3.2}}"""),
@@ -56,6 +102,26 @@ class GatewaySiteTest {
             json("""{"weather":{"known":false,"cloud_cover_pct":null,"reason":"快照里没有 cloud_cover"}}"""),
         )
         assertEquals("云量缺测（快照里没有 cloud_cover）", text)
+    }
+
+    @Test
+    fun cloudPercentSharesWeatherValidation() {
+        // 数字必须是真数字：叙事层要拿它写「云量 25%」，不能从字符串反解。
+        assertEquals(
+            Integer.valueOf(25),
+            GatewayFormat.cloudPercent(
+                json("""{"weather":{"known":true,"cloud_cover_pct":25.4}}"""),
+            ),
+        )
+        // 与 weatherLine 同一套校验：known=false / 缺字段 / 越界 / 非数字一律 null。
+        assertNull(GatewayFormat.cloudPercent(
+            json("""{"weather":{"known":false,"cloud_cover_pct":25.0}}""")))
+        assertNull(GatewayFormat.cloudPercent(json("""{"weather":{"known":true}}""")))
+        assertNull(GatewayFormat.cloudPercent(
+            json("""{"weather":{"known":true,"cloud_cover_pct":120.0}}""")))
+        assertNull(GatewayFormat.cloudPercent(
+            json("""{"weather":{"known":true,"cloud_cover_pct":"25"}}""")))
+        assertNull(GatewayFormat.cloudPercent(json("""{}""")))
     }
 
     @Test

@@ -26,8 +26,11 @@ gnss_orientation.py — GNSS 星座天空视图与“反推自身朝向”
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "CONSTELLATIONS",
@@ -93,7 +96,9 @@ def parse_gsv_lines(lines: Any) -> Dict[str, Any]:
             try:
                 from .serial_gnss import NMEAParser
                 parsed = NMEAParser().parse(s)
-            except Exception:  # noqa: BLE001 - 校验器不可用时退回宽松解析
+            except Exception as exc:  # noqa: BLE001 - 校验器不可用时退回宽松解析
+                # 标准解析器不可用 → 退回宽松解析（结果仍如实带 skipped 计数），留痕
+                logger.debug("gnss_orientation NMEAParser 不可用，退回宽松解析: %s", exc)
                 parsed = parse_gnss_gsv(s)
             if parsed is None:
                 # 多帧 GSV 的中间帧会被聚合器返回 None；先自行校验校验和，
@@ -104,7 +109,9 @@ def parse_gsv_lines(lines: Any) -> Dict[str, Any]:
                     if nmea_checksum(body) != int(cs.strip(), 16):
                         skipped += 1
                         continue
-                except Exception:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001
+                    # 校验和算不出来/格式坏 → 计入 skipped（绝不把坏行当卫星），留痕
+                    logger.debug("gnss_orientation GSV 校验和不可判，跳过该行: %s", exc)
                     skipped += 1
                     continue
                 parsed = parse_gnss_gsv(s)
@@ -362,6 +369,8 @@ def orientation_from_reference(references: Sequence[Dict[str, Any]],
     try:
         import numpy as np
     except Exception as e:  # noqa: BLE001 - numpy 缺失时退回圆均值
+        # 结论里已写明「numpy 不可用，仅求航向」并带原因，日志补同一份
+        logger.debug("gnss_orientation numpy 不可用，退回仅航向估计: %s", e)
         est = estimate_heading_from_matches([
             {"true_az_deg": ta, "device_az_deg": da,
              "true_el_deg": te, "weight": w}

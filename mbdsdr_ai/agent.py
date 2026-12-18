@@ -63,8 +63,8 @@ from .orchestrator import Orchestrator, Task, TaskPriority
 from .code_editor import CodeEditor, EditRecord, EditStatus
 from .astronomy import Observer, EquatorialCoord, AltAzCoord, AntennaParams, unix_to_jd, jd_to_mjd, jd_to_gmst, jd_to_lst, lst_to_hms, compute_refraction, compute_airmass, compute_pointing_guidance
 from .amr import AMRClassifier, AMRResult, ModulationType
-from .error_catalog import (exception_code, retryable, suggestion,
-                            user_message)
+from .error_catalog import (exception_code, read_error_code, retryable,
+                            suggestion, user_message)
 from .tool_guard import TRIGGER_MODEL
 
 
@@ -130,6 +130,7 @@ def _clone_target_problem(path: str, url: str) -> str:
     except FileNotFoundError:
         return "本机找不到 git 命令，无法校验"
     except Exception as e:  # noqa: BLE001
+        logger.debug("校验克隆目标时运行 git rev-parse 失败: %s", clean_exc(e))
         return f"运行 git 失败: {clean_exc(e)}"
     if r.returncode != 0:
         return "rev-parse HEAD 失败（不是 Git 仓库，或克隆中断没有完整提交）"
@@ -137,6 +138,7 @@ def _clone_target_problem(path: str, url: str) -> str:
         r = subprocess.run(["git", "-C", path, "remote", "get-url", "origin"],
                            capture_output=True, text=True, timeout=15)
     except Exception as e:  # noqa: BLE001
+        logger.debug("校验克隆目标时读取 origin 失败: %s", clean_exc(e))
         return f"读取 origin 失败: {clean_exc(e)}"
     if r.returncode != 0 or not (r.stdout or "").strip():
         return "没有 origin 远端（克隆未完成或被改过）"
@@ -337,7 +339,9 @@ class MBDSDRAgent:
                     cfg = json.load(f)
             else:
                 return (None, None)
-        except Exception:
+        except Exception as e:
+            # 配置文件损坏/无权限：按「未配置」处理，但留痕便于排查
+            logger.debug("读取地面站配置 %s 失败，按未配置处理: %s", cfg_path, e)
             return (None, None)
         try:
             lat = cfg.get("ground_station_lat")
@@ -843,6 +847,7 @@ class MBDSDRAgent:
                 return ToolResult(True, f"HTTP {status} 取自 {url}\n{text}"
                                           + ("\n...[截断]" if truncated else ""))
             except Exception as e:  # noqa: BLE001
+                logger.debug("工具 _fetch 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"fetch 失败: {e}")
 
         self.tool_registry.register(
@@ -892,11 +897,14 @@ class MBDSDRAgent:
                                check=True, timeout=120, capture_output=True, text=True)
                 return ToolResult(True, f"已克隆到 {dest}")
             except subprocess.TimeoutExpired:
+                logger.debug("工具 _clone 失败（已返回错误信封）")
                 return ToolResult(False,
                     "克隆超时(120s)：网络过慢或仓库过大，可重试或改用镜像地址")
             except subprocess.CalledProcessError as e:
+                logger.debug("工具 _clone 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, _git_clone_failure_zh(e.returncode, e.stderr))
             except Exception as e:  # noqa: BLE001
+                logger.debug("工具 _clone 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"克隆失败: {clean_exc(e)}")
 
         self.tool_registry.register(
@@ -1018,6 +1026,7 @@ class MBDSDRAgent:
             try:
                 n28 = int(args.get("n28"))
             except (TypeError, ValueError):
+                logger.debug("工具 _unpack_call 失败（已返回错误信封）")
                 return ToolResult(False, "n28 必须是整数")
             call, ok = unpack28(n28)
             return ToolResult(True, json.dumps({"callsign": call, "known": ok},
@@ -1109,6 +1118,7 @@ class MBDSDRAgent:
             try:
                 tones = encode_ft8_text(text)
             except Exception as e:  # noqa: BLE001
+                logger.debug("工具 _ft8_encode 失败（已返回错误信封）: %s", e)
                 return ToolResult(
                     False,
                     f"FT8编码失败: {type(e).__name__}: {e}，请使用标准消息格式如 "
@@ -1156,6 +1166,7 @@ class MBDSDRAgent:
                 else:
                     arr = np.array(iq, dtype=complex)
             except Exception as e:
+                logger.debug("工具 _analyze 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"IQ 解析失败: {e}")
             r = analyze_iq_spectrum(
                 arr, sr,
@@ -1231,6 +1242,7 @@ class MBDSDRAgent:
             try:
                 tones = encode_fst4_text(text)
             except Exception:  # noqa: BLE001
+                logger.debug("工具 _fst4_encode 失败（已返回错误信封）")
                 return ToolResult(
                     False,
                     f"FST4编码失败：消息格式不正确，请使用标准格式如 "
@@ -1303,6 +1315,7 @@ class MBDSDRAgent:
                 res = decode_adsb(arr, sr,
                                   threshold_sigma=float(args.get("threshold_sigma", 4.0) or 4.0))
             except Exception as e:
+                logger.debug("工具 _adsb 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"ADS-B 解码失败: {e}")
             return ToolResult(True, json.dumps(res, ensure_ascii=False, default=str))
 
@@ -1340,6 +1353,7 @@ class MBDSDRAgent:
                 res = decode_rds(np.array(mpx, dtype=np.float64), sr,
                                  min_groups=int(args.get("min_groups", 2) or 2))
             except Exception as e:
+                logger.debug("工具 _rds 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"RDS 解码失败: {e}")
             return ToolResult(True, json.dumps(res, ensure_ascii=False, default=str))
 
@@ -1375,6 +1389,7 @@ class MBDSDRAgent:
                 res = decode_apt(np.array(audio, dtype=np.float64), sr,
                                  polarity=int(args.get("polarity", 1) or 1))
             except Exception as e:
+                logger.debug("工具 _apt 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"APT 解码失败: {e}")
             # 图像数组不直接塞回（太大），回摘要 + 存图
             summary = {k: v for k, v in res.items() if k not in ("image_a", "image_b")}
@@ -1422,6 +1437,7 @@ class MBDSDRAgent:
                         "fcs_valid": getattr(f, "fcs_valid", None),
                     })
             except Exception as e:
+                logger.debug("工具 _aprs 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"APRS 解调失败: {e}")
             return ToolResult(True, json.dumps({"frames": out, "count": len(out)},
                                                ensure_ascii=False, default=str))
@@ -1513,6 +1529,7 @@ class MBDSDRAgent:
                 sr = float(args.get("sample_rate", 48000))
                 audio = AFSKModem(sample_rate=sr).modulate(f)
             except Exception:  # noqa: BLE001
+                logger.debug("工具 _modulate 失败（已返回错误信封）")
                 return ToolResult(False, "AFSK 调制失败：参数格式不正确，请检查 source/destination 呼号格式")
             # payload 进 data（完整音频，可直接回灌给 afsk_demodulate）；
             # content 只给摘要。之前音频被降采样到 2000 点且只在
@@ -1595,6 +1612,7 @@ class MBDSDRAgent:
                     audio_bw=float(args.get("audio_bw", 3000) or 3000),
                 )
             except Exception as e:
+                logger.debug("工具 _demod 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"解调失败: {e}")
             # 音频数组大，只回摘要（前端要音频时再取）
             audio_len = len(r.pop("audio"))
@@ -1637,6 +1655,7 @@ class MBDSDRAgent:
             try:
                 res = acars_decode_iq(audio, sr, 1200)
             except Exception as e:
+                logger.debug("工具 _decode 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"ACARS 解码失败: {e}")
             if not res:
                 # 空结果必须说清楚原因，不能只回 "[]" 让模型误以为解码成功但没内容
@@ -1674,6 +1693,7 @@ class MBDSDRAgent:
             try:
                 res = acars_parse_message(body)
             except Exception as e:
+                logger.debug("工具 _parse 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"ACARS 解析失败: {e}")
             return ToolResult(True, json.dumps(res, ensure_ascii=False, default=str))
 
@@ -1702,6 +1722,7 @@ class MBDSDRAgent:
             try:
                 bits = acars_msk_demod(audio, sr, 1200)
             except Exception as e:
+                logger.debug("工具 _demod 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"MSK 解调失败: {e}")
             return ToolResult(True, json.dumps({"bits": bits[:512], "n_bits": len(bits)}))
 
@@ -1735,6 +1756,7 @@ class MBDSDRAgent:
             try:
                 res = decode_stereo(np.array(iq, dtype=complex), sr)
             except Exception as e:
+                logger.debug("工具 _wfm 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"WFM 立体声解码失败: {e}")
             summary = {k: v for k, v in res.items() if k not in ("l", "r")}
             return ToolResult(True, json.dumps(summary, ensure_ascii=False, default=str))
@@ -1770,6 +1792,7 @@ class MBDSDRAgent:
             try:
                 res = signal_quality(np.array(iq, dtype=complex))
             except Exception as e:
+                logger.debug("工具 _sq 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"信号质量统计失败: {clean_exc(e)}")
             return ToolResult(True, json.dumps(res, ensure_ascii=False))
 
@@ -1831,8 +1854,10 @@ class MBDSDRAgent:
                     ps = predict_passes(lat, lon, alt, hours, min_el, stype,
                                         nominal_freq_hz=freq)
                 except TimeBasisUnavailable as e:
+                    logger.debug("工具 _passes 失败（已返回错误信封）: %s", e)
                     return ToolResult(False, f"时间基准不可用，无法计算过境：{e}")
             except Exception as e:
+                logger.debug("工具 _passes 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"过境预测失败: {e}")
             # 时刻口径与采样精度同源：文案从 sat_passes.grid_manifest() 取，
             # 不在 AI 侧再写一份「60 秒 / 2 秒 / 0.5 秒」。
@@ -1903,6 +1928,7 @@ class MBDSDRAgent:
                 try:
                     s = compute_satellite_state(name, lat, lon)
                 except TimeBasisUnavailable as e:
+                    logger.debug("工具 _point 失败（已返回错误信封）: %s", e)
                     return ToolResult(False, f"时间基准不可用，无法计算卫星位置：{e}")
                 if s is None:
                     return ToolResult(False, f"未知卫星: {name}")
@@ -1919,6 +1945,7 @@ class MBDSDRAgent:
                 if ev.get("station_warning"):
                     s["station_warning"] = ev["station_warning"]
             except Exception as e:
+                logger.debug("工具 _point 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"指向计算失败: {e}")
             return ToolResult(True, json.dumps(s, ensure_ascii=False, default=str))
 
@@ -1952,6 +1979,7 @@ class MBDSDRAgent:
                     return ToolResult(True, f"云台指向指令已下发（未验证）：方位{az:.0f}° 仰角{el:.0f}°")
                 return ToolResult(False, "云台连接失败，检查 rotctld 是否运行")
             except Exception as e:
+                logger.debug("工具 _gimbal_move 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"云台控制失败: {clean_exc(e)}")
 
         self.tool_registry.register(
@@ -1996,6 +2024,7 @@ class MBDSDRAgent:
             try:
                 at_utc = _parse_utc(args.get("at_utc"))
             except (TypeError, ValueError) as exc:
+                logger.debug("工具 _pointing_check 失败（已返回错误信封）: %s", exc)
                 return ToolResult(
                     False,
                     f"未解算：bad_command（at_utc 不是合法 ISO 8601：{exc}）")
@@ -2012,6 +2041,7 @@ class MBDSDRAgent:
                     at_utc,
                 )
             except Exception as exc:
+                logger.debug("工具 _pointing_check 失败（已返回错误信封）: %s", exc)
                 return ToolResult(
                     False,
                     f"未解算：solver_failed（{type(exc).__name__}: {exc}）")
@@ -2095,6 +2125,7 @@ class MBDSDRAgent:
             try:
                 snap = get_runtime_sources().snapshot()
             except Exception as exc:  # noqa: BLE001 - 快照失败要如实报
+                logger.debug("工具 _export 失败（已返回错误信封）: %s", exc)
                 return ToolResult(
                     False,
                     f"未导出：snapshot_failed（{type(exc).__name__}: {exc}）")
@@ -2110,10 +2141,19 @@ class MBDSDRAgent:
                 result=args.get("result"),
                 evidence=str(args.get("evidence") or "unverified"),
             )
-            ok, err = (rec.write_csv(path) if fmt == "csv"
-                       else rec.write_json(path))
+            try:
+                ok, err = (rec.write_csv(path) if fmt == "csv"
+                           else rec.write_json(path))
+            except (OSError, ValueError) as exc:
+                # 路径含 NUL/控制字符时 open() 抛 ValueError（2026-12-11 模糊
+                # 实测 unicode_control）；导出失败必须是结构化理由。
+                logger.debug("工具 _export 失败（已返回错误信封）: %s", exc)
+                return ToolResult(
+                    False, f"未导出：bad_path（{clean_exc(exc)}）",
+                    error="bad_path",
+                    next_step="换一个合法路径（不含 NUL/控制字符）后重试")
             if not ok:
-                return ToolResult(False, f"未导出：{err}")
+                return ToolResult(False, f"未导出：{err}", error="write_failed")
             return ToolResult(
                 True,
                 f"已导出 {fmt.upper()}：{path}（产物 {len(products)} 个）；"
@@ -2192,8 +2232,10 @@ class MBDSDRAgent:
                 caps = client.capabilities()
                 pos = client.position()
             except MountError as e:
+                logger.debug("工具 _mount_status 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"赤道仪未连接：{e.code}: {e.message}")
             except Exception as e:
+                logger.debug("工具 _mount_status 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"赤道仪状态读取失败: {clean_exc(e)}")
             source_text = ("encoder（编码器读数）" if pos.source == "encoder"
                            else "model（模型推算，非机械真值）")
@@ -2254,8 +2296,10 @@ class MBDSDRAgent:
                 else:
                     return ToolResult(False, "mode 必须是 'radec' 或 'altaz'")
             except MountError as e:
+                logger.debug("工具 _mount_slew 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"赤道仪指向指令未下发：{e.code}: {e.message}")
             except Exception as e:
+                logger.debug("工具 _mount_slew 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"赤道仪指向失败: {clean_exc(e)}")
             return ToolResult(
                 True,
@@ -2267,8 +2311,10 @@ class MBDSDRAgent:
             try:
                 _mount_of(args).abort_slew()
             except MountError as e:
+                logger.debug("工具 _mount_abort 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"赤道仪中止指令未下发：{e.code}: {e.message}")
             except Exception as e:
+                logger.debug("工具 _mount_abort 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"赤道仪中止失败: {clean_exc(e)}")
             return ToolResult(
                 True,
@@ -2356,8 +2402,10 @@ class MBDSDRAgent:
                 try:
                     r = doppler_correction(name, f0, lat, lon)
                 except TimeBasisUnavailable as e:
+                    logger.debug("工具 _doppler 失败（已返回错误信封）: %s", e)
                     return ToolResult(False, f"时间基准不可用，无法计算多普勒：{e}")
             except Exception as e:
+                logger.debug("工具 _doppler 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"多普勒计算失败: {e}")
             return ToolResult(True, json.dumps(r, ensure_ascii=False, default=str))
 
@@ -2387,6 +2435,7 @@ class MBDSDRAgent:
             try:
                 r = ntp_offset(server, timeout=float(args.get("timeout", 3) or 3))
             except Exception as e:
+                logger.debug("工具 _ntp 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"NTP 查询失败: {e}")
             # 不可达/离线时不能报 success=True（那会变成「假装成功」）
             if not r.get("reachable"):
@@ -2423,6 +2472,7 @@ class MBDSDRAgent:
             try:
                 r = evm_qpsk(np.array(sym, dtype=complex))
             except Exception as e:
+                logger.debug("工具 _evm 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"EVM 计算失败: {e}")
             return ToolResult(True, json.dumps(r, ensure_ascii=False))
 
@@ -2455,6 +2505,7 @@ class MBDSDRAgent:
                 r = squelch_gate(np.array(iq, dtype=complex),
                                  threshold_db=th, block=blk)
             except Exception as e:
+                logger.debug("工具 _squelch 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"静噪门控失败: {clean_exc(e)}")
             return ToolResult(True, json.dumps(r, ensure_ascii=False))
 
@@ -2489,6 +2540,7 @@ class MBDSDRAgent:
                     oversub=float(args.get("oversub", 2.0)),
                 )
             except Exception as e:
+                logger.debug("工具 _anr 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"ANR 降噪失败: {e}")
             return ToolResult(True, json.dumps({
                 "denoised_iq": [[float(v.real), float(v.imag)] for v in out],
@@ -2524,6 +2576,7 @@ class MBDSDRAgent:
                 r = scatter_points(np.array(iq, dtype=complex),
                                    n_points=int(args.get("n_points", 1024)))
             except Exception as e:
+                logger.debug("工具 _scatter 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"星座散点提取失败: {e}")
             return ToolResult(True, json.dumps(r, ensure_ascii=False))
 
@@ -2556,6 +2609,7 @@ class MBDSDRAgent:
                     rel_threshold_db=float(args.get("rel_threshold_db", 15.0)),
                 )
             except Exception as e:
+                logger.debug("工具 _peaks 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"谱峰搜索失败: {e}")
             return ToolResult(True, json.dumps(r, ensure_ascii=False))
 
@@ -2595,6 +2649,7 @@ class MBDSDRAgent:
                                             n_peaks=int(args.get("n_peaks", 5)))
                 qual = signal_quality(x)
             except Exception as e:
+                logger.debug("工具 _overview 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"信号体检失败: {clean_exc(e)}")
             return ToolResult(True, json.dumps({
                 "modulation": mod,
@@ -2641,6 +2696,7 @@ class MBDSDRAgent:
                     note=str(args.get("note", "")),
                 )
             except Exception as e:
+                logger.debug("工具 _save 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"录制失败: {e}")
             return ToolResult(True, json.dumps(info, ensure_ascii=False))
 
@@ -2680,7 +2736,11 @@ class MBDSDRAgent:
             },
             handler=lambda args: ToolResult(
                 success=True,
-                content=f"记忆已写入: {self.memory.add(**args).content}",
+                content=f"记忆已写入: {self.memory.add(
+                    content=args['content'],
+                    category=args.get('category', 'general'),
+                    importance=args.get('importance', 0.5),
+                    tags=args.get('tags')).content}",
             ),
             category="memory",
         )
@@ -2700,7 +2760,10 @@ class MBDSDRAgent:
             handler=lambda args: ToolResult(
                 success=True,
                 content=json.dumps(
-                    [m.to_dict() for m in self.memory.search(**args)],
+                    [m.to_dict() for m in self.memory.search(
+                        query=args['query'],
+                        category=args.get('category'),
+                        limit=args.get('limit', 5))],
                     ensure_ascii=False, indent=2,
                 ),
             ),
@@ -2729,8 +2792,9 @@ class MBDSDRAgent:
                 result.success,
                 duration_ms=(time.time() - t0) * 1000.0,
             )
-        except Exception:
-            pass
+        except Exception as e:
+            # 录制失败只影响回放素材，不影响本次工具结果；留痕但不改语义。
+            logger.debug("工具调用录制失败（%s）: %s", tool_name, e)
         if result.success:
             return result
         else:
@@ -2889,12 +2953,23 @@ class MBDSDRAgent:
 
         # SDR：枚举失败 ≠ 没有设备。失败时给 None（保持 unknown），
         # 因为"驱动装坏了"和"没插设备"是两件事，对用户意味着完全不同的下一步。
+        # 同理，「后端库没装」也不等于「没插棒」：枚举入口把原因写进 notes，
+        # 有原因且零设备时只能报 unknown，不能替用户断言「你没有 SDR」。
         try:
             from .sdr_backend import enumerate_all_sdr_devices
 
-            devices = enumerate_all_sdr_devices() or []
-            probes["sdr"] = bool(devices)
-            detail["sdr_devices"] = len(devices)
+            enum_notes: List[str] = []
+            devices = enumerate_all_sdr_devices(notes=enum_notes) or []
+            if devices:
+                probes["sdr"] = True
+                detail["sdr_devices"] = len(devices)
+            elif enum_notes:
+                probes["sdr"] = None
+                detail["sdr_devices"] = 0
+                detail["sdr_notes"] = enum_notes
+            else:
+                probes["sdr"] = False
+                detail["sdr_devices"] = 0
         except Exception as exc:  # noqa: BLE001 - 探测失败要如实留痕
             probes["sdr"] = None
             detail["sdr_error"] = f"{type(exc).__name__}: {exc}"
@@ -3254,7 +3329,15 @@ class MBDSDRAgent:
                 },
                 "required": ["name", "target"],
             },
-            handler=lambda args: ToolResult(success=True, content=f"定时任务已添加: {args['name']}\nID: {sched.add_task(**args).task_id}"),
+            handler=lambda args: ToolResult(success=True, content=f"定时任务已添加: {args['name']}\nID: {sched.add_task(
+                name=args['name'],
+                task_type=args.get('task_type', 'workflow'),
+                target=args['target'],
+                params=args.get('params') or {},
+                schedule_type=args.get('schedule_type', 'interval'),
+                interval_seconds=args.get('interval_seconds', 3600),
+                cron_expression=args.get('cron_expression', ''),
+                description=args.get('description', '')).task_id}"),
             category="scheduler",
         )
         self.tool_registry.register(
@@ -3294,10 +3377,20 @@ class MBDSDRAgent:
         def _propose(args):
             # evo.propose 对未知 target_type 等畸形入参 raise ValueError；
             # 按「错误:即失败」契约接住，把选项清单直接回给模型。
+            # 显式传字段（不 **args）：多余键会让 propose() 抛 TypeError
+            # （2026-12-11 模糊实测 extra_unknown_keys）。
             try:
-                r = evo.propose(**args)
+                r = evo.propose(
+                    target_type=args['target_type'],
+                    target_name=args['target_name'],
+                    description=args['description'],
+                    proposed_change=args['proposed_change'],
+                    risk_level=args.get('risk_level', 'low'),
+                )
             except ValueError as e:
-                return ToolResult(success=False, content=f"错误: {e}")
+                logger.debug("工具 _propose 失败（已返回错误信封）: %s", e)
+                return ToolResult(success=False, content=f"错误: {e}",
+                                  error="bad_param")
             return ToolResult(
                 success=True,
                 content=f"进化建议已提出: {args.get('target_name')}\nID: {r.id}\n下一步: 调用 evolution_evaluate 评估效果",
@@ -3541,7 +3634,14 @@ class MBDSDRAgent:
                 },
                 "required": ["accel_x", "accel_y", "accel_z", "gyro_x", "gyro_y", "gyro_z"],
             },
-            handler=lambda args: ToolResult(success=True, content=json.dumps(pf.update_imu(IMUData(**args)).to_dict(), ensure_ascii=False, indent=2)),
+            handler=lambda args: ToolResult(success=True, content=json.dumps(
+                pf.update_imu(IMUData(
+                    accel_x=args['accel_x'], accel_y=args['accel_y'],
+                    accel_z=args['accel_z'], gyro_x=args['gyro_x'],
+                    gyro_y=args['gyro_y'], gyro_z=args['gyro_z'],
+                    mag_x=args.get('mag_x', 0.0), mag_y=args.get('mag_y', 0.0),
+                    mag_z=args.get('mag_z', 0.0))).to_dict(),
+                ensure_ascii=False, indent=2)),
             category="pose",
         )
 
@@ -3567,7 +3667,16 @@ class MBDSDRAgent:
                 },
                 "required": ["latitude", "longitude"],
             },
-            handler=lambda args: ToolResult(success=True, content=json.dumps(pf.update_gps(GPSData(**args)).to_dict(), ensure_ascii=False, indent=2)),
+            handler=lambda args: ToolResult(success=True, content=json.dumps(
+                pf.update_gps(GPSData(
+                    latitude=args['latitude'], longitude=args['longitude'],
+                    altitude=args.get('altitude', 0.0),
+                    speed=args.get('speed', 0.0),
+                    course=args.get('course', 0.0),
+                    satellites=args.get('satellites', 0),
+                    hdop=args.get('hdop', 0.0),
+                    fix_quality=args.get('fix_quality', 1))).to_dict(),
+                ensure_ascii=False, indent=2)),
             category="pose",
         )
 
@@ -3609,6 +3718,23 @@ class MBDSDRAgent:
         """注册工作流录制工具（白皮书第四章 4.6.4）。"""
         wr = self.workflow_recorder
 
+        def _record_start(args):
+            """开始录制；已有录制进行中是**状态冲突**，不是内部异常。"""
+            try:
+                rid = wr.start_recording(args['name'],
+                                         args.get('description', ''),
+                                         args.get('tags', []))
+            except RuntimeError as exc:
+                logger.debug("工具 _record_start 失败（已返回错误信封）: %s", exc)
+                return ToolResult(
+                    success=False,
+                    content=f"错误: {exc}；先调用 workflow_record_stop 结束当前录制",
+                    error="session_active",
+                    next_step="先 workflow_record_stop，再重新开始录制")
+            return ToolResult(
+                success=True,
+                content=f"录制已开始\nID: {rid}\n后续工具调用将被记录")
+
         self.tool_registry.register(
             name="workflow_record_start",
             description="开始录制工作流。录制期间所有工具调用都会被记录，可以保存为可复用的工作流模板。类似宏录制，但支持参数化和条件分支。",
@@ -3621,7 +3747,7 @@ class MBDSDRAgent:
                 },
                 "required": ["name"],
             },
-            handler=lambda args: ToolResult(success=True, content=f"录制已开始\nID: {wr.start_recording(args['name'], args.get('description',''), args.get('tags',[]))}\n后续工具调用将被记录"),
+            handler=_record_start,
             category="workflow_recorder",
         )
 
@@ -3640,6 +3766,7 @@ class MBDSDRAgent:
                                          args.get("parameters", {}))
             except ValueError as e:
                 # 录制不存在是参数错误：如实失败，不让异常冒到注册表
+                logger.debug("工具 _create_template_handler 失败（已返回错误信封）: %s", e)
                 return ToolResult(False, f"模板创建失败: {e}", error="recording_not_found")
             return ToolResult(True, json.dumps(tpl.to_dict(), ensure_ascii=False, indent=2))
 
@@ -3910,6 +4037,30 @@ class MBDSDRAgent:
                 )
             return None
 
+        def _h_read_file(args):
+            """读源代码；越界/不存在/路径非法一律折成结构化失败。
+
+            实测（2026-12-11 定向模糊）：越界路径抛 PermissionError、超长路径
+            抛 FileNotFoundError，逃逸后被兜成 `exception:<类型>`——模型只看到
+            "工具异常"，拿不到"只能读项目根目录内文件"这类可操作理由。
+            """
+            try:
+                text, n_lines = ce.read_file(args["file_path"],
+                                             args.get("max_lines", 0))
+            except (OSError, ValueError) as exc:
+                logger.debug("工具 _h_read_file 失败（已返回错误信封）: %s", exc)
+                return ToolResult(
+                    success=False,
+                    content=(f"错误: 读取 {args['file_path']} 失败："
+                             f"{clean_exc(exc)}"),
+                    error=read_error_code(exc),
+                    next_step=("确认路径在项目根目录内、文件存在且为文本文件；"
+                               "需要读仓库外文件请改用提供绝对路径的工具"),
+                )
+            return ToolResult(
+                success=True,
+                content=f"文件: {args['file_path']}\n共 {n_lines} 行\n\n{text}")
+
         self.tool_registry.register(
             name="code_read_file",
             description="读取源代码文件。可以读取项目中的任何源代码文件，用于了解现有实现、查找需要修改的位置。这是自编程的第一步：先读懂代码再修改。",
@@ -3921,7 +4072,7 @@ class MBDSDRAgent:
                 },
                 "required": ["file_path"],
             },
-            handler=lambda args: ToolResult(success=True, content=(lambda r: f"文件: {args['file_path']}\n共 {r[1]} 行\n\n{r[0]}")(ce.read_file(args["file_path"], args.get("max_lines", 0)))),
+            handler=_h_read_file,
             category="code_editor",
         )
 
@@ -4247,7 +4398,9 @@ class MBDSDRAgent:
                 unix_s = float(get_time_engine().now_unix())
                 source = ("simulation"
                           if abs(unix_s - time.time()) > 1.0 else "system")
-            except Exception:  # noqa: BLE001 - 引擎不可用时退墙钟并标注
+            except Exception as e:  # noqa: BLE001 - 引擎不可用时退墙钟并标注
+                # time_source 已如实写 system_fallback，日志只补原始异常
+                logger.debug("时间引擎读取失败，天文时间退墙钟: %s", e)
                 unix_s = time.time()
                 source = "system_fallback"
             jd = unix_to_jd(unix_s)
@@ -4546,22 +4699,30 @@ class MBDSDRAgent:
             return None, None
         try:
             defs = self.tool_registry.get_tool_definitions(language=self._tool_language())
-        except Exception:
+        except Exception as e:
+            # 定义表拿不到就没有工具可用：如实留痕，不假装「没有工具」
+            logger.debug("读取工具定义表失败，本轮按无工具处理: %s", e)
             return None, None
         if not defs:
             return [], None
         try:
             budget = tool_budget_tokens(self.context_manager.max_context_tokens)
-        except Exception:
+        except Exception as e:
+            # 预算读不出就用小窗口默认预算，宁可少选不越窗
+            logger.debug("工具预算读取失败，按 32768 窗口估算: %s", e)
             budget = tool_budget_tokens(32768)
         try:
             cats = {name: str((meta or {}).get("category", ""))
                     for name, meta in self.tool_registry.tools.items()}
-        except Exception:
+        except Exception as e:
+            # 分类表只影响按类筛选：退空表（等效不筛）
+            logger.debug("工具分类表构建失败，按无分类筛选: %s", e)
             cats = {}
         try:
             sel = select_tools(defs, request, budget_tokens=budget, categories=cats)
-        except Exception:
+        except Exception as e:
+            # 选择器出错退回全量定义并置 None：宁超预算也不静默失去工具
+            logger.debug("工具选择器出错，退回全量定义: %s", e)
             return defs, None
         return sel.definitions, sel
 
@@ -4574,7 +4735,8 @@ class MBDSDRAgent:
         """P7.3：工具成功后把状态型参数登记进 ContextManager（跨压缩保留）。"""
         try:
             args = getattr(result, "args", None) or {}
-        except Exception:
+        except Exception as e:
+            logger.debug("工具结果 args 不可读（跳过状态登记）: %s", e)
             return
         if not isinstance(args, dict):
             return
@@ -4582,21 +4744,22 @@ class MBDSDRAgent:
             if k in args and args[k] not in (None, "", []):
                 try:
                     self.context_manager.set_state(k, args[k], source=tool_name)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("状态登记失败（键 %s，来源 %s）: %s", k, tool_name, e)
 
     def _check_state_after_compaction(self) -> None:
         """P7.3：压缩后自检关键状态；丢了就明确要求重新获取，不许假装记得。"""
         try:
             health = self.context_manager.state_health()
-        except Exception:
+        except Exception as e:
+            logger.debug("压缩后状态自检失败（按无告警继续）: %s", e)
             return
         if health.get("missing"):
             try:
                 self.context_manager.add_message(
                     "system", "[状态告警] " + health["reacquire_hint"])
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("状态告警写入失败: %s", e)
 
     def _slog(self, event_type: str, **fields) -> None:
         """向当前会话的 append-only 事件日志追加一条事件。
@@ -4612,8 +4775,9 @@ class MBDSDRAgent:
                 self._session_log = SessionLog(cid)
                 self._session_log_conv = cid
             self._session_log.emit(event_type, **fields)
-        except Exception:
-            pass
+        except Exception as e:
+            # 会话日志自身失败不能拖垮 chat 主循环：该事件算丢，但要留痕。
+            logger.debug("会话事件写入失败（%s）: %s", event_type, e)
 
     def _hook(self, event_type: str, **data) -> None:
         """向内部 HookManager 事件总线发一条事件（观测/联动用）。
@@ -4631,8 +4795,9 @@ class MBDSDRAgent:
             # 事件总线按值路由（"agent.tool_call"），这里显式取 .value。
             etype = getattr(event_type, "value", event_type)
             hm.trigger(Event(event_type=str(etype), data=data, source="agent"))
-        except Exception:
-            pass
+        except Exception as e:
+            # 观测层失败不影响本轮对话，但必须留下原因（否则总线形同虚设）。
+            logger.debug("钩子分发失败（%s）: %s", event_type, e)
 
     def _on_subagent_event(self, subagent_id: str, event_type: str,
                            fields: Optional[Dict[str, Any]] = None) -> None:
@@ -4654,8 +4819,9 @@ class MBDSDRAgent:
             et = getattr(EventType, "SUBAGENT_" + str(event_type).upper(), None)
             if et is not None:
                 self._hook(et, subagent_id=subagent_id, **fields)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("子代理事件冒泡失败（%s/%s）: %s",
+                         subagent_id, event_type, e)
 
     def get_session_events(self) -> List[Dict[str, Any]]:
         """读回当前会话的事件流（审计/重放/测试用）。"""
@@ -4665,7 +4831,9 @@ class MBDSDRAgent:
                 self._session_log = SessionLog(cid)
                 self._session_log_conv = cid
             return self._session_log.read_events()
-        except Exception:
+        except Exception as e:
+            # 事件流读取失败对审计/重放是真空洞：留痕后如实返回空表
+            logger.debug("读取会话事件流失败，按空表返回: %s", e)
             return []
 
     def chat(self, user_input: str, max_tool_rounds: int = 10,
@@ -4686,8 +4854,9 @@ class MBDSDRAgent:
                 self._ensure_metrics_state()
                 self._busy_rejections = int(
                     getattr(self, "_busy_rejections", 0) or 0) + 1
-            except Exception:
-                pass
+            except Exception as e:
+                # 计数失败不能影响「忙」的判定结果，留痕即可。
+                logger.debug("忙拒绝计数失败: %s", e)
             return {
                 "content": "上一条请求仍在处理中，请稍候再试，或先取消当前请求。",
                 "tool_calls": [],
@@ -4736,7 +4905,9 @@ class MBDSDRAgent:
         try:
             ledger = getattr(self, "sky_ledger", None)
             return ledger.unknown_slots() if ledger is not None else ()
-        except Exception:
+        except Exception as e:
+            # 未知槽位只用于提示「还缺什么」：读不到退空集，但留痕
+            logger.debug("读取未确认硬件槽位失败，按空集返回: %s", e)
             return ()
 
     def _exec_one_tool(self, tc: Dict[str, Any], tc_id: str):
@@ -4797,7 +4968,9 @@ class MBDSDRAgent:
         # repeat-call guard：检测连续相同工具+参数，递增提醒
         try:
             canon = json.dumps(fn.get("arguments", ""), sort_keys=True, ensure_ascii=False)
-        except Exception:
+        except Exception as e:
+            # 参数不可 JSON 化时退 str：重复守卫仍按「字面量相同」判重
+            logger.debug("工具参数无法规范化 JSON，重复守卫退 str: %s", e)
             canon = str(fn.get("arguments", ""))
         key = tool_name + "|" + canon
         if key == self._repeat_key:
@@ -4873,6 +5046,7 @@ class MBDSDRAgent:
                     # 执行核按构造吞掉一切异常并返回结构化失败；真到这里说明
                     # _exec_one_tool 自身有 bug——如实降级为失败结果，绝不让单个
                     # worker 的意外掀翻整轮对话（诚实失败，不伪装成功）。
+                    logger.debug("并发工具执行核异常（已降级为失败结果）: %s", _e)
                     _fn = tool_calls[i].get("function", {})
                     outcomes.append((ToolResult(
                         success=False,
@@ -5068,14 +5242,17 @@ class MBDSDRAgent:
                         if on_delta is not None:
                             try:
                                 on_delta(ev["delta"])
-                            except Exception:
-                                pass
+                            except Exception as e:
+                                # 回调是 UI 侧的，它崩了不该中断本轮流式输出。
+                                logger.debug("流式回调 on_delta 失败（继续本轮）: %s", e)
                         # 回调可能同步请求取消；本轮事件处理完立即停，
                         # 不再预取下一个可能阻塞的流事件。
                         if self._cancel_pending():
                             cancelled = True
                             break
             except Exception as e:
+                # 流式请求失败：错误正文已原样交给调用方，日志补原始异常类型
+                logger.debug("模型流式请求失败，错误回传给调用方: %s", e)
                 response = {"success": False, "content": "", "tool_calls": [],
                             "usage": {}, "error": str(e)}
             finally:
@@ -5085,8 +5262,9 @@ class MBDSDRAgent:
                         close = getattr(stream, "close", None)
                         if close:
                             close()
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        # 关闭失败只能放弃句柄（不重试、不阻塞下一轮），留痕。
+                        logger.debug("模型流关闭失败（放弃句柄）: %s", e)
 
             model_latency_ms = (time.time() - model_start) * 1000.0
 
@@ -5121,7 +5299,9 @@ class MBDSDRAgent:
                     try:
                         completion_est += estimate_tokens(
                             json.dumps(_tc, ensure_ascii=False))
-                    except Exception:
+                    except Exception as e:
+                        # tool_calls 不可 JSON 化时用 repr 估算；只是统计，不改语义
+                        logger.debug("tool_calls 无法 JSON 化，token 估算退 str: %s", e)
                         completion_est += estimate_tokens(str(_tc))
                 usage = {
                     "prompt_tokens": prompt_est,
@@ -5304,8 +5484,9 @@ class MBDSDRAgent:
         }
         try:
             self._record_request_metrics(request_metrics)
-        except Exception:
-            pass
+        except Exception as e:
+            # 指标登记失败不影响本轮返回值；留痕便于发现统计长期缺失。
+            logger.debug("本轮请求指标登记失败: %s", e)
 
         if last_error:
             self._slog("error", code=str(last_error),
@@ -5495,7 +5676,9 @@ class MBDSDRAgent:
                 "event_count": int(getattr(slog, "_seq", 0) or 0),
                 "broken": broken,
             }
-        except Exception:
+        except Exception as e:
+            # 返回体已标 broken=True（观测层如实降级），日志补原始异常
+            logger.debug("会话日志状态读取失败，按损坏降级上报: %s", e)
             return {"enabled": False, "active": False,
                     "path": None, "event_count": 0, "broken": True}
 
@@ -5511,7 +5694,9 @@ class MBDSDRAgent:
             stats = dict(hm.get_stats())
             stats["available"] = True
             return stats
-        except Exception:
+        except Exception as e:
+            # 返回体 available=False 已表明 hook 不可用
+            logger.debug("hook 状态读取失败，按不可用降级上报: %s", e)
             return empty
 
     def _subagents_status(self) -> Dict[str, Any]:
@@ -5537,7 +5722,9 @@ class MBDSDRAgent:
                 "queued_tasks": stats.get("queued_tasks", 0),
                 "subagents": subs,
             }
-        except Exception:
+        except Exception as e:
+            # 返回体 available=False 已表明子代理子系统不可用
+            logger.debug("子代理状态读取失败，按不可用降级上报: %s", e)
             return empty
 
     def _observability_status_text(self) -> str:
@@ -5669,7 +5856,9 @@ class MBDSDRAgent:
             ]
             try:
                 hooks = self.hook_manager.list_hooks()
-            except Exception:
+            except Exception as e:
+                # 清单读不出就按「暂无已注册钩子」展示，但留痕以免误判
+                logger.debug("/hooks 读取钩子清单失败，按空表展示: %s", e)
                 hooks = []
             if hooks:
                 lines.append("  已注册钩子:")
@@ -5726,7 +5915,9 @@ class MBDSDRAgent:
             try:
                 slog = getattr(self, "_session_log", None)
                 types = slog.event_types() if slog is not None else []
-            except Exception:
+            except Exception as e:
+                # 事件类型读不出就不列「最近事件类型」，其余状态照常展示
+                logger.debug("/session 读取事件类型失败，跳过该行: %s", e)
                 types = []
             if types:
                 tail = types[-12:]

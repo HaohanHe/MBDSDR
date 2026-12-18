@@ -15,6 +15,7 @@ MBDSDR AI 内核 - 全面端到端集成测试
     - 失败项详情
 """
 
+import logging
 import sys
 import os
 import json
@@ -30,6 +31,8 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from mbdsdr_ai import MBDSDRAgent, AgentConfig
+
+_log = logging.getLogger(__name__)
 
 
 @pytest.fixture(scope="module")
@@ -1271,12 +1274,53 @@ def test_ft8_roundtrip(result: TestResult):
                   f"best={best}/{n_sym}")
 
 
+def _crash_markers(text: str):
+    """返回 ``text`` 里命中的「崩溃特征」（纯函数，便于反证）。
+
+    判据是「异常**报告**」而不是「出现异常类名」：
+    - `Traceback (most recent call last)` 照旧算；
+    - `XxxError:` / `KeyError:` 这类**带冒号**的报告才算；
+    - `math domain` 照旧算。
+
+    为什么收窄（2026-12-12 全量跑实测）：
+    1. `code_git_status` 会把最近提交的 subject 原样回显，而某一笔提交信息里
+       写了「不再 AttributeError」——裸类名命中，整条判红，但它不是异常报告；
+       外部文本（提交信息、文档正文、搜索结果）里出现异常类名是常态。
+    2. `ValueError` 刻意**不进**判据：它是「用户/模型参数不合法」最常用的异常，
+       工具把它格式化成人话（如 `分辨率/可见度计算失败：ValueError: 需要
+       wavelength_m+aperture_m …`）再返回，这是**正常的参数校验**，不是崩溃。
+       dry-call 本来就喂机械值，这类拒绝正是预期。
+       一个 handler 把 ValueError 吞成正文仍然逃得过——这条判据只挡
+       「报告形态」的崩溃，不假装能挡全部。
+    """
+    low = (text or "").lower()
+    hits = []
+    if "traceback (most recent call last)" in low:
+        hits.append("traceback")
+    for name in ("isadirectoryerror", "permissionerror", "keyerror",
+                 "indexerror", "typeerror", "attributeerror",
+                 "runtimeerror", "oserror"):
+        if f"{name}:" in low:
+            hits.append(name)
+    if "math domain" in low:
+        hits.append("math domain")
+    return hits
+
+
+def test_crash_marker_ignores_bare_exception_names():
+    """反证：提交信息里的裸类名、参数校验用的 ValueError 都不算崩溃。"""
+    assert _crash_markers("recent: fix … 不再 AttributeError") == []
+    assert _crash_markers('"modified_files": []') == []
+    assert _crash_markers(
+        "分辨率/可见度计算失败：ValueError: 需要 wavelength_m+aperture_m") == []
+    assert _crash_markers("TypeError: unsupported operand type") == ["typeerror"]
+    assert _crash_markers("Traceback (most recent call last):\n …") == ["traceback"]
+    assert _crash_markers("Warning: math domain error") == ["math domain"]
+
+
 def test_tool_callability(result: TestResult, agent: MBDSDRAgent,
                          isolated_profile):
     """全部工具 dry-call：无硬件时不得 traceback 崩溃，只友好返回。"""
-    bad = ("traceback (most recent", "isadirectoryerror", "permissionerror",
-           "keyerror", "indexerror", "typeerror", "attributeerror",
-           "math domain")
     crashes = []
     tr = agent.tool_registry
     # dry-call 通用字符串值必须落在**项目根内**：读类工具的安全边界会拒绝
@@ -1314,10 +1358,12 @@ def test_tool_callability(result: TestResult, agent: MBDSDRAgent,
                                 [] if props[r].get("type") == "array" else probe))))
                     for r in (defn.get("required") or []) if r in props}
             res = tr.call(name, args)
-            low = (getattr(res, "content", "") or "").lower()
-            if any(b in low for b in bad):
-                crashes.append((name, low[:120]))
+            low = (getattr(res, "content", "") or "")
+            hits = _crash_markers(low)
+            if hits:
+                crashes.append((name, low.lower()[:120]))
         except Exception as e:  # noqa: BLE001
+            _log.debug("工具 dry-call 抛异常（已计入崩溃清单，不中断其余工具）: %s", e)
             crashes.append((name, repr(e)[:120]))
     result.record("全部工具无硬件不崩溃", len(crashes) == 0,
                   "" if not crashes else "; ".join(f"{n}:{m}" for n, m in crashes[:5]))

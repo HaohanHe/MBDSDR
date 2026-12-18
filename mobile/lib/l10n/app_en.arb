@@ -19,8 +19,10 @@
   "remoteSkyOfflineStale": "Offline · last result {time}",
   "remoteSkyPassesOffline": "Passes offline · last result {time}",
   "remoteSkyConditionsOffline": "Conditions offline · last result {time}",
+  "remoteSkyConditionsNotFetched": "Conditions offline: nothing fetched yet (not cloud-unknown)",
   "remoteSkyPassAlertTitle": "Pass reminder",
   "remoteSkyPassDownlink": "DL {mhz} MHz",
+  "remoteSkyPassDownlinks": "DL options {count} (not picked for you)",
   "remoteSkyPassAlertBody": "{name} passes in {minutes} min",
   "remoteSkyPassAlertScheduled": "Pass reminder scheduled for {time}",
   "remoteSkyPassAlertUnavailable": "System reminders unavailable · in-app countdown only",
@@ -31,11 +33,22 @@
   "remoteSkySunAlt": "Sun altitude",
   "remoteSkyIndex": "Stargazing index",
   "remoteSkyNextPass": "Next pass",
+  "remoteSkyPassNow": "Pass in progress",
   "remoteSkyPassInProgress": "in progress",
   "remoteSkyPassMinutes": "in {minutes} min",
   "remoteSkyPassMaxAlt": "max {alt}°",
   "remoteSkyNoPasses": "No pass in the next 24 h",
   "remoteSkyPassesUnknown": "Unknown (not provided by the desktop)",
+  "remoteSkyNoPassesWithin": "No pass in the next {hours} h",
+  "@remoteSkyNoPassesWithin": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteSkyPassesNotFetched": "not fetched (passes offline, auto-retry later)",
+  "remoteSkyPassesAllEnded": "All listed passes have ended (waiting for refresh)",
   "statusConnected": "rtl_tcp connected",
   "statusConnecting": "Connecting…",
   "statusReconnecting": "Connection lost, reconnecting automatically",
@@ -257,6 +270,7 @@
   "settingsGatewayGnssFix": "Online · fix valid",
   "settingsGatewayGnssWaitingFix": "Online · waiting for fix",
   "settingsGatewayGnssFixUnknown": "Online · fix —",
+  "settingsGatewayGnssPortOpenNoData": "Port open, no data",
   "settingsGatewaySdrDevice": "Device {device}",
   "@settingsGatewaySdrDevice": {
     "placeholders": {
@@ -265,6 +279,39 @@
       }
     }
   },
+  "settingsGatewaySdrDataAge": "Last data {seconds} s ago",
+  "@settingsGatewaySdrDataAge": {
+    "placeholders": {
+      "seconds": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssFixAge": "Last fix {seconds} s ago",
+  "@settingsGatewayGnssFixAge": {
+    "placeholders": {
+      "seconds": {"type": "String"}
+    }
+  },
+  "settingsGatewayAgeNegative": "negative age (clock rolled back)",
+  "settingsGatewaySdrDataAgeMinutes": "Last data {minutes} min ago",
+  "@settingsGatewaySdrDataAgeMinutes": {
+    "placeholders": {
+      "minutes": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssFixAgeMinutes": "Last fix {minutes} min ago",
+  "@settingsGatewayGnssFixAgeMinutes": {
+    "placeholders": {
+      "minutes": {"type": "String"}
+    }
+  },
+  "settingsGatewayGnssAntennaOpen": "Antenna open (check feedline)",
+  "settingsGatewayGnssAntennaShort": "Antenna short (check feedline)",
+  "settingsGatewayGnssAntennaOk": "Antenna OK",
+  "settingsGatewayTimeSourcePps": "Time base GNSS-PPS",
+  "settingsGatewayTimeSourceNmea": "Time base GNSS-NMEA",
+  "settingsGatewayTimeSourceNtp": "Time base NTP",
+  "settingsGatewayTimeSourceNone": "Time base: local clock (unsynced)",
+  "settingsGatewayTimeSourceUnknown": "Time base —",
   "settingsGatewayGnssPort": "Port {port}",
   "@settingsGatewayGnssPort": {
     "placeholders": {
@@ -300,6 +347,18 @@
       }
     }
   },
+  "settingsGatewaySdrReconnectStopped": "Reconnect stopped ({reason})",
+  "@settingsGatewaySdrReconnectStopped": {
+    "placeholders": {
+      "reason": {"type": "String"}
+    }
+  },
+  "settingsGatewaySdrLastError": "Last error {error}",
+  "@settingsGatewaySdrLastError": {
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
   "settingsGatewayUpdated": "Updated {time}",
   "@settingsGatewayUpdated": {
     "placeholders": {
@@ -324,6 +383,10 @@
       }
     }
   },
+  "settingsGatewayStationSourceGnss": "GNSS fix",
+  "settingsGatewayStationSourceGnssNoFix": "GNSS, no fix",
+  "settingsGatewayStationSourceManual": "Manual",
+  "settingsGatewayStationSourceUnknown": "Source unknown",
   "settingsGatewayReason": "Reason {reason}",
   "@settingsGatewayReason": {
     "placeholders": {
@@ -367,6 +430,21 @@
       }
     }
   },
+  "settingsGatewayPassesWindow": "Next {hours} h",
+  "@settingsGatewayPassesWindow": {
+    "placeholders": {
+      "hours": {"type": "String"}
+    }
+  },
+  "settingsGatewayPassesMinAlt": "min alt ≥{alt}°",
+  "@settingsGatewayPassesMinAlt": {
+    "placeholders": {
+      "alt": {"type": "String"}
+    }
+  },
+  "settingsGatewayPassesTleMinutes": "TLE {minutes} min old",
+  "settingsGatewayPassesTleHours": "TLE {hours} h old",
+  "settingsGatewayPassesTleFuture": "TLE epoch is in the future (check clocks)",
   "settingsGatewaySpectrum": "Read spectrum snapshot",
   "settingsGatewaySpectrumModeSnapshot": "read-only, not live",
   "settingsGatewaySpectrumModeRealtime": "live",
@@ -1026,6 +1104,7 @@
   "usbGnssPermissionDenied": "USB GNSS permission denied · allow it in system settings and return, or replug",
   "usbGnssFix": "USB GNSS has a fix",
   "usbGnssConnectedWaitingFix": "USB GNSS connected · waiting for a fix",
+  "usbGnssConnectedNoData": "USB GNSS connected · port open but no data",
   "usbGnssReadFailedReconnecting": "USB GNSS read failed · reconnecting",
   "usbGnssReconnecting": "USB GNSS reconnecting",
   "usbGnssStopping": "USB GNSS releasing the serial port",

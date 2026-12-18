@@ -22,6 +22,7 @@ sky_weather.py — 天气/云量驱动的今晚观测决策层
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import time
@@ -30,6 +31,8 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "WEATHER_API_URL",
@@ -62,11 +65,14 @@ _HOURLY_VARS = (
 
 
 def _offline() -> bool:
-    try:
-        from .orbit import _network_disabled
-        return bool(_network_disabled())
-    except Exception:  # noqa: BLE001 - 门不可用时按在线处理
-        return False
+    """是否禁网（用叶子 net_policy 的公开名）。
+
+    旧写法 ``from .orbit import _network_disabled`` 会抛 ImportError 并被
+    ``except: return False`` 吞掉，等于「离线模式永远不生效」——离线时仍会
+    去读网络缓存路径，与「离线优先、不静默联网」的口径相反。
+    """
+    from .net_policy import network_disabled
+    return bool(network_disabled())
 
 
 def _cache_path(lat: float, lon: float) -> str:
@@ -162,6 +168,7 @@ def fetch_weather(latitude_deg: float, longitude_deg: float, *,
         try:
             raw = fetcher(lat, lon)
         except Exception as e:  # noqa: BLE001 - 注入源失败也如实上报
+            logger.debug("注入的天气数据源失败，按不可用上报: %s", e)
             return {"available": False, "source": "injected", "hourly": [],
                     "error": f"注入的天气数据源失败: {e}", "offline": False}
         rows = parse_open_meteo(raw)
@@ -196,6 +203,7 @@ def fetch_weather(latitude_deg: float, longitude_deg: float, *,
     try:
         raw = _http_get_json(url, timeout)
     except Exception as e:  # noqa: BLE001 - 网络失败必须诚实返回
+        logger.debug("天气服务请求失败，按不可用上报: %s", e)
         return {"available": False, "source": "open-meteo", "hourly": [],
                 "offline": False, "error": f"天气服务请求失败: {e}"}
 
@@ -304,7 +312,8 @@ def night_window(local_date: date, latitude_deg: float, longitude_deg: float
     try:
         today = compute_twilight_times(local_date, gs)
         tomorrow = compute_twilight_times(local_date + timedelta(days=1), gs)
-    except Exception:  # noqa: BLE001 - 极区/坏输入退回固定窗口
+    except Exception as e:  # noqa: BLE001 - 极区/坏输入退回固定窗口
+        logger.debug("晨昏时刻计算失败，退回 20:00-06:00 固定窗口: %s", e)
         base = datetime(local_date.year, local_date.month, local_date.day,
                         20, 0, tzinfo=timezone.utc)
         end_dt = base + timedelta(hours=10)
@@ -542,12 +551,14 @@ def plan_observing_night(latitude_deg: float, longitude_deg: float, *,
                 rec["trend"] = ("rising" if alt_later > alt_now + 0.5 else
                                 "setting" if alt_later < alt_now - 0.5 else
                                 "steady")
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001 - 趋势算不出就标 unknown
+                logger.debug("天体现在/15 分钟后高度计算失败，趋势标 unknown: %s", e)
                 rec["trend"] = "unknown"
             rec["suggested_time_unix"] = observe_unix
             rec["suggested_time_utc"] = _iso_utc(observe_unix)
             targets.append(rec)
     except Exception as e:  # noqa: BLE001 - 天体层失败不拖垮天气结论
+        logger.debug("可见天体计算失败，结论不含天体清单: %s", e)
         notes.append(f"可见天体计算失败: {e}")
 
     passes: List[Dict[str, Any]] = []
@@ -563,6 +574,7 @@ def plan_observing_night(latitude_deg: float, longitude_deg: float, *,
             passes = rep.get("passes", [])
             degraded = rep.get("degraded", [])
         except Exception as e:  # noqa: BLE001 - TLE 不可用要如实说明
+            logger.debug("过境预测失败，按卫星不可用降级: %s", e)
             degraded = [{"reason": "satellite_unavailable", "detail": str(e)}]
 
     verdict = assess.get("verdict", "unknown")

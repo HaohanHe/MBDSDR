@@ -73,6 +73,21 @@ from typing import List, Dict, Any, Optional, Tuple, Union
 
 logger = logging.getLogger(__name__)
 
+#: 高频路径（每次读/每帧）里的降级错误：同一种只记一次，避免 debug 刷屏。
+#: 键取「位置」而非异常消息——消息里常带地址/序号，会把同一故障拆成无数条；
+#: 重复次数记在计数器里，排障时可按需查看。
+_logged_once_keys: Dict[str, int] = {}
+_logged_once_lock = threading.Lock()
+
+
+def _log_once(key: str, message: str, exc: BaseException) -> None:
+    """同一 ``key`` 的降级错误只写一条 debug 日志；之后只累加计数。"""
+    with _logged_once_lock:
+        seen = _logged_once_keys.get(key, 0)
+        _logged_once_keys[key] = seen + 1
+    if seen == 0:
+        logger.debug("%s（后续同类只计数不刷屏）：%s", message, exc)
+
 # host:port 的唯一实现（桌面连接对话框与环境变量共用）
 from mbdsdr_ai.net_utils import parse_host_port  # noqa: E402
 
@@ -521,8 +536,8 @@ class SDRBackend:
         """断开设备。"""
         try:
             self.stop_audio()
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 断开路径尽力而为，但留痕
+            logger.debug("断开时停止音频失败（继续断链）：%s", e)
         self.status.connected = False
         self.status.link_state = "disconnected"
         # 会话读数归零/归 None：rssi/snr 的 None 语义是「从未采到」，
@@ -625,7 +640,8 @@ class SDRBackend:
             return 0
         try:
             return max(0, int(rr.available()))
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 读积压失败按 0 处理，但留痕
+            logger.debug("读取环形缓冲积压失败（按 0 处理）：%s", e)
             return 0
 
     def _clear_ring_for_retune(self) -> None:
@@ -634,8 +650,8 @@ class SDRBackend:
         if rr is not None:
             try:
                 rr.clear()
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 清空失败不阻断切换，但留痕
+                logger.debug("切换时清空环形缓冲失败（继续切换）：%s", e)
 
     def _begin_retune(self, kind: str) -> Optional[float]:
         """进入 switching；并发切换直接拒绝（不排队、不交叉）。"""
@@ -883,8 +899,8 @@ class SDRBackend:
             bw = float(bw_info["high_hz"] - bw_info["low_hz"])
             if bw > 0 and self._apply_bandwidth(bw):
                 self.status.bandwidth_hz = bw
-        except Exception:
-            pass  # 表缺失/硬件拒绝时保留原有 bandwidth，不阻断模式切换
+        except Exception as e:  # noqa: BLE001 - 表缺失/硬件拒绝时保留原带宽，留痕
+            logger.debug("按模式设置带宽失败（保留原 bandwidth）：%s", e)
         # 模式改变 → 重建整条接收链（if_sr/解调器/重采样器都可能变）
         self._invalidate_rx_chain(rebuild=True)
         return True
@@ -922,7 +938,8 @@ class SDRBackend:
         if rr is not None and hasattr(rr, "subscribe"):
             try:
                 return rr.subscribe(name)
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 订阅失败回退直接读，留痕
+                logger.debug("IQ 订阅失败（回退 read_samples）：%s", e)
                 return None
         return None
 
@@ -959,8 +976,8 @@ class SDRBackend:
                 if not self.status.error_code:
                     self.status.error_code = error_code_for_buffer_level(
                         level["level"])
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 高频路径：只记一次，避免刷屏
+                _log_once("get_status.ring_stats", "读取环形缓冲统计失败", e)
         # 最后一次真实数据距今时间（有 ring 的后端在生产者成功读到时刷新）。
         last_ts = getattr(self, "_last_ring_data_time", None)
         if last_ts is not None:
@@ -1000,6 +1017,9 @@ class SDRBackend:
             ready = bool(self._tx_ready())
             note = ""
         except Exception as e:  # noqa: BLE001
+            # 能力矩阵对上层是「未就绪 + 原因」；日志里也要能看到同一原因，
+            # 否则工具面只显示一句话，排查时不知道是哪一步炸的。
+            logger.debug("发射就绪检查异常，按未就绪上报: %s", e)
             ready = False
             note = f"就绪检查异常: {type(e).__name__}: {e}"
         return {
@@ -1035,15 +1055,15 @@ class SDRBackend:
         elif self._receive_chain is not None:
             try:
                 self._receive_chain.reset()
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 重置失败仍可重建，但留痕
+                logger.debug("接收链重置失败（下次按需重建）：%s", e)
         # 清空环形缓冲里旧频/旧模式数据（若存在）
         rr = getattr(self, "_ring_reader", None)
         if rr is not None:
             try:
                 rr.clear()
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 清空失败不阻断配置切换
+                logger.debug("配置变更时清空环形缓冲失败（继续）：%s", e)
 
     def _ensure_receive_chain(self):
         """按需构建/同步 ReceiveChain。未连接或依赖缺失返回 None（不造假）。"""
@@ -1083,8 +1103,8 @@ class SDRBackend:
             try:
                 self._receive_chain.set_squelch(self.status.squelch_db)
                 self._receive_chain.set_gain(self.status.gain_db)
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 参数同步失败不重建，但留痕
+                logger.debug("接收链参数同步失败（沿用旧参数）：%s", e)
         return self._receive_chain
 
     # ---- 接收链多普勒补偿（唯一施加点：基带 NCO） ----
@@ -1141,7 +1161,10 @@ class SDRBackend:
         if chain is None:
             try:
                 st = self._doppler_src().reading()
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
+                # 读数拿不到时上层只看到空 dict（补偿量显示为 0），
+                # 必须留痕才能区分「没开补偿」与「读数源坏了」。
+                logger.debug("多普勒补偿读数不可用，按空读数上报: %s", e)
                 st = {}
             predicted = None
             if st.get("valid") and st.get("doppler_hz") is not None:
@@ -1223,7 +1246,8 @@ class SDRBackend:
         # 音频线程没跑：自己拉 IQ 跑一块
         try:
             iq = self.read_samples(max(num_samples * 4, 4096))
-        except Exception:
+        except Exception as e:
+            logger.debug("音频回退路径读取 IQ 失败，本块音频返回空: %s", e)
             return None
         if iq is None or len(iq) == 0:
             return None
@@ -1236,7 +1260,8 @@ class SDRBackend:
                                              detail=str(e))
             logger.warning("接收链多普勒补偿失败: %s", e)
             return None
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 单块音频丢弃，不中断接收
+            logger.debug("音频链处理异常，本块音频返回空: %s", e)
             return None
         if audio is None or len(audio) == 0:
             return None
@@ -1259,7 +1284,8 @@ class SDRBackend:
                     iq = self._audio_sub.read(iq_block, timeout=1.0)
                 else:
                     iq = self.read_samples(iq_block)
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 高频路径：只记一次，避免刷屏
+                _log_once("iq_reader_loop.read", "读取 IQ 失败（本块跳过）", e)
                 iq = None
             if iq is None or len(iq) == 0:
                 if self._audio_stop_event.is_set():
@@ -1307,8 +1333,8 @@ class SDRBackend:
             if self._audio_player is not None:
                 try:
                     self._audio_player.write(audio)
-                except Exception:
-                    pass
+                except Exception as e:  # noqa: BLE001 - 高频路径：只记一次
+                    _log_once("audio_loop.write", "写声卡失败（本块音频丢弃）", e)
             # 入队供 read_audio() 拉取（有界，丢旧保新）
             with self._audio_out_lock:
                 self._audio_out_q.append(audio)
@@ -1387,8 +1413,8 @@ class SDRBackend:
         if self._audio_player is not None:
             try:
                 self._audio_player.stop()
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 停声卡失败不阻断收尾，但留痕
+                logger.debug("停止音频播放器失败（继续收尾）：%s", e)
             self._audio_player = None
         with self._audio_out_lock:
             self._audio_out_q.clear()
@@ -1403,7 +1429,8 @@ class SDRBackend:
         nfft = int(nfft)
         try:
             iq = self.read_samples(nfft)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 单帧频谱失败不抛给 UI
+            logger.debug("频谱读取 IQ 失败，本帧返回空: %s", e)
             return None
         if iq is None or len(iq) < nfft:
             return None
@@ -1438,6 +1465,7 @@ class SDRBackend:
         self.status.recording = True
         self.status.recording_path = path
         self.status.recording_duration = duration
+        self.status.recording_error = ""       # 新一轮录制：上一次的失败原因不跟过来
         self._recording_format = fmt
         self._recording_gain = gain
         self._recording_decimation = decimation
@@ -1541,7 +1569,10 @@ class SDRBackend:
                         break  # csv 到限：文本写完即收尾
 
         except Exception as e:
-            print(f"录制线程错误: {e}")
+            # 旧实现只 print 一句：线程挂了、文件可能一个字节都没写，但 status
+            # 里查不到原因，工具侧只能回「文件没生成」并把用户引去猜权限/磁盘。
+            self.status.recording_error = f"{type(e).__name__}: {e}"
+            logger.warning("录制线程错误（%s）: %s", path, e)
         finally:
             close_error = None
             try:
@@ -1554,6 +1585,12 @@ class SDRBackend:
                 # 后面照样会写 sidecar，不标出来等于告诉回放方「这份文件完整」。
                 close_error = e
                 logger.warning("录制文件收尾关闭失败，文件可能不完整: %s", e)
+                _tail = (f"录制文件收尾关闭失败（{type(e).__name__}: {e}）；"
+                         "文件尾部（WAV 头/最后一块）可能没落盘")
+                # 线程已经报过错时保留根因在前，收尾问题追加在后，不互相覆盖。
+                self.status.recording_error = (
+                    f"{self.status.recording_error}；{_tail}"
+                    if self.status.recording_error else _tail)
             self.status.recording = False
             self._write_recording_sidecar(path, fmt_l, effective_rate,
                                           samples_total, decimation,
@@ -1589,7 +1626,14 @@ class SDRBackend:
             with open(path + ".json", "w", encoding="utf-8") as f:
                 json.dump(metadata, f, indent=2, ensure_ascii=False)
         except Exception as e:
-            print(f"写 sidecar JSON 错误: {e}")
+            # sidecar 写不进去 = 文件在、元数据没了：回放方只能猜采样率/中心频率。
+            # 旧实现只 print，工具侧「录制已停止」看不出这份文件缺元数据。
+            _tail = (f"sidecar 元数据写入失败（{type(e).__name__}: {e}）；"
+                     "回放/解码时需显式给 sample_rate_hz/center_freq_hz")
+            logger.warning("写录制 sidecar 失败（%s）: %s", path, e)
+            self.status.recording_error = (
+                f"{self.status.recording_error}；{_tail}"
+                if self.status.recording_error else _tail)
 
     def stop_recording(self) -> str:
         """停止录制，返回文件路径。定时自动停止后再调用也应幂等返回该路径。"""
@@ -1684,6 +1728,13 @@ def reader_backoff_s(failures: int, link_state: str = "") -> float:
     if failures >= 20:
         return 0.05
     return 0.005
+
+
+#: `disconnect()` 里对「生产者线程是否已退出」的**第二次**观察窗口（秒）。
+#: `_ThreadedRingReader.stop()` 自身已 join 2.0 s；负载高时线程可能刚过界才退出，
+#: 这里再看一眼，避免把「已退出但没来得及 join」报成「close 结果未知」。
+#: 判据不变：窗口之后仍活着才升级为「关闭未知、保留句柄与占用、要求重试」。
+_RING_STOP_GRACE_S = 0.5
 
 
 class _ThreadedRingReader:
@@ -1859,7 +1910,8 @@ class _ThreadedRingReader:
             return ""
         try:
             return str(fn() or "")
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 高频路径：只记一次，避免刷屏
+            _log_once("link_state", "读取链路状态失败（按未断开处理）", e)
             return ""
 
     def _write(self, chunk: np.ndarray):
@@ -1945,8 +1997,8 @@ class _ThreadedRingReader:
         if self._bounded is not None:
             try:
                 self._bounded.close()
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 关缓冲失败不阻断停线程，但留痕
+                logger.debug("停止时关闭有界缓冲失败（继续 join）：%s", e)
         if self._thread is not None:
             self._thread.join(timeout=2.0)
             # join 超时 ≠ 线程已退出：保留引用，下一次 stop()/调用方还能 join
@@ -2039,7 +2091,8 @@ class RTLSDRBackend(SDRBackend):
                     lib.rtlsdr_close(dev)
             RTLSDRBackend._TUNER_PROBE_CACHE[key] = (tcode, now)
             return tcode
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 探测失败按 Unknown 缓存，留痕
+            _log_once("probe_tuner_type", "探测调谐器型号失败（按 Unknown）", e)
             RTLSDRBackend._TUNER_PROBE_CACHE[key] = (0, now)
             return 0
 
@@ -2202,15 +2255,21 @@ class RTLSDRBackend(SDRBackend):
         self._rtl_tcp_proc = None
 
     @staticmethod
-    def list_devices() -> list:
-        """枚举本机 USB RTL-SDR，返回 [{index, serial, tuner}]，无库/无设备返回 []。"""
+    def list_devices(notes: Optional[List[str]] = None) -> list:
+        """枚举本机 USB RTL-SDR，返回 [{index, serial, tuner}]，无库/无设备返回 []。
+
+        ``notes`` 是可选**出参**：空表时把「为什么空」写进去（库缺失 / pyrtlsdr
+        不可用）。返回 [] 本身永远只表示「没枚举到」——把「后端没装」读成
+        「没插棒」会让用户去查一根其实插好的线（见 agent.probe_hardware_
+        capabilities 对 unknown 的用法）。
+        """
         try:
             # Windows: guide rtlsdr/libusb DLLs (incl. SDR++/SDR# extracted dirs)
             try:
                 from .windows_setup import setup_rtlsdr_windows
                 setup_rtlsdr_windows(import_test=False)
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - DLL 路径准备失败不阻断枚举
+                logger.debug("枚举前准备 librtlsdr DLL 路径失败（继续枚举）：%s", e)
             import rtlsdr as _rtlsdr
             from rtlsdr import RtlSdr
             out = []
@@ -2222,7 +2281,8 @@ class RTLSDRBackend(SDRBackend):
                 RTLSDRBackend._LAST_DEVICE_COUNT = n
             try:
                 serials = RtlSdr.get_device_serial_addresses()  # list, not dict
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 序列号缺失不阻断枚举
+                logger.debug("读取设备序列号失败（按空序列号枚举）：%s", e)
                 serials = []
             for i in range(n):
                 serial = serials[i] if i < len(serials) else ""
@@ -2233,6 +2293,8 @@ class RTLSDRBackend(SDRBackend):
         except ImportError as e:
             # 缺 pyrtlsdr 库：必须 log 出来，不能和"无设备"静默混为一谈
             logger.warning("pyrtlsdr 未安装，无法枚举 RTL-SDR 设备: %s", e)
+            if notes is not None:
+                notes.append("pyrtlsdr 未安装：RTL-SDR 原生 USB 枚举不可用")
             return []
         except Exception as e:
             # pyrtlsdr 可能在 import 期就炸（本机实测：librtlsdr.dll 未导出
@@ -2242,6 +2304,9 @@ class RTLSDRBackend(SDRBackend):
             _warn_once(
                 "pyrtlsdr_unusable",
                 "pyrtlsdr 不可用（%s），回退仓库自有 ctypes 枚举", e)
+            if notes is not None:
+                notes.append(
+                    f"pyrtlsdr 不可用（{type(e).__name__}: {e}）")
             return RTLSDRBackend._enumerate_via_ctypes()
 
     @staticmethod
@@ -2268,8 +2333,9 @@ class RTLSDRBackend(SDRBackend):
         try:
             from .windows_setup import setup_rtlsdr_windows
             setup_rtlsdr_windows(import_test=False)
-        except Exception:
-            pass
+        except Exception as e:
+            # DLL 目录注册失败不影响下面的 ctypes.CDLL 兜底，但要留痕。
+            logger.debug("Windows DLL 目录注册失败（继续按 PATH 兜底）: %s", e)
 
         lib = None
         for name in ("rtlsdr.dll", "librtlsdr.dll"):
@@ -2297,8 +2363,9 @@ class RTLSDRBackend(SDRBackend):
             lib.rtlsdr_get_device_usb_strings.argtypes = [
                 ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]
             lib.rtlsdr_get_device_usb_strings.restype = ctypes.c_int
-        except Exception:
-            pass
+        except Exception as e:
+            # 型号/序列号签名设置失败 → 后面读到的字符串可能不可靠，留痕。
+            logger.debug("回退枚举：设置 USB 字符串签名失败: %s", e)
 
         out = []
         for i in range(count):
@@ -2310,7 +2377,8 @@ class RTLSDRBackend(SDRBackend):
                 if lib.rtlsdr_get_device_usb_strings(
                         i, manufact, product, serial_buf) == 0:
                     serial = serial_buf.value.decode("ascii", "replace").strip()
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 序列号读不到不影响枚举
+                logger.debug("回退枚举：读取设备 %d 的 USB 字符串失败: %s", i, e)
                 serial = ""
 
             # 开设备读真实调谐器型号（FC0012 等）；打不开就如实 Unknown
@@ -2324,7 +2392,9 @@ class RTLSDRBackend(SDRBackend):
                                 int(lib.rtlsdr_get_tuner_type(dev)), "Unknown")
                         finally:
                             lib.rtlsdr_close(dev)
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 探测失败如实报 Unknown
+                logger.debug("回退枚举：探测设备 %d 调谐器型号失败，按 Unknown 上报: %s",
+                             i, e)
                 tuner = "Unknown"
 
             out.append({"index": i, "serial": serial, "tuner": tuner})
@@ -2347,8 +2417,8 @@ class RTLSDRBackend(SDRBackend):
             from .windows_setup import default_candidate_dirs
             for d in default_candidate_dirs():
                 cands.append(os.path.join(d, "rtl_tcp.exe"))
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 候选目录缺失不阻断查找
+            logger.debug("列举 rtl_tcp 候选目录失败（继续查找）：%s", e)
         for c in cands:
             if os.path.isfile(c):
                 return c
@@ -2380,7 +2450,8 @@ class RTLSDRBackend(SDRBackend):
             probe.bind(("127.0.0.1", 0))
             port = int(probe.getsockname()[1])
             probe.close()
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 取随机端口失败退回 1234
+            logger.debug("选取 rtl_tcp 动态端口失败（退回 1234）：%s", e)
             port = 1234
 
         try:
@@ -2412,8 +2483,9 @@ class RTLSDRBackend(SDRBackend):
         if adapter is None:
             try:
                 proc.terminate()
-            except Exception:
-                pass
+            except Exception as e:
+                # 子进程可能已自行退出；回收失败只留痕（避免僵尸靠 disconnect 兜底）。
+                logger.debug("rtl_tcp 子进程终止失败: %s", e)
             logger.warning("rtl_tcp 兜底连接失败（%s），已回收子进程", last_err)
             return False
         self._sdr = adapter
@@ -2454,11 +2526,12 @@ class RTLSDRBackend(SDRBackend):
                 try:
                     from .windows_setup import setup_rtlsdr_windows
                     setup_rtlsdr_windows(import_test=False)
-                except Exception:
-                    pass
+                except Exception as e:  # noqa: BLE001 - DLL 路径准备失败不阻断打开
+                    logger.debug("打开前准备 librtlsdr DLL 路径失败（继续）：%s", e)
                 try:
                     from rtlsdr import RtlSdr
                 except Exception as e:
+                    logger.debug("pyrtlsdr 导入失败，尝试拉起本地 rtl_tcp 兜底: %s", e)
                     # 本机实测（非推测）：librtlsdr.dll 未导出 rtlsdr_set_dithering，
                     # pyrtlsdr 的 librtlsdr.py:147 在 import 期即失败，本地 USB 直连
                     # 这条路径在本机不可用。必须如实告知并指明可用的替代路径，
@@ -2495,7 +2568,8 @@ class RTLSDRBackend(SDRBackend):
             try:
                 from . import rtlsdr_params as _rp
                 self._gain_table_db = _rp.get_gain_table(self.tuner_name)
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 增益表缺失按空表降级
+                logger.debug("载入调谐器离散增益表失败，按空表继续: %s", e)
                 self._gain_table_db = []
             self.status.connected = True
             self.status.link_state = "connected"
@@ -2657,6 +2731,7 @@ class RTLSDRBackend(SDRBackend):
         try:
             out = self._sdr.read_samples(num_samples)
         except Exception as e:
+            logger.debug("读设备失败，已按链路丢失记账: %s", e)
             self._mark_link_lost(
                 "disconnected", f"读设备失败: {type(e).__name__}: {e}")
             return None
@@ -2667,7 +2742,9 @@ class RTLSDRBackend(SDRBackend):
             if callable(health_fn):
                 try:
                     health = health_fn()
-                except Exception:
+                except Exception as e:  # noqa: BLE001 - 高频路径：只记一次
+                    _log_once("ring_read.data_health",
+                              "读取后端数据健康失败（按无健康信息处理）", e)
                     health = None
             if health and health.get("state") == "stale":
                 self.status.link_state = "stale"
@@ -2734,8 +2811,10 @@ class RTLSDRBackend(SDRBackend):
                     if k in extra:
                         out[k] = extra[k]
                 out["observer"] = "rtl_tcp"
-            except Exception:
-                pass
+            except Exception as e:
+                # health_fn 是每帧/每次状态轮询都会调的高频路径：同一故障只记一次。
+                _log_once("rtlsdr_rtl_tcp_health_fn",
+                          "rtl_tcp 健康观测失败（本次状态缺 observer 扩展字段）", e)
         return out
 
     def disconnect(self):
@@ -2750,6 +2829,18 @@ class RTLSDRBackend(SDRBackend):
                 self._hardware_close_error = exc
                 logger.warning("RTL 接收生产者停止异常，保留引用: %s", exc)
             ring_thread = getattr(self._ring_reader, "_thread", None)
+            # `stop()` 内部已 join 过 2.0 s；本机负载高时线程可能「刚过界」才退出
+            # （全量跑根套件时实测：同一条热插拔用例单跑必过、整组跑到第 8000
+            # 例才偶发「close 结果未知」）。这里再给一个短窗口，避免把「已退出
+            # 但没来得及 join」误报成关闭未知——语义不变：真卡死的驱动仍在窗口
+            # 之后判未知，句柄与占用登记照样保留、照样要求重试。
+            if ring_thread is not None and ring_thread.is_alive():
+                # 只对「真的 Thread」加观察窗口：测试里 `_thread` 可能是只实现
+                # `is_alive()` 的替身（test_device_owner_lock 的假生产者），
+                # 直接调 join 会 AttributeError。
+                join = getattr(ring_thread, "join", None)
+                if callable(join):
+                    join(timeout=_RING_STOP_GRACE_S)
             if ring_thread is None or not ring_thread.is_alive():
                 self._ring_reader = None
             else:
@@ -2810,7 +2901,8 @@ class RTLSDRBackend(SDRBackend):
             else:
                 try:
                     still_running = proc.poll() is None
-                except Exception:
+                except Exception as e:  # noqa: BLE001 - 判定失败按仍在运行处理
+                    logger.debug("回收 rtl_tcp：poll 判定失败，按仍在运行处理: %s", e)
                     still_running = True
             if still_running:
                 if self._hardware_close_error is None:
@@ -2836,7 +2928,8 @@ class RTLSDRBackend(SDRBackend):
         try:
             from . import rtlsdr_params as _rp
             tlo, thi = _rp.get_frequency_range(self.tuner_name)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 读不到就用设备声明区间
+            logger.debug("读取调谐器频率范围失败，沿用设备声明区间: %s", e)
             return lo, hi
         if thi <= 0.0:
             # 型号未知（探测失败）：不替它编造范围，只用设备声明区间。
@@ -2879,8 +2972,9 @@ class RTLSDRBackend(SDRBackend):
                 continue
             try:
                 actual = int(self._sdr.center_freq)
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 回读不可用按写入成功
                 # 回读不可用，直接认为成功（pyrtlsdr 某些后端不支持回读）
+                logger.debug("调谐回读不可用，按写入成功处理: %s", e)
                 matched = True
                 break
             if actual == target:
@@ -3013,11 +3107,12 @@ class RTLSDRBackend(SDRBackend):
                     target = snapped
             try:
                 self._sdr.set_manual_gain_mode(1)  # 1 = manual tuner gain
-            except Exception:
+            except Exception as e:
                 try:
                     self._sdr.gain_mode = 1
-                except Exception:
-                    pass
+                except Exception as e2:
+                    # 两条路都失败：增益模式可能仍是自动，回读会与预期不符，留痕。
+                    logger.debug("设置手动增益模式失败（两条路都不支持）: %s / %s", e, e2)
             self._sdr.gain = float(target)
             # 回读确认：pyrtlsdr 的 ``gain`` getter 调 rtlsdr_get_tuner_gain，
             # 拿到的是 librtlsdr 实际写入的离散档——setter 先按 gain_values
@@ -3065,19 +3160,19 @@ class RTLSDRBackend(SDRBackend):
         try:
             self.status.frequency_hz = float(self._sdr.center_freq)
             got += 1
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 设备不支持回读是正常分支，留痕
+            logger.debug("RTL-SDR 回读中心频率失败（设备不支持时正常）：%s", e)
         try:
             self.status.sample_rate_hz = float(self._sdr.sample_rate)
             got += 1
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug("RTL-SDR 回读采样率失败（设备不支持时正常）：%s", e)
         try:
             self.status.gain_db = float(self._sdr.gain)
             self.status.agc_enabled = False
             got += 1
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug("RTL-SDR 回读增益失败（设备不支持时正常）：%s", e)
         if got:
             logger.info(f"RTL-SDR 回读硬件状态: freq={self.status.frequency_hz/1e6:.3f}MHz, "
                         f"rate={self.status.sample_rate_hz/1e3:.1f}kHz, gain={self.status.gain_db:.1f}dB")
@@ -3122,16 +3217,18 @@ class RTLSDRBackend(SDRBackend):
             try:
                 try:
                     self._sdr.set_manual_gain_mode(0 if enabled else 1)
-                except Exception:
+                except Exception as e:
                     try:
                         self._sdr.gain_mode = 0 if enabled else 1
-                    except Exception:
-                        pass
+                    except Exception as e2:
+                        logger.debug("AGC 前置增益模式设置失败（两条路）: %s / %s", e, e2)
                 self._sdr.set_agc_mode(bool(enabled))
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 改走属性赋值
+                logger.debug("AGC 设置失败，改走属性赋值: %s", e)
                 try:
                     self._sdr.agc_mode = bool(enabled)
-                except Exception:
+                except Exception as e2:  # noqa: BLE001 - 两条路都不通即不支持
+                    logger.debug("AGC 属性赋值也失败，按不支持上报: %s", e2)
                     return False
         return True
 
@@ -3167,13 +3264,15 @@ class RTLSDRBackend(SDRBackend):
                 # 返回值（含 -2 "already set"）仅记录、不抛错、不 close。
                 librtlsdr.rtlsdr_set_freq_correction(dev_p, applied)
                 return True
-        except Exception:
-            pass
+        except Exception as e:
+            # ctypes 路不通（无 dev_p 或签名不符）→ 走属性赋值；留痕区分两条路。
+            logger.debug("PPM 低层 ctypes 下发失败（改走属性赋值）: %s", e)
         # 路径 B：无 ctypes 句柄（FakeRtlSdr / RtlSdrAio 无 dev_p）——走属性赋值。
         try:
             self._sdr.freq_correction = applied
             return True
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 属性赋值路也不通即失败
+            logger.debug("PPM 属性赋值下发失败: %s", e)
             return False
 
     def set_direct_sampling(self, branch: str = "q") -> bool:
@@ -3185,11 +3284,13 @@ class RTLSDRBackend(SDRBackend):
             try:
                 self._sdr.set_direct_sampling(val)
                 return True
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 改走属性赋值
+                logger.debug("直采 set_direct_sampling 调用失败，改走属性赋值: %s", e)
                 try:
                     self._sdr.direct_sampling = ("off" if val == 0 else branch.lower())
                     return True
-                except Exception:
+                except Exception as e2:  # noqa: BLE001 - 两条路都不通即失败
+                    logger.debug("直采属性赋值也失败: %s", e2)
                     return False
         return True
 
@@ -3199,7 +3300,8 @@ class RTLSDRBackend(SDRBackend):
             try:
                 self._sdr.set_bias_tee(bool(enabled))
                 return True
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 老棒/老库不支持偏置供电
+                logger.debug("偏置供电下发失败（老棒/老库不支持）: %s", e)
                 return False  # 老棒/老库不支持
         return False
 
@@ -3276,7 +3378,8 @@ class RTLSDRBackend(SDRBackend):
         if self._ring_reader is not None:
             try:
                 samples = self._ring_reader.read(num_samples, timeout=1.0)
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 高频路径：只记一次，避免刷屏
+                _log_once("rtlsdr.read_samples.ring", "从环形缓冲读样本失败", e)
                 return None
             if samples is None:
                 return None
@@ -3294,8 +3397,9 @@ class RTLSDRBackend(SDRBackend):
                     name="mbdsdr-rtl-direct-read",
                 )
             samples, code, message = self._direct_reader.read(num_samples)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 高频路径：只记一次，避免刷屏
             # USB 拔出或设备错误，降级返回 None
+            _log_once("rtlsdr.read_samples.direct", "直接读设备样本失败", e)
             return None
         if samples is None:
             self._direct_read_reason = {
@@ -3394,7 +3498,8 @@ class AISDRMiniBackend(SDRBackend):
             else:
                 self.disconnect()
                 return False
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 连接失败按未连接返回
+            logger.debug("AISDR Mini WebSocket 连接失败: %s", e)
             self.status.connected = False
             self._ws = None
             return False
@@ -3415,8 +3520,8 @@ class AISDRMiniBackend(SDRBackend):
                 gc.board.set_send_callable(None)
                 if gc.status.mode.value == "board_pwm":
                     gc.status.connected = False
-        except Exception:
-            pass  # 云台模块缺失不影响 SDR 主功能
+        except Exception as e:  # noqa: BLE001 - 云台模块缺失不影响 SDR 主功能
+            logger.debug("云台板载通道注入失败（不影响 SDR 主功能）：%s", e)
 
     def gimbal_set(self, az: float, el: float) -> Optional[Dict]:
         """驱动板载舵机云台（az 0-180°, el 0-90°, 负值释放）。"""
@@ -3430,8 +3535,8 @@ class AISDRMiniBackend(SDRBackend):
         if self._ws:
             try:
                 self._ws.close()
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 关 WebSocket 失败不阻断收尾
+                logger.debug("关闭 AISDR WebSocket 失败（继续收尾）：%s", e)
             self._ws = None
         self._inject_gimbal_channel(available=False)
         super().disconnect()
@@ -3641,15 +3746,15 @@ class HackRFBackend(SDRBackend):
             if f > 0:
                 self.status.frequency_hz = f
                 got += 1
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 回读失败不阻断，但留痕
+            logger.debug("HackRF 回读中心频率失败（设备不支持时正常）：%s", e)
         try:
             r = float(self._hackrf.get_sample_rate())
             if r > 0:
                 self.status.sample_rate_hz = r
                 got += 1
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug("HackRF 回读采样率失败（设备不支持时正常）：%s", e)
         self.status.gain_db = float(self._vga_db)
         return got > 0
 
@@ -3929,8 +4034,9 @@ class SoapySDRBackend(SDRBackend):
                 lo = min(float(r.minimum()) for r in rl)
                 hi = max(float(r.maximum()) for r in rl)
                 return (lo, hi)
-        except Exception:
-            pass
+        except Exception as e:
+            # 形态不认识就回落 default（调用方口径），但留痕便于补形态分支。
+            logger.debug("Soapy 范围解析失败（回落默认值）: %s", e)
         return default
 
     @staticmethod
@@ -3952,7 +4058,8 @@ class SoapySDRBackend(SDRBackend):
                     hi = max(float(r.maximum()) for r in rl)
             else:
                 return None
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 查不到按未知(None)上报
+            logger.debug("SoapySDR 范围读取失败，按未知(None)上报: %s", e)
             return None
         if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi):
             return None
@@ -3962,12 +4069,15 @@ class SoapySDRBackend(SDRBackend):
     # 枚举：优先 Python 绑定，降级 SoapySDRUtil CLI，都没有返回 []
     # ------------------------------------------------------------------
     @classmethod
-    def list_devices(cls) -> List[Dict[str, Any]]:
+    def list_devices(cls, notes: Optional[List[str]] = None) -> List[Dict[str, Any]]:
         """枚举真实 SoapySDR 设备。
 
         返回每台设备一个 dict，键：driver/label/serial/manufacturer/product/
         gain_range/freq_range/sample_rate_range/device_args。
         无 Python 绑定、无 CLI 时返回 [] 并 log warning（**绝不**返回假设备）。
+
+        ``notes`` 是可选**出参**：把「后端本身不可用」的原因写进去，供上层把
+        「枚举为空」分成 unknown（后端没装）与 missing（真的没插）。
         """
         # 路径 1：原生 Python 绑定
         try:
@@ -3980,21 +4090,32 @@ class SoapySDRBackend(SDRBackend):
                 "未安装 SoapySDR Python 绑定：pip install SoapySDR"
                 "（并按需安装 SoapyRTLSDR/SoapyHackRF/SoapyPlutoSDR 等驱动模块）。"
                 "原始导入错误: %s", e)
+            if notes is not None:
+                notes.append(
+                    f"SoapySDR Python 绑定未安装（{type(e).__name__}）")
         except Exception as e:
             SoapySDR = None
             logger.warning(f"SoapySDR 导入异常，降级 CLI 枚举: {e}")
+            if notes is not None:
+                notes.append(f"SoapySDR 导入异常（{type(e).__name__}: {e}）")
 
         if SoapySDR is not None:
             try:
                 return cls._enumerate_via_python(SoapySDR)
             except Exception as e:
                 logger.warning(f"SoapySDR Python 枚举失败，尝试 CLI 降级: {e}")
+                if notes is not None:
+                    notes.append(
+                        f"SoapySDR Python 枚举失败（{type(e).__name__}: {e}）")
 
         # 路径 2：SoapySDRUtil --find 命令行
         try:
             return cls._enumerate_via_cli()
         except Exception as e:
             _warn_once("soapy_cli_failed", "SoapySDRUtil CLI 枚举失败: %s", e)
+            if notes is not None:
+                notes.append(
+                    f"SoapySDRUtil CLI 枚举失败（{type(e).__name__}: {e}）")
 
         # 路径 3：都没有 → 优雅报设备未找到（返回 []，绝不抛异常到上层、绝不假设备）
         _warn_once(
@@ -4004,6 +4125,8 @@ class SoapySDRBackend(SDRBackend):
             "并按需安装对应 Soapy* 驱动模块后再识别硬件。"
             "（此为本进程内静态环境事实，仅首次报出，不予重复刷屏）"
         )
+        if notes is not None:
+            notes.append("SoapySDR 不可用（既无 Python 绑定也无 SoapySDRUtil）")
         return []
 
     @classmethod
@@ -4021,7 +4144,8 @@ class SoapySDRBackend(SDRBackend):
             # SWIG Kwargs 支持 .to_dict() 或直接迭代；做一次防御性转换
             try:
                 info = dict(kwargs)
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - SWIG Kwargs 不支持 dict()
+                logger.debug("SoapySDR 枚举条目 dict() 转换失败，改逐键取值: %s", e)
                 info = {str(k): str(getattr(kwargs, k, "")) for k in getattr(kwargs, "keys", lambda: [])()}
             entry = {
                 "driver": info.get("driver", "?"),
@@ -4435,7 +4559,8 @@ class SoapySDRBackend(SDRBackend):
             return []
         try:
             return list(self._sdr.listAntennas(self._rx, self._chan))
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 列不出按空表上报
+            logger.debug("列出 SoapySDR 天线失败，按空表上报: %s", e)
             return []
 
     def select_bandwidth_by_samplerate(self, sample_rate: float) -> float:
@@ -4450,7 +4575,8 @@ class SoapySDRBackend(SDRBackend):
         try:
             rng = self._sdr.getBandwidthRange(self._rx, self._chan)
             cands = [float(r.minimum()) for r in rng]
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 读不到范围即不选带宽
+            logger.debug("读取 SoapySDR 带宽范围失败，返回 0（不选带宽）: %s", e)
             return 0.0
         chosen = 0.0
         for bw in sorted(cands, reverse=True):   # 从大到小
@@ -4482,22 +4608,22 @@ class SoapySDRBackend(SDRBackend):
             self.status.sample_rate_hz = float(
                 self._sdr.getSampleRate(self._rx, self._chan))
             got += 1
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 设备不支持回读是正常分支，留痕
+            logger.debug("Soapy 回读采样率失败（设备不支持时正常）：%s", e)
         try:
             # 来源: Device.hpp:789 附近 getFrequency(RX, chan)
             self.status.frequency_hz = float(
                 self._sdr.getFrequency(self._rx, self._chan))
             self.status.frequency_source = "readback"
             got += 1
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug("Soapy 回读中心频率失败（设备不支持时正常）：%s", e)
         try:
             self.status.gain_db = float(
                 self._sdr.getGain(self._rx, self._chan))
             got += 1
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug("Soapy 回读增益失败（设备不支持时正常）：%s", e)
         # 用硬件真实范围覆盖构造时的占位范围。三项分开查：任一项失败不
         # 连坐其他项；采样率范围真查到了就把来源登记为 probed，界面才允许
         # 据此生成可见档位（缺省 unknown → 不回退成「按声明」）。
@@ -4505,21 +4631,21 @@ class SoapySDRBackend(SDRBackend):
             fr = self._sdr.getFrequencyRange(self._rx, self._chan)
             self.device.frequency_range = self._range_tuple(
                 fr, self.device.frequency_range)
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 范围探测失败按声明值，留痕
+            logger.debug("Soapy 探测频率范围失败（按声明值）：%s", e)
         try:
             sr = self._sdr.getSampleRateRange(self._rx, self._chan)
             sr_rng = self._range_tuple_strict(sr)
             if sr_rng is not None:
                 self.device.sample_rate_range = sr_rng
                 self.device.capability_status["sample_rate_range"] = "probed"
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug("Soapy 探测采样率范围失败（按声明值）：%s", e)
         try:
             gr = self._sdr.getGainRange(self._rx, self._chan)
             self.device.max_gain = float(gr.maximum())
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug("Soapy 探测增益范围失败（按声明值）：%s", e)
         return got > 0
 
     def read_samples(self, num_samples: int) -> Optional[np.ndarray]:
@@ -4670,16 +4796,17 @@ class USRPBackend(SDRBackend):
                     continue
                 setattr(self.status, field, v)
                 got += 1
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 设备不支持回读是正常分支
+                logger.debug("USRP 回读 %s 失败（设备不支持时正常）：%s",
+                             field, e)
         return got > 0
 
     def disconnect(self):
         if self._rx_stream:
             try:
                 self._rx_stream = None
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 清引用失败不阻断收尾
+                logger.debug("USRP 清理接收流引用失败（继续收尾）：%s", e)
         if self._usrp:
             self._usrp = None
         self._tx_streamer = None
@@ -4691,7 +4818,8 @@ class USRPBackend(SDRBackend):
         try:
             import uhd
             self._usrp.set_rx_freq(uhd.libpyuhd.types.tune_request(freq_hz))
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 写频失败如实返回 False
+            logger.debug("USRP 设置接收频率失败: %s", e)
             return False
         return True
 
@@ -4700,7 +4828,8 @@ class USRPBackend(SDRBackend):
             return True
         try:
             self._usrp.set_rx_rate(rate_hz)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 采样率写失败如实返回 False
+            logger.debug("USRP 设置接收采样率失败: %s", e)
             return False
         return True
 
@@ -4709,7 +4838,8 @@ class USRPBackend(SDRBackend):
             return True
         try:
             self._usrp.set_rx_gain(gain_db)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 增益写失败如实返回 False
+            logger.debug("USRP 设置接收增益失败: %s", e)
             return False
         return True
 
@@ -4723,7 +4853,8 @@ class USRPBackend(SDRBackend):
                 self._samples_read += len(samples[0])
                 return samples[0]
             return None
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 单块接收失败返回空
+            logger.debug("USRP 接收样本失败，本块返回空: %s", e)
             return None
 
     # ── 发射 ──────────────────────────────────────────────────────────
@@ -4894,7 +5025,8 @@ class PlutoSDRBackend(SDRBackend):
         try:
             import iio  # pylibiio
             return iio
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 可选依赖缺失；driver_status 会反复查
+            _log_once("pluto.import_iio", "Pluto 的 pylibiio 不可用", e)
             return None
 
     @classmethod
@@ -4903,7 +5035,8 @@ class PlutoSDRBackend(SDRBackend):
         try:
             import SoapySDR
             return SoapySDR
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 同上
+            _log_once("pluto.import_soapy", "Pluto 的 SoapySDR 不可用", e)
             return None
 
     @classmethod
@@ -4920,7 +5053,7 @@ class PlutoSDRBackend(SDRBackend):
     # enumerate()：扫描 USB / 网络 PlutoSDR
     # ------------------------------------------------------------------
     @classmethod
-    def enumerate(cls) -> List[Dict[str, Any]]:
+    def enumerate(cls, notes: Optional[List[str]] = None) -> List[Dict[str, Any]]:
         """扫描可用 PlutoSDR 设备。
 
         优先用 pylibiio 的 ``iio.scan_contexts()``（USB 枚举）；
@@ -4936,6 +5069,12 @@ class PlutoSDRBackend(SDRBackend):
         out: List[Dict[str, Any]] = []
         iio_mod = cls._try_import_iio()
 
+        if iio_mod is None:
+            # 没有 libiio：这一路**查不了**，不是「没有 Pluto」。
+            # 原因写进 notes，让上层报 unknown 而不是 missing。
+            if notes is not None:
+                notes.append("PlutoSDR 枚举不可用：未安装 pylibiio（iio）")
+
         if iio_mod is not None:
             # 路径 1：libiio scan_contexts() —— 枚举 USB / 网络 / 串行上下文
             try:
@@ -4949,6 +5088,9 @@ class PlutoSDRBackend(SDRBackend):
                         out.append(cls._make_entry(uri_s, desc_s))
             except Exception as e:
                 logger.debug(f"iio.scan_contexts() 失败: {e}")
+                if notes is not None:
+                    notes.append(
+                        f"PlutoSDR 枚举异常（iio.scan_contexts：{type(e).__name__}: {e}）")
 
             # 路径 1b：USB 枚举兜底（scan_contexts 在某些后端下返回空）
             if not out:
@@ -4959,7 +5101,9 @@ class PlutoSDRBackend(SDRBackend):
                         out.append(cls._make_entry(usb_uri, "PlutoSDR (USB)"))
                         del probe
                         break
-                    except Exception:
+                    except Exception as e:  # noqa: BLE001 - 打不开就试下一个
+                        logger.debug("USB 枚举 %s 打不开，继续试下一个: %s",
+                                     usb_uri, e)
                         continue
 
         # 路径 2：网络兜底 —— 尝试默认 192.168.2.1
@@ -4969,7 +5113,9 @@ class PlutoSDRBackend(SDRBackend):
                 out.append(net_entry)
 
         if not out:
-            # 无设备 / 无驱动：静默返回空列表（调用方不应报错）
+            # 无设备：静默返回空列表（调用方不应报错）。
+            # 注意区分两种情况：有 iio 却没有设备 = 真的没有（不写 note，上层按
+            # missing 计）；没有 iio = 查不了（已在上面写过 note，上层按 unknown 计）。
             logger.debug("PlutoSDRBackend.enumerate(): 未发现 PlutoSDR 设备"
                          "（无 libiio/SoapySDR 或无硬件）。")
         return out
@@ -5015,7 +5161,8 @@ class PlutoSDRBackend(SDRBackend):
         try:
             with socket.create_connection((host, 30431), timeout=0.5):
                 pass
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 端口不通即无网络设备
+            logger.debug("网络 PlutoSDR 探测：TCP %s:30431 不通: %s", host, e)
             return None
         # 端口通，再用 iio.Context 验证身份
         if iio_mod is None:
@@ -5089,7 +5236,8 @@ class PlutoSDRBackend(SDRBackend):
                 found = self.enumerate()
                 if found:
                     uri = found[0]["uri"]
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 枚举失败回落默认网络 URI
+                logger.debug("枚举 PlutoSDR 失败，回落默认网络 URI: %s", e)
                 uri = None
         if not uri:
             uri = self.DEFAULT_NET_URI
@@ -5265,21 +5413,21 @@ class PlutoSDRBackend(SDRBackend):
         try:
             if self._buffer is not None:
                 self._buffer = None  # iio Buffer GC 释放
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 释放 buffer 失败不阻断收尾
+            logger.debug("Pluto 释放 iio buffer 失败（继续收尾）：%s", e)
         try:
             if self._soapy_stream is not None and self._soapy is not None:
                 self._soapy.deactivateStream(self._soapy_stream)
                 self._soapy.closeStream(self._soapy_stream)
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 关流失败不阻断收尾
+            logger.debug("Pluto 关闭接收流失败（继续收尾）：%s", e)
         try:
             tx_stream = getattr(self, "_tx_stream", None)
             if tx_stream is not None and self._soapy is not None:
                 self._soapy.deactivateStream(tx_stream)
                 self._soapy.closeStream(tx_stream)
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - 同上
+            logger.debug("Pluto 关闭发射流失败（继续收尾）：%s", e)
         self._tx_stream = None
         self._soapy_stream = None
         self._soapy = None
@@ -5364,7 +5512,8 @@ class PlutoSDRBackend(SDRBackend):
             try:
                 self._rx_chan.attrs["rf_bandwidth"].value = str(int(bw_hz))
                 return True
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 带宽写失败如实返回 False
+                logger.debug("PlutoSDR 设置 rf_bandwidth 失败: %s", e)
                 return False
         return True
 
@@ -5418,21 +5567,21 @@ class PlutoSDRBackend(SDRBackend):
                 self.status.sample_rate_hz = float(
                     self._rx_chan.attrs["sampling_frequency"].value)
                 got += 1
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 属性缺失是正常分支，留痕
+                logger.debug("Pluto(iio) 回读采样率失败：%s", e)
             try:
                 if self._rx_lo_chan is not None:
                     self.status.frequency_hz = float(
                         self._rx_lo_chan.attrs["frequency"].value)
                     got += 1
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 同上
+                logger.debug("Pluto(iio) 回读中心频率失败：%s", e)
             try:
                 self.status.gain_db = float(
                     self._rx_chan.attrs["hardwaregain"].value)
                 got += 1
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - 同上
+                logger.debug("Pluto(iio) 回读增益失败：%s", e)
             return got > 0
         if self._backend_lib == "soapy" and self._soapy is not None:
             try:
@@ -5440,7 +5589,8 @@ class PlutoSDRBackend(SDRBackend):
                 self.status.frequency_hz = float(self._soapy.getFrequency(self._rx, 0))
                 self.status.gain_db = float(self._soapy.getGain(self._rx, 0))
                 return True
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 回读失败按未回读返回，留痕
+                logger.debug("Pluto(Soapy) 回读失败（按未回读处理）：%s", e)
                 return False
         return False
 
@@ -5583,8 +5733,12 @@ class FileIQBackend(SDRBackend):
     sidecar 损坏如实报错，绝不静默按默认值播（那是按错误速率/频率解释数据）。
     """
 
-    def __init__(self, path: str, sample_rate: float = 2_400_000,
-                 center_freq: float = 100_000_000, loop: bool = True, fmt: str = None):
+    def __init__(self, path: str, sample_rate: float = None,
+                 center_freq: float = None, loop: bool = True, fmt: str = None):
+        # ``None`` = 调用方没给（构造默认值不是文件元数据）。真实来源由 ``_load``
+        # 从 sidecar / wav 头里补；补不到就记成 ``default``，工具面据此告警。
+        rate = 2_400_000.0 if sample_rate is None else float(sample_rate)
+        freq = 100_000_000.0 if center_freq is None else float(center_freq)
         device = SDRDevice(
             device_type="iq_file",
             device_id=f"iqfile_{os.path.basename(path)}",
@@ -5612,10 +5766,16 @@ class FileIQBackend(SDRBackend):
         self._fmt = fmt
         self._samples = None
         self._cursor = 0
-        self._rate = sample_rate
-        self._freq = center_freq
-        self.status.sample_rate_hz = sample_rate
-        self.status.frequency_hz = center_freq
+        self._rate = rate
+        self._freq = freq
+        #: 采样率/中心频率的来源：explicit（调用方给的）/ sidecar / wav_header /
+        #: default（谁都没给，用的是构造默认值）。空串=待 ``_load`` 填。
+        self._source = {
+            "sample_rate": "" if sample_rate is None else "explicit",
+            "center_freq": "" if center_freq is None else "explicit",
+        }
+        self.status.sample_rate_hz = rate
+        self.status.frequency_hz = freq
 
     def _load(self) -> int:
         import json
@@ -5637,10 +5797,16 @@ class FileIQBackend(SDRBackend):
                 raise ValueError(
                     f"IQ sidecar 解析失败（{meta_path}）: {type(e).__name__}: {e}。"
                     "请修复或删除该 sidecar 后重试。") from e
-            self._rate = meta.get("sample_rate",
-                         meta.get("sample_rate_hz", self._rate))
-            self._freq = meta.get("center_freq",
-                         meta.get("center_hz", self._freq))
+            rate_hz = meta.get("sample_rate", meta.get("sample_rate_hz"))
+            freq_hz = meta.get("center_freq", meta.get("center_hz"))
+            if (isinstance(rate_hz, (int, float)) and not isinstance(rate_hz, bool)
+                    and rate_hz > 0):
+                self._rate = float(rate_hz)
+                self._source["sample_rate"] = "sidecar"
+            if (isinstance(freq_hz, (int, float)) and not isinstance(freq_hz, bool)
+                    and freq_hz > 0):
+                self._freq = float(freq_hz)
+                self._source["center_freq"] = "sidecar"
             self._fmt = meta.get("format", self._fmt)
             wav_scale = float(meta.get("wav_scale", 1.0))
         ext = (self._fmt or os.path.splitext(self._path)[1].lower().lstrip(".")).lower()
@@ -5675,6 +5841,7 @@ class FileIQBackend(SDRBackend):
             if meta_path is None and header_rate > 0:
                 # 无 sidecar 时 wav 头帧率是真实元数据，不拿构造默认值冒充
                 self._rate = float(header_rate)
+                self._source["sample_rate"] = "wav_header"
         elif ext == "csv":
             data = np.loadtxt(self._path, delimiter=",", skiprows=1, ndmin=2)
             if data.size == 0:
@@ -5690,6 +5857,15 @@ class FileIQBackend(SDRBackend):
                 f"不支持的 IQ 文件格式: {ext}（支持 npy/cu8/cfile/cs16/wav/csv）")
         if len(self._samples) == 0:
             raise ValueError(f"IQ 文件不含任何样本: {self._path}")
+        # 谁都没给的两个字段明确记成 default：下游据此告警「这是默认值，不是文件
+        # 元数据」。cu8/cf32/cs16/npy/csv 这类裸流本身不带速率/频点，猜不出来。
+        for key in ("sample_rate", "center_freq"):
+            if not self._source[key]:
+                self._source[key] = "default"
+        # 状态里也要能看出「这两个数是文件元数据还是默认值」：`sdr_status` 与桌面
+        # 状态面板读的是 status，不是 playback_info。
+        self.status.sample_rate_source = self._source["sample_rate"]
+        self.status.frequency_source = self._source["center_freq"]
         self.status.sample_rate_hz = self._rate
         self.status.frequency_hz = self._freq
         return len(self._samples)
@@ -5748,14 +5924,22 @@ class FileIQBackend(SDRBackend):
             "duration_s": n / self._rate if self._rate else 0,
             "cursor": self._cursor, "sample_rate": self._rate,
             "center_freq": self._freq, "loop": self._loop,
+            # 采样率/中心频率各自从哪来：explicit / sidecar / wav_header / default
+            "sample_rate_source": self._source.get("sample_rate", ""),
+            "center_freq_source": self._source.get("center_freq", ""),
         }
 
     def _apply_frequency(self, freq_hz: float) -> bool:
         self._freq = freq_hz
+        # 回放源被显式调谐后，这个数就不再来自文件元数据了。
+        self._source["center_freq"] = "explicit"
+        self.status.frequency_source = "explicit"
         return True
 
     def _apply_sample_rate(self, rate_hz: float) -> bool:
         self._rate = rate_hz
+        self._source["sample_rate"] = "explicit"
+        self.status.sample_rate_source = "explicit"
         return True
 
 
@@ -6052,6 +6236,11 @@ class SDRBackendManager:
         #: 最近一次 connect() 的说明（沿用了哪台 / 为何拒绝）。工具层据此
         #: 把"未指定设备"这类话换成带设备名与索引的可操作提示。
         self.last_connect_notice = ""
+        #: 最近一次 vfo_* 动作的失败/降级原因（空=无）。`vfo_select` 返回 False
+        #: 至少有三种来源（vfo_id 不存在 / 设备拒绝该频率 / 下发抛异常），工具层
+        #: 一律说「未找到 VFO」就是把用户引去找一个本来存在的预设。原因按
+        #: 「谁知道得多」排序：这里记最贴近真因的那条，工具层只转述。
+        self.last_vfo_notice = ""
         self._cfg_store = None   # 延迟构造 ConfigStore（测试可替换）
 
         self._discover_lock = threading.Lock()
@@ -6110,7 +6299,8 @@ class SDRBackendManager:
             try:
                 backend._identity_aliases = device_identity_aliases(dev)
                 backend._identity_quality = _quality
-            except Exception:  # noqa: BLE001 - 别名缺了不影响连接
+            except Exception as e:  # noqa: BLE001 - 别名缺了不影响连接
+                logger.debug("设备身份别名生成失败（不影响连接）: %s", e)
                 backend._identity_aliases = None
                 backend._identity_quality = None
             self._keep(backend)
@@ -6224,7 +6414,8 @@ class SDRBackendManager:
         """把可用设备列成「索引) 名称（device_id）」，供报错/提示用。"""
         try:
             items = list(self.backends.values())
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 拼清单失败时给可读文案
+            logger.debug("拼接设备清单失败: %s", e)
             return "（枚举失败）"
         if not items:
             return "（未发现任何设备）"
@@ -6472,12 +6663,24 @@ class SDRBackendManager:
     def get_active(self) -> Optional[SDRBackend]:
         return self.active_backend
 
-    def open_iq_file(self, path: str, sample_rate: float = 2_400_000,
-                     center_freq: float = 100_000_000, loop: bool = True,
+    def open_iq_file(self, path: str, sample_rate: float = None,
+                     center_freq: float = None, loop: bool = True,
                      fmt: str = None) -> Optional["FileIQBackend"]:
-        """打开 IQ 录制文件作为回放源并切换为当前设备（离线复现实验）。"""
+        """打开 IQ 录制文件作为回放源并切换为当前设备（离线复现实验）。
+
+        采样率/中心频率不传（``None``）表示「调用方也不知道」：由 sidecar / wav 头
+        提供，都没有就按构造默认值并在 ``playback_info`` 里标成 ``default``，
+        让工具面告警，不把默认值冒充文件元数据。
+        """
         be = FileIQBackend(path, sample_rate, center_freq, loop, fmt)
         if not be.connect():
+            # 打开失败必须留原因：上层工具只能看到 ``None``，没有原因就只能写成
+            # 「格式不支持或文件损坏」，那是猜测（真实原因可能是长度不足、
+            # 采样参数与 cu8 原始文件不匹配等，处理动作完全不同）。
+            reason = str(getattr(getattr(be, "status", None), "error", "") or "").strip()
+            self.last_connect_notice = (
+                f"打开 IQ 文件失败：{reason}" if reason
+                else f"打开 IQ 文件失败：后端未给出原因（{path}）")
             return None
         with self._switch_lock:
             old = self.active_backend
@@ -6496,8 +6699,9 @@ class SDRBackendManager:
                         f"已取消切换到 IQ 文件 {path} {detail}".rstrip())
                     try:
                         be.disconnect()
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        # 旧源释放失败已写进 last_conflict；断开失败的细节再留一条痕。
+                        logger.debug("切换 IQ 文件时旧源断开失败: %s", e)
                     return None
                 self.active_backend = None
             # 硬件占用由 old.disconnect() 自己归还（IQ 文件不是硬件，不登记）。
@@ -6518,9 +6722,11 @@ class SDRBackendManager:
 
     def vfo_add(self, name: str, frequency_hz: float, demod_mode: str = "FM",
                 bandwidth_hz: float = 12500) -> Optional[str]:
-        """添加一个 VFO。返回 vfo_id；参数非法时返回 None。"""
+        """添加一个 VFO。返回 vfo_id；参数非法时返回 None（原因见 last_vfo_notice）。"""
+        self.last_vfo_notice = ""
         try:
             if frequency_hz is None or float(frequency_hz) <= 0:
+                self.last_vfo_notice = f"频率必须大于 0（收到 {frequency_hz!r}）"
                 return None
             self._vfo_counter += 1
             vfo_id = f"vfo_{self._vfo_counter}"
@@ -6533,32 +6739,43 @@ class SDRBackendManager:
                 "active": False,
             }
             return vfo_id
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 参数非法按添加失败返回
+            logger.debug("VFO 添加失败（参数非法或内部错误）: %s", e)
+            self.last_vfo_notice = (f"添加 VFO 内部错误（{type(e).__name__}: {e}）；"
+                                    "不一定是频率问题")
             return None
 
     def vfo_remove(self, vfo_id: str) -> bool:
         """删除一个 VFO。如果是当前激活的，先取消激活。不存在则返回 False。"""
+        self.last_vfo_notice = ""
         try:
             if vfo_id not in self.vfos:
+                self.last_vfo_notice = f"未找到 VFO {vfo_id!r}（先 vfo_list 核对 vfo_id）"
                 return False
             if self.active_vfo_id == vfo_id:
                 self.active_vfo_id = None
             self.vfos.pop(vfo_id, None)
             return True
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 删除失败按 False 返回
+            logger.debug("VFO 删除失败(%s): %s", vfo_id, e)
+            self.last_vfo_notice = (f"删除 VFO 内部错误（{type(e).__name__}: {e}）；"
+                                    f"VFO {vfo_id!r} 不一定不存在")
             return False
 
     def vfo_list(self) -> List[Dict]:
         """列出所有 VFO，每个包含 vfo_id, name, frequency_hz, demod_mode, bandwidth_hz, active。"""
         try:
             return [dict(v) for v in self.vfos.values()]
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 列表失败按空表返回
+            logger.debug("VFO 列表生成失败: %s", e)
             return []
 
     def vfo_select(self, vfo_id: str) -> bool:
         """切换到指定 VFO：设置 active_backend 的频率和解调模式，标记该 VFO 为 active。"""
+        self.last_vfo_notice = ""
         try:
             if vfo_id not in self.vfos:
+                self.last_vfo_notice = f"未找到 VFO {vfo_id!r}（先 vfo_list 核对 vfo_id）"
                 return False
             vfo = self.vfos[vfo_id]
             # 先真正下发到硬件，成功后才改 active 标记：否则切频被拒绝时「当前
@@ -6571,17 +6788,31 @@ class SDRBackendManager:
                         applied = be.set_frequency(vfo["frequency_hz"])
                     except Exception as e:
                         logger.warning("VFO 切换下发频率异常(%s): %s", vfo_id, e)
+                        self.last_vfo_notice = (
+                            f"下发频率 {vfo['frequency_hz']/1e6:.3f} MHz 异常"
+                            f"（{type(e).__name__}: {e}）")
                         return False
                     if applied is False:
+                        st = getattr(be, "status", None)
+                        err = str(getattr(st, "error", "") or "").strip()
                         logger.warning("VFO 切换被后端拒绝(%s): %.3f Hz",
                                        vfo_id, vfo["frequency_hz"])
+                        self.last_vfo_notice = (
+                            f"设备拒绝频率 {vfo['frequency_hz']/1e6:.3f} MHz"
+                            f"（{err or '后端未给出原因'}）；VFO 本身是存在的，"
+                            "先核对设备频率范围/链路")
                         return False
-                # set_demod 不存在时只设频率
+                # set_demod 不存在时只设频率；下发失败不能装作解调也切了——
+                # 频率已生效，所以仍然切换成功，但必须把「解调没跟上」说出来。
                 if connected and hasattr(be, "set_demod"):
                     try:
                         be.set_demod(vfo["demod_mode"])
                     except Exception as e:
                         logger.warning("VFO 切换设置解调模式失败(%s): %s", vfo_id, e)
+                        self.last_vfo_notice = (
+                            f"频率已切到 {vfo['frequency_hz']/1e6:.3f} MHz，但解调模式 "
+                            f"{vfo['demod_mode']} 未下发成功（{type(e).__name__}: {e}）；"
+                            "硬件可能仍在旧解调模式")
             # 切换时把之前 active 的 VFO 标记为非 active
             for vid, v in self.vfos.items():
                 v["active"] = (vid == vfo_id)
@@ -6589,6 +6820,7 @@ class SDRBackendManager:
             return True
         except Exception as e:
             logger.warning("VFO 切换失败(%s): %s", vfo_id, e)
+            self.last_vfo_notice = f"切换 VFO 内部错误（{type(e).__name__}: {e}）"
             return False
 
     def vfo_get_active(self) -> Optional[Dict]:
@@ -6597,7 +6829,8 @@ class SDRBackendManager:
             if self.active_vfo_id and self.active_vfo_id in self.vfos:
                 return dict(self.vfos[self.active_vfo_id])
             return None
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 读不到按无激活 VFO 返回
+            logger.debug("读取激活 VFO 失败: %s", e)
             return None
 
 
@@ -6651,7 +6884,7 @@ def rtlsdr_native_entry(dev: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def enumerate_all_sdr_devices() -> List[Dict[str, Any]]:
+def enumerate_all_sdr_devices(notes: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """枚举本机所有可用 SDR 设备并去重合并。
 
     合并来源：
@@ -6665,6 +6898,10 @@ def enumerate_all_sdr_devices() -> List[Dict[str, Any]]:
     已覆盖到同 serial 的原生条目时优先保留 SoapySDR 条目。
 
     返回 [] 表示"真的没发现设备"（绝不返回假设备/mock）。
+
+    ``notes`` 是可选**出参**：把各来源「为什么是空」写进去（后端不可用/枚举
+    抛错）。它让调用方能区分「没有硬件」与「后端没装/枚举坏了」——后者该报
+    unknown，而不是替用户断言「你没有 SDR」。
     """
     # 进程级「不碰真硬件」开关：测试/审计环境要求确定性空枚举。
     # 以前只在构造时替身 _discover，TTL 到期重探仍会枚举到真机（本机插着
@@ -6681,16 +6918,18 @@ def enumerate_all_sdr_devices() -> List[Dict[str, Any]]:
     # 1) SoapySDR 总线枚举（信息最全，先放）。
     #    打 source="soapy" 标记，供 build_backend_for_device 与 UI 下拉框区分来源。
     try:
-        for dev in SoapySDRBackend.list_devices():
+        for dev in SoapySDRBackend.list_devices(notes=notes):
             dev = dict(dev)
             dev.setdefault("source", "soapy")
             merged[_key_of(dev)] = dev
     except Exception as e:
         logger.warning(f"SoapySDR 枚举异常: {e}")
+        if notes is not None:
+            notes.append(f"SoapySDR 枚举异常（{type(e).__name__}: {e}）")
 
     # 2) 原生 RTL-SDR（pyrtlsdr）——与 SoapySDR 的 rtlsdr 条目去重
     try:
-        for dev in RTLSDRBackend.list_devices():
+        for dev in RTLSDRBackend.list_devices(notes=notes):
             serial = dev.get("serial", "")
             key = serial or f"rtl_index_{dev.get('index', 0)}"
             if key in merged:
@@ -6698,6 +6937,8 @@ def enumerate_all_sdr_devices() -> List[Dict[str, Any]]:
             merged[key] = rtlsdr_native_entry(dev)
     except Exception as e:
         logger.warning(f"原生 RTL-SDR 枚举异常: {e}")
+        if notes is not None:
+            notes.append(f"原生 RTL-SDR 枚举异常（{type(e).__name__}: {e}）")
 
     # 3) HackRF / bladeRF / LimeSDR：不再无条件列出。
     #    这些设备只有在被真实枚举到时才出现——SoapySDR 总线(步骤1)或
@@ -6707,7 +6948,7 @@ def enumerate_all_sdr_devices() -> List[Dict[str, Any]]:
     #      无 libiio/SoapySDR 或无硬件时 enumerate() 返回 []，绝不伪造设备。
     #      频率出厂 325 MHz–3.8 GHz（可解锁 70 MHz–6 GHz），覆盖 2.2 GHz LRO / 1.69 GHz GK-2A。
     try:
-        for dev in PlutoSDRBackend.enumerate():
+        for dev in PlutoSDRBackend.enumerate(notes=notes):
             key = dev.get("uri") or f"plutosdr_{dev.get('serial', '')}"
             if key in merged:
                 continue
@@ -6740,6 +6981,8 @@ def enumerate_all_sdr_devices() -> List[Dict[str, Any]]:
             }
     except Exception as e:
         logger.warning(f"PlutoSDR 枚举异常: {e}")
+        if notes is not None:
+            notes.append(f"PlutoSDR 枚举异常（{type(e).__name__}: {e}）")
 
     # 5) gr-osmosdr 通用后端枚举（rtl/hackrf/bladerf/uhd/soapy 统一设备字符串）
     #    参考: mbdsdr_ai/osmosdr_source.py（gr-osmosdr 设备字符串约定仅作技术参考）

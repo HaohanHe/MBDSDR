@@ -16,9 +16,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 import time
 from typing import List, Tuple
+
+logger = logging.getLogger(__name__)
 
 from .nanovna_client import (
     NanoVNAClient,
@@ -180,8 +183,10 @@ def _open_with_retry(port: str, *, open_retries: int,
             if client is not None:
                 try:
                     client.close()  # 释放半开/半握手的传输层再重试
-                except Exception:  # 清理失败不掩蔽真实错误
-                    pass
+                except Exception as close_err:  # 清理失败不掩蔽真实错误
+                    # 真实错误由 last_err 上抛；这里只额外记一笔清理失败
+                    logger.debug("重试前关闭半开连接失败（保留原始错误）: %s",
+                                 close_err)
                 client = None
             last_err = e
             _diagnose_open_failure(port, e, attempt, attempts)
@@ -229,6 +234,7 @@ def _capture_screenshot(client, path: str) -> dict:
         return {"ok": True, "path": path, "bytes": len(bmp),
                 "width": CAPTURE_WIDTH, "height": CAPTURE_HEIGHT}
     except Exception as e:  # noqa: BLE001 - 诚实信封：截图失败不拖垮测量
+        logger.debug("nanovna 截图失败（诚实信封返回）: %s", e)
         return {"ok": False, "error": str(e)}
 
 

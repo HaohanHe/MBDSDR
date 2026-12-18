@@ -486,7 +486,9 @@ class SoapySDRBackend(SDRBackendBase):
                 driver="soapy",
                 is_available=True,
             )
-        except Exception:
+        except Exception as e:
+            # 硬件键读不到就报「未知」而不是编一个名字；留痕便于定位驱动问题
+            logger.debug("SoapySDR getHardwareKey 失败，设备名按未知上报: %s", e)
             return DeviceInfo(name="未知", driver="soapy")
 
 
@@ -531,7 +533,9 @@ class InstrumentBackend:
                         "idn": idn,
                         "type": self._guess_instrument_type(vendor, model),
                     })
-                except Exception:
+                except Exception as e:
+                    # 单台仪器打开/查询失败只跳过该台，不影响其余枚举
+                    logger.debug("跳过无法识别的 VISA 资源 %s: %s", addr, e)
                     continue
         except ImportError:
             logger.info("pyvisa 未安装，列出已知仪器类型")
@@ -585,6 +589,8 @@ class InstrumentBackend:
         try:
             return self._resource.query(scpi_cmd).strip()
         except Exception as e:
+            # 失败正文直接返回给调用方（界面会显示「查询失败: …」）
+            logger.debug("SCPI 查询 %s 失败: %s", scpi_cmd, e)
             return f"查询失败: {e}"
 
     def write(self, scpi_cmd: str) -> bool:
@@ -727,6 +733,8 @@ class HardwareManager:
                     "description": d.description,
                 })
         except Exception as e:
+            # 列表里如实写「SoapySDR错误」条目（不隐藏失效），日志补原始异常
+            logger.debug("SoapySDR 设备枚举失败，清单标注错误条目: %s", e)
             all_devices.append({"type": "sdr", "name": f"SoapySDR错误: {e}", "available": False})
 
         # 仪器
@@ -743,6 +751,8 @@ class HardwareManager:
                     "available": inst_info.get("available", True),
                 })
         except Exception as e:
+            # 仪器枚举失败同样如实写「VISA错误」条目
+            logger.debug("VISA 仪器枚举失败，清单标注错误条目: %s", e)
             all_devices.append({"type": "instrument", "name": f"VISA错误: {e}", "available": False})
 
         return all_devices

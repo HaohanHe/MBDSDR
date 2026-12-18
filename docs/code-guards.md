@@ -397,7 +397,7 @@ pre-commit**：pre-commit 现在只跑 claim 范围 + claim 台账 + 暂存区�
 | `scripts/check_red_accounting.py` | `tests/test_red_accounting.py`（8 条反证，含「rc=1 且无条目必须报无账红」） | 守卫账本 `docs/guard-accounting.json`；`--fast` 约 60s，全量约 5min（含 audit_evidence / release_manifest） | 批次末与发版前；任一守卫改退出码语义或新增守卫后 | 红项 owner（守卫账本线） | 2026-12 |
 | `scripts/check_destructive_ops.py` | `tests/test_destructive_audit.py` | 仓库 reflog（0.5s，实测 rc=1：27 笔未审计） | 发生 reset/clean/branch -D 当天 | 操作执行人 | 2026-12 |
 | `scripts/check_test_version.py` | `tests/test_check_test_version.py` | 只在事件调查时对具体路径跑（内部两次 pytest） | 怀疑「改测试销红」时 | 复核人 | 2027-01 |
-| `scripts/find_blob_reverts.py` | `tests/test_find_blob_reverts.py` | 仓库历史 | 发现「刚修又被改回」时 | 事件调查人 | 2027-01 |
+| `scripts/find_blob_reverts.py` | `tests/test_find_blob_reverts.py` | 仓库历史；已定性事件记在 `docs/blob-revert-allowlist.json`（三哈希精确匹配，打印 ALLOWED 不算命中；形状不合法退出 2） | 发现「刚修又被改回」时 | 事件调查人 | 2027-01 |
 | `scripts/tool_param_fuzz.py` | `tests/test_tool_param_fuzz_guard.py` | 全量工具参数（测试只覆盖守卫逻辑） | 工具 schema 改动后 | AI 工具线 | 2027-01 |
 | `scripts/tool_availability_audit.py` | 间接：`tool_param_fuzz.py` 调用 | 495 工具逐个可执行性（人工判读） | 工具批量增删后 | AI 工具线 | 2027-01 |
 | `scripts/qsettings_guard.py` | `tests/conftest.py` | 只在 pytest 进程内生效；产品真机启动不覆盖 | 涉及 QSettings 写入的改动 + 发版前 | 桌面线 | 2027-01 |

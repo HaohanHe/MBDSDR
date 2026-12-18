@@ -12,6 +12,7 @@ PanelSpec.factory 判据（第 2 条：面板构造从硬编码改为声明式�
   5. 工厂缺失时 MainWindow 立即报错，而不是无声地拿到 None。
 """
 import ast
+import logging
 import os
 import sys
 from dataclasses import replace
@@ -25,6 +26,8 @@ for _p in (_ROOT, os.path.join(_ROOT, "desktop")):
 
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 #: 必须由注册表工厂构造的面板类（出现直接构造即视为回退到硬编码）。
 PANEL_CLASSES = {
@@ -86,8 +89,8 @@ def main_window(qapp, isolated_profile):
         yield window
         try:
             window._disconnect()
-        except Exception:  # noqa: BLE001 - 收尾失败不掩盖判据
-            pass
+        except Exception as exc:  # noqa: BLE001 - 收尾失败不掩盖判据
+            _log.debug("夹具收尾拆连接失败（不影响断言结论）: %s", exc)
         window.close()
     finally:
         for pid, spec in originals.items():

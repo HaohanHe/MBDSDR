@@ -18,11 +18,14 @@
   · 角度与分辨率给多种单位（rad/deg/arcmin/arcsec），不让人心算换算。
 """
 import io
+import logging
 import math
 import os
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 #: 光速（m/s，SI 定义值）
 C_M_S = 299_792_458.0
@@ -245,6 +248,8 @@ def register_tool_registry(registry) -> None:
                 min_peak=float(args.get("min_peak", 0.2)),
             )
         except Exception as e:  # noqa: BLE001
+            # 互相关失败 ≠ 方位角为 0：下面 `azimuth_deg is None` 是另一条「算不出来」的路
+            logger.debug("interferometry 互相关测向失败: %s", clean_exc(e))
             return ToolResult(success=False,
                               content=f"互相关测向失败：{clean_exc(e)}")
         if res.get("azimuth_deg") is None:
@@ -281,6 +286,8 @@ def register_tool_registry(registry) -> None:
                 out["wavelength_m"] = wl
                 out["resolution"] = angular_resolution(wl, float(args["baseline_m"]))
         except Exception as e:  # noqa: BLE001
+            # 参数不全/非数值都会到这里（正文已写「需要什么」），日志留原始异常
+            logger.debug("interferometry 分辨率/可见度计算失败: %s", clean_exc(e))
             return ToolResult(success=False,
                               content=f"分辨率/可见度计算失败："
                                       f"{type(e).__name__}: {e}")

@@ -8,9 +8,13 @@ MBDSDR DSP primitives: IQ front-end correction, real demodulators, utilities.
   3. Signal-processing utilities (AGC, filtering, resampling)
 """
 
+import logging
+
 import numpy as np
 
 from typing import Tuple, Optional, Dict, Any
+
+logger = logging.getLogger(__name__)
 
 
 # =====================================================================
@@ -1159,7 +1163,11 @@ class VFO:
             half_len = 10 * max_rate
             self._resamp_window = firwin(
                 2 * half_len + 1, 1.0 / max_rate, window=('kaiser', 5.0))
-        except Exception:
+        except Exception as exc:
+            # 拿不到 scipy 预设计窗：退回逐帧 sinc 设计（慢但不改结果），
+            # debug 留 up/down 便于确认是「没装 scipy」还是「参数非法」
+            logger.debug("重采样窗预设计失败（up=%s down=%s），退回逐帧设计: %s",
+                         self._up, self._down, exc)
             self._resamp_window = None
 
     def process(self, iq: np.ndarray) -> np.ndarray:

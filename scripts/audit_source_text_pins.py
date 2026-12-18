@@ -27,12 +27,15 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import logging
 import sys
 from pathlib import Path
 from typing import Dict, Iterable, List, Set
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TEST_DIR = ROOT / "tests"
+
+logger = logging.getLogger(__name__)
 
 _READ_ATTRS = {"read_text", "getsource", "read", "read_bytes", "open"}
 _REGEX_FUNCS = {"search", "match", "findall", "finditer", "fullmatch"}
@@ -268,7 +271,10 @@ def _collect_source_vars(tree: ast.AST) -> Dict[ast.AST, Dict[str, str]]:
 def _snippet(node: ast.AST) -> str:
     try:
         text = ast.get_source_segment(_SRC_OF[node], node) or ""
-    except Exception:  # noqa: BLE001 - 只用于展示
+    except Exception as exc:  # noqa: BLE001 - 只用于展示
+        # 取不到源码片段就返回空串（报告里显示「片段不可用」），异常只做留痕
+        logger.debug("audit_source_text_pins 取源码片段失败（%s）: %s",
+                     type(node).__name__, exc)
         return ""
     text = " ".join(text.split())
     return text[:160]

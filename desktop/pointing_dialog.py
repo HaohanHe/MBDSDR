@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import Callable, Optional
 
@@ -19,6 +20,8 @@ from PySide6.QtWidgets import (
 
 from mbdsdr_ai.pointing_runner import PointingRunner
 from mbdsdr_ai.pointing_session import PointingRequest, PointingSession, PointingStage
+
+_log = logging.getLogger(__name__)
 
 __all__ = ["PointingDialog"]
 
@@ -303,6 +306,9 @@ class PointingDialog(QDialog):
                 frame_path=self.frame_edit.text().strip(), frame_source=source,
                 camera_index=self.camera_index_spin.value(), captured_at=captured_at)
         except Exception as exc:
+            # 取帧源建不起来时由 _on_preview_failed 在界面如实报错并保持
+            # 预览不可用，这里只补一条可复现的调试线索。
+            _log.debug("验证帧取帧源构建失败，预览保持不可用: %s", exc)
             self._on_preview_failed(str(exc), self._preview_generation)
             return
         self._preview_generation += 1

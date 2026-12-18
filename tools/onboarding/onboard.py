@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import logging
 import os
 import platform
 import shutil
@@ -33,6 +34,8 @@ from pathlib import Path
 from typing import Any, Optional
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # 路径引导：让脚本从仓库任意位置跑都能 import mbdsdr_ai / experiments.common
@@ -483,6 +486,8 @@ def step_record(
     except ImportError as e:
         r.add_evidence(f"  (跳过 IQPlayback 回读验证: {e})")
     except Exception as e:  # noqa: BLE001
+        # 异常原因已写进 evidence（用户可见），日志补同一份
+        logger.debug("onboard IQPlayback 回读验证异常: %s", e)
         r.add_evidence(f"  (IQPlayback 回读验证异常: {type(e).__name__}: {e})")
 
     r.status = "PASS"
@@ -1137,6 +1142,8 @@ def step_output(
     except ImportError:
         r.add_evidence("(matplotlib 不可用，跳过频谱图)")
     except Exception as e:  # noqa: BLE001
+        # 失败原因已写进 evidence（用户可见），日志补同一份
+        logger.debug("onboard 频谱图生成失败: %s", e)
         r.add_evidence(f"(频谱图生成失败: {e})")
 
     # 3) APT 图像特殊处理（Q3: SatDump 式增强：自动色阶 + 对比度 + 伪彩）

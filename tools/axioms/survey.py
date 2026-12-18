@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import ast
 import json
+import logging
 import os
 import re
 import subprocess
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+logger = logging.getLogger(__name__)
 
 from .checks import build_axioms, note_skip, reset_skips
 from .model import (
@@ -1350,6 +1353,8 @@ def collect_all(repo: Repo) -> Tuple[List[Axiom], List[Dimension]]:
             target = docs if axiom.id in {"A10", "A11", "A14"} else units
             base.extend(axiom.scan(target))
         except Exception as exc:  # 检查器自身故障必须显式暴露
+            # 结论已作为 <scanner> 崩溃条目进 base（可见），日志补原始异常
+            logger.debug("axioms.survey 检查 %s 自身崩溃: %s", axiom.id, exc)
             base.append(Finding(
                 axiom.id, "<scanner>", 0, f"{type(exc).__name__}: {exc}",
                 f"检查 {axiom.check_name} 自身崩溃，结果不可信。",

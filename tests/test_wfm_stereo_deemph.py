@@ -69,7 +69,7 @@ def test_rtl_enumeration_dedups_native_and_osmo(monkeypatch):
 
     class _FakeNative:
         @staticmethod
-        def list_devices():
+        def list_devices(notes=None):
             return [{"index": 0, "tuner": "FC0012", "serial": "77771111153705700"}]
 
     class _FakeOsmo:
@@ -81,9 +81,9 @@ def test_rtl_enumeration_dedups_native_and_osmo(monkeypatch):
                 "serial": "", "device_string": "rtl=0",
             }]
 
-    monkeypatch.setattr(sb.SoapySDRBackend, "list_devices", staticmethod(lambda: []))
+    monkeypatch.setattr(sb.SoapySDRBackend, "list_devices", staticmethod(lambda notes=None: []))
     monkeypatch.setattr(sb.RTLSDRBackend, "list_devices", staticmethod(_FakeNative.list_devices))
-    monkeypatch.setattr(sb.PlutoSDRBackend, "enumerate", staticmethod(lambda: []))
+    monkeypatch.setattr(sb.PlutoSDRBackend, "enumerate", staticmethod(lambda notes=None: []))
     import mbdsdr_ai.osmosdr_source as osm
     monkeypatch.setattr(osm, "DeviceEnumerator", _FakeOsmo)
 

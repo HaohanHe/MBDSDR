@@ -11,10 +11,13 @@
 from __future__ import annotations
 
 import datetime
+import logging
 import math
 import os
 
 import common
+
+logger = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -104,7 +107,8 @@ def _moon_reference(jd: float):
         dia_arcsec = 206264.806 * 2.0 * math.atan(1737.4 / dist_km)
         return {"ra_deg": float(ra._degrees), "dec_deg": float(dec.degrees),
                 "dia_arcsec": dia_arcsec, "dist_km": dist_km, "path": path}
-    except Exception:
+    except Exception as exc:
+        logger.debug("skyfield 或星历文件不可用，月亮参考按 UNVERIFIED 返回 None: %s", exc)
         return None
 
 
@@ -211,7 +215,9 @@ def run(lat: float, lon: float, jd: float | None = None) -> dict:
     # -- 无观测站诚实空态 --
     try:
         st = station.resolve_station()
-    except Exception:
+    except Exception as e:
+        # 站点解析失败按「未设置站点」走诚实空态，但留痕区分「没配」与「解析坏了」
+        logger.debug("R6 观测站解析失败，按未设置处理: %s", e)
         st = None
     allowed = bool(getattr(st, "pass_prediction_allowed", False)) if st else False
     reason = (str(getattr(st, "warning_message", "") or "") if st

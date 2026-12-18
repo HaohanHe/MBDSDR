@@ -29,15 +29,16 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import numpy as np
 
+logger = logging.getLogger(__name__)
+
 # sounddevice 是可选依赖：导入失败时整体降级，不抛异常（与 audio_out.py 同款策略）
 try:  # pragma: no cover - 取决于运行环境
     import sounddevice as sd  # type: ignore
     _SD_AVAILABLE = True
-except Exception:  # pragma: no cover
+except Exception as e:  # pragma: no cover
+    logger.debug("sounddevice 导入失败，音频设备枚举降级为空: %s", e)
     sd = None  # type: ignore
     _SD_AVAILABLE = False
-
-logger = logging.getLogger(__name__)
 
 #: 测试/显式禁用用的哨兵：区分"调用方没传 sd_module"（用全局 sd）与
 #: "显式传 None"（明确表示无音频后端，枚举必须返回空）。
@@ -73,7 +74,8 @@ def _device_to_dict(index: int, d: Any) -> Optional[Dict[str, Any]]:
         sr = float(d.get("default_samplerate", 0.0) or 0.0)
         out_ch = int(d.get("max_output_channels", 0) or 0)
         in_ch = int(d.get("max_input_channels", 0) or 0)
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 字段非法即跳过该设备项
+        logger.debug("设备条目字段非法，跳过 index=%s: %s", index, e)
         return None
     return {
         "index": int(index),
@@ -126,12 +128,13 @@ class AudioDeviceManager:
             return []
         try:
             return list(devs)
-        except Exception:
-            # DeviceList 可能不直接迭代；退回按索引取
+        except Exception as e:  # noqa: BLE001 - DeviceList 不可迭代时退回按索引取
+            logger.debug("DeviceList 不可直接迭代，退回按索引取: %s", e)
             try:
                 n = len(devs)
                 return [devs[i] for i in range(n)]
-            except Exception:
+            except Exception as e2:  # noqa: BLE001 - 两路都不通按空表
+                logger.debug("DeviceList 按索引取也失败，按空表返回: %s", e2)
                 return []
 
     def list_output_devices(self) -> List[Dict[str, Any]]:
@@ -305,7 +308,8 @@ class AudioDeviceManager:
             while not stop.wait(max(0.1, float(interval))):
                 try:
                     sig = self._signature()
-                except Exception:
+                except Exception as e:  # noqa: BLE001 - 签名失败本轮跳过
+                    logger.debug("设备签名计算失败，本轮跳过: %s", e)
                     continue
                 if sig == self._last_signature:
                     continue

@@ -20,9 +20,12 @@ CubicSDR 风格多VFO / 视觉调谐 / waterfall（纯 numpy，无 wx/C++ 运行
 """
 from __future__ import annotations
 
+import logging
 from typing import Dict, List, Optional
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -226,6 +229,8 @@ def register_cubicsdr_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「调色板失败: 原因」（success=False），日志补同一份
+            logger.debug("cubicsdr_adapter 调色板失败: %s", e)
             return ToolResult(False, f"调色板失败: {e}")
 
     def _vfo_state_machine(args):
@@ -251,6 +256,8 @@ def register_cubicsdr_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「VFO 状态机失败: 原因」（success=False），日志补同一份
+            logger.debug("cubicsdr_adapter VFO 状态机失败: %s", e)
             return ToolResult(False, f"VFO 状态机失败: {e}")
 
     def _drag_tune(args):
@@ -278,6 +285,8 @@ def register_cubicsdr_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「drag-tune 失败: 原因」（success=False），日志补同一份
+            logger.debug("cubicsdr_adapter drag-tune 失败: %s", e)
             return ToolResult(False, f"drag-tune 失败: {e}")
 
     registry.register(

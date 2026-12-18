@@ -16,6 +16,7 @@ MBDSDR AI 内核 - 工具注册表
 
 import fnmatch
 import json
+import logging
 from datetime import datetime, timezone
 from functools import lru_cache
 import math
@@ -46,6 +47,8 @@ from .hooks import HookManager
 from .tool_guard import (TRIGGER_MODEL, TRIGGER_USER, attach_audit_log,
                          emit_pre_tool_use, emit_tool_result,
                          normalize_trigger)
+
+logger = logging.getLogger(__name__)
 
 
 def hex_bytes(args: Dict[str, Any], key: str):
@@ -108,6 +111,11 @@ _RATE_LIKE_PARAM_RE = re.compile(
     r"(sample_rate|samplerate|baud|symbol_rate|sps|bandwidth|decim|"
     r"oversampl|frequency|freq|rate|slot|interval|period|duration|"
     r"window_s|time_s)", re.I)
+
+
+#: 主机名/载荷 IP 的合法字符集（ASCII 域名、IPv4、IPv6/zone）。
+#: 网络边界输入：不合法的 host 会让 idna 编码抛 UnicodeEncodeError。
+_HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._:%-]*[A-Za-z0-9])?$")
 
 
 def _num_limit(param_name: str) -> float:
@@ -1116,7 +1124,9 @@ class ToolRegistry:
                     if _txt[:1] in "{[":
                         try:
                             _parsed = json.loads(_txt)
-                        except Exception:
+                        except Exception as exc:
+                            # 文本像 JSON 但解析失败 → data 保持为空（不造假结构化结果）
+                            logger.debug("tool_registry content 形似 JSON 但解析失败: %s", exc)
                             _parsed = None
                         if isinstance(_parsed, (dict, list)):
                             result.data = _parsed
@@ -2149,6 +2159,8 @@ class ToolRegistry:
                     float(args.get("scan_angle_deg", SA.LRPT_SCAN_ANGLE_DEG)),
                 )
             except Exception as e:  # noqa: BLE001
+                # 投影失败：正文已带原因与排查提示，日志补同一份
+                logger.debug("tool_registry 像素投影计算失败: %s", clean_exc(e))
                 return ToolResult(
                     success=False,
                     content=f"投影计算失败: {type(e).__name__}: {e}。请检查卫星位置/速度是否有效。",
@@ -2282,7 +2294,9 @@ class ToolRegistry:
         import json as _json
         try:
             from mbdsdr_ai import gpredict_adapter as GAD
-        except Exception:
+        except Exception as exc:
+            # 拉不到 gpredict 适配器 → 本检查项直接不产出（GAD=None 走下方 return）
+            logger.debug("tool_registry gpredict_adapter 导入失败（跳过该检查）: %s", exc)
             GAD = None
         if GAD is None:
             return
@@ -2492,6 +2506,39 @@ class ToolRegistry:
             category="gnss",
         )
 
+        def _ntrip_connect_handler(args):
+            """NTRIP 握手；主机/挂载点非法立刻结构化拒绝。
+
+            host 与 mountpoint 会进 ``socket.getaddrinfo`` 和 HTTP 请求行：
+            非 ASCII/带路径分隔符让 idna 编码抛 UnicodeEncodeError，带 CRLF
+            则是请求头注入。两者都是网络边界输入，必须先校验
+            （2026-12-11 模糊实测 5 例 exception:UnicodeEncodeError）。
+            """
+            host = str(args.get("host") or "").strip()
+            mountpoint = str(args.get("mountpoint") or "").strip()
+            if (not host or len(host) > 253
+                    or not _HOST_RE.match(host)):
+                return ToolResult(
+                    success=False,
+                    content=(f"错误: host 不是合法主机名（收到 {host[:40]!r}）；"
+                             f"只接受 ASCII 域名/IP（字母/数字/点/连字符/冒号）"),
+                    error="bad_param",
+                    next_step="把 host 改成域名或 IP 后重试")
+            if any(ord(c) < 0x20 or ord(c) == 0x7F for c in mountpoint):
+                return ToolResult(
+                    success=False,
+                    content="错误: mountpoint 含控制字符（会破坏 HTTP 请求行）",
+                    error="bad_param",
+                    next_step="挂载点只填 caster 上的流名称，不要带 CR/LF/NUL")
+            result = ra.ntrip_connect(
+                host, int(args.get("port", 2101)), mountpoint,
+                args.get("user", ""), args.get("password", ""))
+            return ToolResult(
+                success=True,
+                content=json.dumps(result, ensure_ascii=False, indent=2),
+                data=result,
+            )
+
         self.register(
             name="ntrip_connect",
             description=(
@@ -2505,16 +2552,7 @@ class ToolRegistry:
                 "user": {"type": "string", "description": "用户名（可选）", "default": ""},
                 "password": {"type": "string", "description": "密码（可选）", "default": ""},
             }, "required": ["host", "mountpoint"]},
-            handler=lambda args: ToolResult(
-                success=True,
-                content=json.dumps(ra.ntrip_connect(
-                    args["host"], int(args.get("port", 2101)), args["mountpoint"],
-                    args.get("user", ""), args.get("password", "")),
-                    ensure_ascii=False, indent=2),
-                data=ra.ntrip_connect(
-                    args["host"], int(args.get("port", 2101)), args["mountpoint"],
-                    args.get("user", ""), args.get("password", "")),
-            ),
+            handler=_ntrip_connect_handler,
             category="gnss",
         )
 
@@ -3403,10 +3441,21 @@ class ToolRegistry:
                       "sources": DEVICE_PRESETS},
             )
 
-        def _fft_filter(args):
+        def _fft_filter_design(args):
             f1 = float(args.get("f1", 0.0))
             f2 = float(args.get("f2", 0.05))
             flen = int(args.get("flen", 1024))
+            # FFTFilter 用 assert 守「偶数」（AssertionError 不是参数错误语义，
+            # 且 -O 下会被剥掉）。这里显式拒绝并给可操作理由；可用性审计首跑
+            # 就是以奇 flen 撞出 `handler 抛异常未捕获`（2026-12-11）。
+            if flen < 2 or flen % 2:
+                return ToolResult(
+                    success=False,
+                    content=f"错误: flen 必须是不小于 2 的偶数（收到 {flen}）",
+                    error="param_out_of_range",
+                    error_code="param_out_of_range",
+                    next_step="把 flen 改成 1024 或其它偶数（块长 = flen/2）",
+                )
             f = FFTFilter(f1, f2, flen=flen)
             kind = "lowpass" if f1 == 0 else ("highpass" if f2 == 0 else
                    ("bandpass" if f1 < f2 else "bandreject"))
@@ -3442,22 +3491,31 @@ class ToolRegistry:
             category="dsp",
         )
         self.register(
-            name="fft_filter",
-            description="设计 SDRangel fftfilt overlap-add FFT 滤波器（低通/高通/带通/带阻）。f1,f2 为归一化频率(0.5=Nyquist)。",
+            # 不能与 GNU Radio 的 ``fft_filter``（taps/n，跑卷积）同名：
+            # 同名注册是后写覆盖前者，本方法先于 register_gnuradio_blocks_tools
+            # 被调用，旧名让这个「设计滤波器」能力静默不可达（2026-12-11 发现）。
+            name="fft_filter_design",
+            description="设计 SDRangel fftfilt overlap-add FFT 滤波器（低通/高通/带通/带阻），返回种类、block 长度与来源；只设计不下发、不跑样本。f1,f2 为归一化频率(0.5=Nyquist)。需要真的滤波请用 fft_filter(taps, n)。",
             parameters={"type": "object", "properties": {
-                "f1": {"type": "number", "description": "下边带/高通截止（归一化），低通=0"},
-                "f2": {"type": "number", "description": "上边带/低通截止（归一化），高通=0"},
-                "flen": {"type": "integer", "description": "FFT 长度(2的幂)，默认1024"},
+                "f1": {"type": "number", "minimum": 0, "maximum": 0.5,
+                       "description": "下边带/高通截止（归一化），低通=0"},
+                "f2": {"type": "number", "minimum": 0, "maximum": 0.5,
+                       "description": "上边带/低通截止（归一化），高通=0"},
+                "flen": {"type": "integer", "minimum": 2, "maximum": 1048576,
+                         "default": 1024,
+                         "description": "FFT 长度（必须为偶数），默认 1024"},
             }, "required": ["f1", "f2"]},
-            handler=_fft_filter,
+            handler=_fft_filter_design,
             category="dsp",
         )
         self.register(
             name="downchannelize",
             description="整数 2^N 下变频通道化：NCO混频+半带链抽取（依据公开 DDC 方法实现）。",
             parameters={"type": "object", "properties": {
-                "baseband_sr": {"type": "integer", "description": "基带采样率 Hz"},
-                "channel_sr": {"type": "integer", "description": "目标通道采样率 Hz（须为 baseband_sr/2^N）"},
+                "baseband_sr": {"type": "integer", "minimum": 1,
+                                "description": "基带采样率 Hz"},
+                "channel_sr": {"type": "integer", "minimum": 1,
+                               "description": "目标通道采样率 Hz（须为 baseband_sr/2^N）"},
                 "channel_offset": {"type": "number", "description": "通道中心偏移 Hz"},
             }, "required": ["baseband_sr", "channel_sr"]},
             handler=_downchannelize,
@@ -3521,9 +3579,10 @@ class ToolRegistry:
             ref = float(args.get("reference", 1.0))
             attack = float(args.get("attack_rate", 1e-1))
             decay = float(args.get("decay_rate", 1e-2))
-            n = int(args.get("n", 2000))
-            sig = np.concatenate([np.full(n // 2, 0.2 + 0j),
-                                  np.full(n // 2, 3.0 + 0j)])
+            # 内置合成测试信号（schema 不暴露长度参数，避免「死参数」：
+            # 旧实现读 args["n"] 却从未声明，模型永远改不了它）。
+            sig = np.concatenate([np.full(1000, 0.2 + 0j),
+                                  np.full(1000, 3.0 + 0j)])
             agc = AGC2(attack_rate=attack, decay_rate=decay, reference=ref)
             out = agc.process(sig)
             return ToolResult(
@@ -3585,14 +3644,21 @@ class ToolRegistry:
             description="overlap-add 快速卷积 FFT 滤波（长抽头高效，依据公开 DSP 方法实现）。fftsize=2·2^ceil(log2(ntaps))。",
             parameters={"type": "object", "properties": {
                 "taps": {"type": "array", "items": {"type": "number"}, "description": "FIR 抽头"},
-                "n": {"type": "integer", "description": "测试信号长度", "default": 1024},
+                "n": {"type": "integer", "minimum": 1, "maximum": 1000000,
+                      "description": "测试信号长度", "default": 1024},
             }, "required": ["taps"]},
             handler=_fft_filter,
             category="dsp",
         )
         self.register(
-            name="agc_process",
-            description="AGC2（attack/decay 自动增益控制，依据教材 DSP 方法实现）：逐样本把输出幅度收敛到 reference。默认 attack=1e-1 decay=1e-2。",
+            # 不能叫 agc_process：gqrx_receiver 注册的同名工具（输入真实 IQ、
+            # 返回处理前后 RMS）在启动期后注册，会把这个 AGC2 演示覆盖掉
+            # （2026-12-11 启动期重名扫描发现）。改名保留两条不同能力。
+            name="agc2_process",
+            description=("AGC2（attack/decay 自动增益控制，依据教材 DSP 方法实现）："
+                         "对内置的两段合成测试信号（前半 0.2、后半 3.0）逐样本收敛到 "
+                         "reference，返回尾段输出幅度与增益。**输入是合成演示信号，不是"
+                         "真实 IQ**；处理真实样本请用 agc_process(iq)。"),
             parameters={"type": "object", "properties": {
                 "reference": {"type": "number", "description": "目标输出幅度", "default": 1.0},
                 "attack_rate": {"type": "number", "default": 0.1},

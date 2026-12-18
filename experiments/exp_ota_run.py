@@ -39,6 +39,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import logging
 import os
 import sys
 from typing import Any, Dict, List, Optional
@@ -51,6 +52,8 @@ sys.path.insert(0, ROOT)
 
 from experiments.common import datasource, ebno, manifest, runner  # noqa: E402
 from experiments.common import plot as eplot  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 ORIGIN = "recorded"
 OUT_DIR = os.path.join(ROOT, "paper", "experiments")
@@ -145,6 +148,8 @@ def _scan_adsb_frames(iq: np.ndarray, fs: float) -> Dict[str, Any]:
             try:
                 res = adsb.decode_baseband(seg, scan_fs)
             except Exception as e:  # noqa: BLE001 - 单帧解码失败不拖垮整批
+                # 原因已拼进 note（报告里可见），日志补同一份
+                logger.debug("exp_ota_run ADS-B 单帧解码异常: %s", e)
                 res = {"crc_ok": False}
                 note = f"{note}；解码异常 {type(e).__name__}: {e}" if note \
                     else f"解码异常 {type(e).__name__}: {e}"
@@ -294,6 +299,8 @@ def measure_recording(data_path: str, recordings_dir: str,
             row["amr_predicted"] = str(res.predicted_modulation.value)
             row["amr_confidence"] = round(float(res.confidence), 4)
         except Exception as e:  # noqa: BLE001
+            # 结论已写进 row（amr_predicted=ERROR + 原因），日志补同一份
+            logger.debug("exp_ota_run AMR 分类失败: %s", e)
             row["amr_predicted"] = "ERROR"
             row["amr_confidence"] = f"amr 分类失败: {type(e).__name__}"
 
@@ -305,6 +312,8 @@ def measure_recording(data_path: str, recordings_dir: str,
                 iq, fs, f0=f0 if f0 > 0 else od.F0_DEFAULT_HZ)
             row["n_doppler_observations"] = len(obs)
         except Exception as e:  # noqa: BLE001
+            # 结论已写进 row（"doppler 失败: 类型"），日志补同一份
+            logger.debug("exp_ota_run 多普勒观测失败: %s", e)
             row["n_doppler_observations"] = f"doppler 失败: {type(e).__name__}"
 
     return row

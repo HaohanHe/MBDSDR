@@ -21,10 +21,13 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Dict, List, Optional, Sequence, Union
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["fhss_hop_track", "dehop_demod", "register_tool_registry"]
 
@@ -187,6 +190,8 @@ def register_tool_registry(registry) -> None:
                 slot_s=float(args.get("slot_s", 0.01)),
                 snr_threshold=float(args.get("snr_threshold", 6.0)))
         except Exception as e:  # noqa: BLE001
+            # 跟踪失败 ≠ 没有跳频信号：正文带原因，日志补同一份
+            logger.debug("fhss_dehop 跳频跟踪失败: %s", clean_exc(e))
             return ToolResult(success=False,
                               content=f"跳频跟踪失败: {clean_exc(e)}")
         ok = res["n_missed"] < res["n_slots"]
@@ -203,6 +208,8 @@ def register_tool_registry(registry) -> None:
                 float(args.get("sample_rate_hz", 1e6)),
                 slot_s=float(args.get("slot_s", 0.01)))
         except Exception as e:  # noqa: BLE001
+            # 解跳失败：IQ 长度/跳频表不匹配也在这里，正文带原因
+            logger.debug("fhss_dehop 解跳解调失败: %s", clean_exc(e))
             return ToolResult(success=False,
                               content=f"解跳解调失败: {clean_exc(e)}")
         ok = res["n_slots_demodded"] > 0

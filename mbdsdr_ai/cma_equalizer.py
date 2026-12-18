@@ -27,10 +27,13 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Dict, Optional, Sequence
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["cma_equalize", "cma_cost", "register_tool_registry"]
 
@@ -213,6 +216,11 @@ def register_tool_registry(registry) -> None:
                 min_improvement=float(args.get("min_improvement", 0.5)),
             )
         except Exception as e:  # noqa: BLE001
+            # 参数/计算失败照旧回失败信封，debug 留星座与符号数便于复现
+            logger.debug("CMA 均衡失败（%d 符号，%s）: %s",
+                         len(args.get("symbols") or []) if isinstance(args, dict) else 0,
+                         args.get("constellation") if isinstance(args, dict) else None,
+                         e)
             return ToolResult(success=False,
                               content=f"CMA 均衡失败: {clean_exc(e)}")
         ok = bool(res.get("converged"))

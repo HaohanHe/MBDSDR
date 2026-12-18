@@ -25,10 +25,12 @@ python pass_recorder.py --sat "ISS (ZARYA)" --freq 145990000 --now
 # 只看时刻不录（--dry）
 python pass_recorder.py --sat "NOAA 19" --freq 137100000 --dry
 """
-import argparse, subprocess, signal, time, json, os, sys, glob
+import argparse, logging, subprocess, signal, time, json, os, sys, glob
 from datetime import datetime, timedelta, timezone
 
 from skyfield.api import load, EarthSatellite, Topos, utc
+
+logger = logging.getLogger(__name__)
 
 from observer_site import load_observer_site
 
@@ -261,11 +263,13 @@ def main():
             try:
                 proc.terminate()
                 proc.wait(timeout=5)
-            except Exception:
+            except Exception as exc:
+                logger.debug("pass_recorder 录音进程 terminate 后未退出（改 kill）: %s", exc)
                 try:
                     proc.kill()
-                except Exception:
-                    pass
+                except Exception as exc2:
+                    # 连 kill 都失败：进程可能已僵死，收尾仍继续写 meta，原因留痕
+                    logger.debug("pass_recorder 录音进程 kill 失败: %s", exc2)
         t_end = datetime.now(timezone.utc).replace(tzinfo=None)
         write_meta(meta_f, data_f, name, a.freq, a.rate, p, t_start, t_end, interrupted)
 

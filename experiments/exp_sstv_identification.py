@@ -20,6 +20,7 @@ AI 定义无线电与传统 HAM 工具集的关键区别：用户不指定模式
 import argparse
 import csv
 import json
+import logging
 import os
 import sys
 import tempfile
@@ -39,6 +40,8 @@ from mbdsdr_ai.sstv_decoder import (  # noqa: E402
     _identify_sstv_mode,
     decode_sstv,
 )
+
+logger = logging.getLogger(__name__)
 
 OUT_DIR = os.path.join(ROOT, "paper", "experiments")
 SR = 44100
@@ -141,7 +144,9 @@ def run_identification(trials, seed):
                     y = base + rms[true_mode] * (10 ** (-snr / 20.0)) * n
                 try:
                     name, _ = _identify(np.clip(y, -1, 1))
-                except Exception:
+                except Exception as exc:
+                    # 识别失败记 "error" 类（正确率如实变低），原因留痕
+                    logger.debug("exp_sstv_identification 识别失败（记 error）: %s", exc)
                     name = "error"
                 preds[name] = preds.get(name, 0) + 1
                 if name == true_mode:
@@ -159,7 +164,9 @@ def run_identification(trials, seed):
             n = rng.standard_normal(cut) * 0.1
             try:
                 name, _ = _identify(np.clip(n, -1, 1))
-            except Exception:
+            except Exception as exc:
+                # 纯噪声上的识别异常记 "error"（不进五类，虚警分子不虚增），留痕
+                logger.debug("exp_sstv_identification 噪声识别异常（记 error）: %s", exc)
                 name = "error"
             if name in ("Martin M1", "Robot 36", "Martin M2",
                         "Scottie S1", "Scottie S2"):
@@ -215,7 +222,9 @@ def run_robot36_quality(trials, seed):
                     corrs[c].append(_channel_corr(g[..., c], d[..., c]))
                 rmses.append(float(np.sqrt(np.mean((d - g) ** 2))))
                 rowfrac.append(r.get("rows_decoded", nr) / float(h))
-            except Exception:
+            except Exception as exc:
+                # 单次解码失败不计入成功（成功率如实偏低），原因留痕
+                logger.debug("exp_sstv_identification 单次解码失败: %s", exc)
                 continue
         rows.append({
             "snr_db": "clean" if snr is None else snr,

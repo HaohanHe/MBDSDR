@@ -134,8 +134,9 @@ class _WebSocket:
         try:
             webserver = self.handler.server.webserver  # type: ignore[attr-defined]
             self.send_text({"type": "status", **webserver.status()})
-        except Exception:  # pragma: no cover - 防御性
-            pass
+        except Exception as e:  # pragma: no cover - 防御性
+            # 首帧状态失败不影响连接本身：前端随后仍可主动 get_status
+            logger.debug("WebSocket 首帧状态下发失败（连接继续）: %s", e)
         sender = threading.Thread(target=self._send_loop, name="ws-sender", daemon=True)
         sender.start()
         try:
@@ -411,7 +412,9 @@ class WebServer:
         if callable(fn):
             try:
                 return bool(fn())
-            except Exception:
+            except Exception as e:
+                # 后端连接态读取失败按未连接上报（不假装在线）
+                logger.debug("后端 is_connected() 读取失败，按未连接上报: %s", e)
                 return False
         return False
 
@@ -426,7 +429,9 @@ class WebServer:
             if callable(value):
                 try:
                     value = value()
-                except Exception:
+                except Exception as e:
+                    # 单个字段读取失败就返回 None（状态里显示为未知），不编值
+                    logger.debug("后端字段 %s 读取失败，按未知上报: %s", name, e)
                     return None
             if value is not None:
                 return value
@@ -464,12 +469,15 @@ class WebServer:
         if callable(getter):
             try:
                 return getter()
-            except Exception:
-                pass
+            except Exception as e:
+                # 整体快照失败时退回逐后端快照，不直接给空
+                logger.debug("后端 get_runtime_sources() 失败，退回逐项快照: %s", e)
         try:
             from ..runtime_sources import snapshot as _runtime_snapshot
             return _runtime_snapshot(sdr=self.backend)
-        except Exception:
+        except Exception as e:
+            # 两路都失败按空快照上报（status 字段留空，不伪造数据源）
+            logger.debug("运行时数据源快照构建失败，按空快照上报: %s", e)
             return {}
 
     # -- WebSocket 远程控制命令 ------------------------------------------- #

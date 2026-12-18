@@ -16,11 +16,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 from typing import Any, Dict, List, Optional, Sequence
 
 from .crc import CRC16_CCSDS, CRC16_CCITT_FALSE, crc_generic
 from .sat_profile import load_frame_layout, load_sat_profile
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "verify_sample", "extract_fields", "sync_and_frame",
@@ -270,6 +273,8 @@ def register_tool_registry(registry) -> None:
                 assertions=args.get("assertions"),
             )
         except Exception as e:  # noqa: BLE001
+            # 验证链跑不起来 → 正文带原因；日志补同一份，避免「0 失败」被误读成「全过」
+            logger.debug("verify_chain 验证链失败: %s", clean_exc(e))
             return ToolResult(success=False,
                               content=f"验证链失败: {clean_exc(e)}")
         ok = r["overall_pass"] and (r["n_fail"] == 0)
@@ -454,6 +459,9 @@ def run_p0_anchors() -> Dict[str, Any]:
             items.append({"task": task, "tool": tool, "ok": True,
                           "detail": fn()})
         except Exception as exc:  # noqa: BLE001 - 锚点失败是数据，不是崩溃
+            # 单项锚点失败照常进 items（ok=False），日志补「哪个任务、哪条异常」
+            logger.debug("verify_chain 锚点失败 task=%s tool=%s: %s",
+                         task, tool, type(exc).__name__)
             items.append({"task": task, "tool": tool, "ok": False,
                           "detail": f"{type(exc).__name__}: {exc}"})
     return {"ok": all(item["ok"] for item in items), "items": items}

@@ -3,19 +3,9 @@
   "policy": "白名单不是「写个理由就过」，必须同时满足：reason=为什么允许降级（外部边界）、user_visible=降级后用户看到什么、test=覆盖该降级路径的测试文件、trigger=边界怎么失效、review_by=到期复核。门禁会源码级校验 trigger 在 test 里真的被触发（模块名 + raise ImportError，或环境删除 + monkeypatch），缺一项即不合格。",
   "entries": [
     {
-      "path": "mbdsdr_ai/audio_out.py",
-      "symbol": "<module>",
-      "line": 37,
-      "reason": "外部边界：sounddevice/PortAudio 是可选依赖，导入失败（库缺失、平台无 PortAudio、后端初始化失败）必须整体降级，不能拖垮整个应用。",
-      "user_visible": "AudioPlayer.available=False；start() 返回 False 并保持静音；write() 返回 0；UI 音频入口显示不可用，而不是崩溃或假装播放。",
-      "test": "tests/test_audio_selection_e2e.py",
-      "trigger": {"import_fail": "sounddevice"},
-      "review_by": "2027-01"
-    },
-    {
       "path": "scripts/hw_acceptance/ring6_sky_mode.py",
       "symbol": "_moon_reference",
-      "line": 107,
+      "line": 110,
       "reason": "外部边界：JPL DE421 真值必须经 skyfield（可选第三方库）与仓库外的 de421.bsp 读取；库缺失、星历文件缺失/损坏/版本不兼容都属环境边界，不是本仓算法缺陷。",
       "user_visible": "R6 检查项 moon_ephemeris_match 标 skipped=True / UNVERIFIED，文案「缺 de421.bsp 或 skyfield，月球绝对位置 UNVERIFIED（未补数）」；不补数、不伪造星位。",
       "test": "tests/test_hw_ring6_degradation.py",

@@ -20,6 +20,27 @@ class _FakeDefault:
         self.device = (in_idx, out_idx)
 
 
+class _FakeOutputStream:
+    """`sd.OutputStream` 的替身（每实例记录构造参数与 start/write 状态）。"""
+
+    def __init__(self, sd_self, **kw):
+        self._sd = sd_self
+        self.kw = kw
+        self.started = False
+
+    def start(self):
+        self.started = True
+
+    def write(self, data):
+        self.data = np.asarray(data)
+
+    def stop(self):
+        pass
+
+    def close(self):
+        pass
+
+
 class FakeSD:
     """模拟 sounddevice 模块的最小接口。"""
 
@@ -34,22 +55,12 @@ class FakeSD:
             return [dict(d) for d in self._devices]
         return dict(self._devices[idx])
 
-    class OutputStream:
-        def __init__(self, sd_self, **kw):
-            self._sd = sd_self
-            self.kw = kw
-            self.started = False
-        def start(self):
-            self.started = True
-        def write(self, data):
-            self.data = np.asarray(data)
-        def stop(self):
-            pass
-        def close(self):
-            pass
-
+    # 类里原来还嵌了一个同名 `class OutputStream`，被下面这个方法静默挡住：
+    # 挡完之后 `FakeSD.OutputStream` 解析到的是**方法自己**，方法体里照抄
+    # `FakeSD.OutputStream(self, **kw)` 就是无限递归。替身类搬到模块级单独命名，
+    # 同名覆盖随之消失（`tests/test_silent_override_guard.py` 钉住这一类）。
     def OutputStream(self, **kw):  # noqa: N802 - 模仿 sd.OutputStream
-        st = FakeSD.OutputStream(self, **kw)
+        st = _FakeOutputStream(self, **kw)
         self.ostreams.append(st)
         return st
 
@@ -194,3 +205,19 @@ def test_start_monitor_detects_hotplug():
         assert removed == set()
     finally:
         mgr.stop_monitor()
+
+
+def test_fake_stream_shim_is_not_a_recursion_bomb():
+    """`FakeSD.OutputStream` 必须是普通方法，替身类走模块级别名。
+
+    历史上类里嵌过一个同名 `class OutputStream`，被同名方法挡住；方法体里
+    `FakeSD.OutputStream(self, **kw)` 因此解析到方法自己——调用即无限递归，
+    而没有任何用例调用它，所以一直没被咬出来。这条钉住「能建流、有记账」。
+    """
+    sd = FakeSD(OUTPUT_DEVICES)
+    st = sd.OutputStream(samplerate=48000.0, channels=2)
+    assert isinstance(st, _FakeOutputStream)
+    assert sd.ostreams == [st]
+    assert st.kw["samplerate"] == 48000.0
+    st.start()
+    assert st.started is True

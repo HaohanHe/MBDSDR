@@ -20,12 +20,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -120,6 +123,8 @@ def check_sky_ar_pointing() -> CheckResult:
     try:
         from mbdsdr_ai import net_policy
     except Exception as exc:  # 跑不了就是没验证，不冒充通过
+        # 结论已按 NOT_VERIFIED 上报（detail 带原因），日志留一份便于翻历史
+        logger.debug("release_gate 天空指向：net_policy 导入失败: %s", exc)
         return NOT_VERIFIED, f"网络策略模块不可用：{type(exc).__name__}: {exc}"
 
     if net_policy.network_allowed():
@@ -133,6 +138,7 @@ def check_sky_ar_pointing() -> CheckResult:
     try:
         from mbdsdr_ai import sky_health, sky_hud, sky_solve
     except Exception as exc:
+        logger.debug("release_gate 天空指向：天空模块导入失败: %s", exc)
         return NOT_VERIFIED, f"天空指向模块导入失败：{type(exc).__name__}: {exc}"
 
     import socket
@@ -207,6 +213,7 @@ def check_sky_ar_pointing() -> CheckResult:
     try:
         hud_l1 = sky_hud.build_hud(pose_l1, [], "L1", {}, (800, 600))
     except Exception as exc:  # noqa: BLE001
+        logger.debug("release_gate 天空指向：L1 位姿 HUD 构建失败: %s", exc)
         return NOT_VERIFIED, (f"L1 位姿 HUD 未生成："
                               f"{type(exc).__name__}: {exc}")
     samples.append(("L1 narrative", str(hud_l1.get("narrative") or "")))
@@ -254,6 +261,8 @@ def _normalize(name: str, fn: Check) -> Dict[str, Any]:
     try:
         raw = fn()
     except Exception as exc:  # 跑不了就是没验证，不冒充通过
+        # 结果按 NOT_VERIFIED 上报（不冒充通过），日志补是哪个检查项炸的
+        logger.debug("release_gate 检查项 %s 执行失败: %s", name, exc)
         return {"name": name, "status": NOT_VERIFIED,
                 "detail": f"执行失败：{type(exc).__name__}: {exc}"}
     if isinstance(raw, tuple) and len(raw) == 2:

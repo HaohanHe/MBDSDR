@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 logging.disable(logging.WARNING)
 
+logger = logging.getLogger(__name__)
+
 from mbdsdr_ai.agent import MBDSDRAgent, AgentConfig
 from mbdsdr_ai.sdr_tools import register_sdr_tools
 
@@ -60,7 +62,10 @@ def main():
             try:
                 args = json.loads(tcs[0]["function"]["arguments"])
                 arg_fill = all(a in args for a in must_args)
-            except Exception:
+            except Exception as exc:
+                # 参数解析失败记「参数不对」（不冒充填对）；本文件刻意 disable(WARNING)
+                # 保持论文数据纯净，所以这行只在放开日志级别时才可见
+                logger.debug("exp_weak_model_toolcall 参数 JSON 解析失败: %s", exc)
                 arg_fill = False
         call_ok += called; pick_ok += picked; arg_ok += (picked and arg_fill)
         rows.append({"task": q[:30], "expected": expect, "called": called,

@@ -18,9 +18,12 @@
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 from .ccsds_rx import (
     CCSDS_ASM_WORD,
@@ -333,6 +336,8 @@ def register_ccsds_tools(registry) -> None:
                          f"扰码={'on' if r['use_descramble'] else 'off'}）"),
                 data=r)
         except Exception as e:
+            # 错误正文由 _err 统一给出（模型可见），日志补原始异常
+            logger.debug("ccsds_tools 帧构造失败: %s", e)
             return _err(e)
 
     def _astu_telemetry(args):
@@ -361,6 +366,8 @@ def register_ccsds_tools(registry) -> None:
                     iq = (raw[0::2] + 1j * raw[1::2]).astype(_np.complex64)
             frames, stats = ccsds_iq_to_frames(args)
         except Exception as e:  # noqa: BLE001
+            # 错误正文由 _err 统一给出（模型可见），日志补原始异常
+            logger.debug("ccsds_tools ASRTU 遥测解帧失败: %s", e)
             return _err(e)
         text_info = ccsds_frames_to_text(frames,
                                         min_run=int(args.get("min_run", 4)))
@@ -410,6 +417,8 @@ def register_ccsds_tools(registry) -> None:
                             if r["frames"] else "（无有效帧——检查 ASM 字/帧长/卷积率）"),
                 data=r)
         except Exception as e:
+            # 错误正文由 _err 统一给出（模型可见），日志补原始异常
+            logger.debug("ccsds_tools 比特层同步失败: %s", e)
             return _err(e)
 
     def _decode_iq(args):
@@ -421,6 +430,8 @@ def register_ccsds_tools(registry) -> None:
                          f"CCSDS 同步得 {r['count']} 帧"),
                 data=r)
         except Exception as e:
+            # 错误正文由 _err 统一给出（模型可见），日志补原始异常
+            logger.debug("ccsds_tools IQ 解调+同步失败: %s", e)
             return _err(e)
 
     registry.register(

@@ -35,7 +35,9 @@ Stellarium Satellites 插件与 gpredict 仅作为技术参考与致谢，本模
 """
 from __future__ import annotations
 
+import logging
 import math
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -87,6 +89,23 @@ C_LIGHT_MPS = 299792458.0
 
 # AU/km 换算（skyfield position.au 为 AU，需转 km 做点积）。
 _AU_KM = 149597870.700
+
+logger = logging.getLogger(__name__)
+
+#: 逐采样点函数（_alt_az / _range_and_rate / _is_sunlit_geometric）失败时只留
+#: 一次痕：一次 24h 过境扫描会调用它们上千次，异常若逐次记录会把日志刷满，
+#: 反而看不见「是哪一类传播失败了」。
+_LOGGED_KEYS: set = set()
+_LOGGED_LOCK = threading.Lock()
+
+
+def _log_once(key: str, message: str, exc: BaseException) -> None:
+    """同一 key 只记一次（线程安全）；用于采样循环里的失败留痕。"""
+    with _LOGGED_LOCK:
+        if key in _LOGGED_KEYS:
+            return
+        _LOGGED_KEYS.add(key)
+    logger.debug("%s: %r", message, exc)
 
 # SGP4 传播：Python sgp4 库默认 WGS-72 legacy 模式；对 LEO 过境时刻影响在
 # 秒级以内，满足 SDR 预报需求。
@@ -213,7 +232,8 @@ def refine_culmination(el_az_at_s, rise_s: float, set_s: float,
     if batch_alt is not None and secs:
         try:
             vals = batch_alt(secs)
-        except Exception:
+        except Exception as e:
+            logger.debug("中天细化批量仰角失败，回落逐点采样: %s", e)
             vals = None
         if vals is not None and len(vals) == len(secs):
             for sec, el in zip(secs, vals):
@@ -269,7 +289,8 @@ def _coarse_alt_grid(diff, start_time: Time, total_s: float,
                 got = batch_alt(part)
                 if len(got) == len(part):
                     vals = list(got)
-            except Exception:
+            except Exception as e:
+                logger.debug("粗扫批量仰角失败，本段回落逐点采样: %s", e)
                 vals = None
         if vals is None:
             vals = []
@@ -386,7 +407,8 @@ def _alt_az(diff, t: Time) -> Optional[Tuple[float, float]]:
         topoc = diff.at(t)
         alt, az, _dist = topoc.altaz()
         return float(alt.degrees), float(az.degrees)
-    except Exception:
+    except Exception as e:
+        _log_once("sat_passes._alt_az", "站心仰角计算失败，该采样点跳过", e)
         return None
 
 
@@ -478,7 +500,8 @@ def predict_passes(
     # twoline2rv + SGP4 传播器
     try:
         sat = EarthSatellite(line1, line2, name, ts)
-    except Exception:
+    except Exception as e:
+        logger.warning("SGP4 传播器构建失败，过境预测返回空列表: %s", e)
         return []
 
     # 站心 Topos（skyfield 等价于站心 ECI 变换）
@@ -536,7 +559,8 @@ def predict_passes(
                 got = batch_alt(sub_secs)
                 if len(got) == len(sub_secs):
                     sub_els = list(got)
-            except Exception:
+            except Exception as e:
+                logger.debug("峰值邻域批量仰角失败，回落逐点采样: %s", e)
                 sub_els = None
         if sub_els is None:
             sub_els = [el_at_s(s) for s in sub_secs]
@@ -642,7 +666,8 @@ def sample_trail(
     ts = make_timescale()
     try:
         sat = EarthSatellite(line1, line2, name, ts)
-    except Exception:
+    except Exception as e:
+        logger.warning("SGP4 传播器构建失败，轨迹采样返回空列表: %s", e)
         return []
     topo = Topos(latitude_degrees=ground_station.lat_deg,
                  longitude_degrees=ground_station.lon_deg,
@@ -681,7 +706,9 @@ def _is_sunlit_geometric(sat: EarthSatellite, t: Time) -> bool:
     """
     try:
         pos_km = tuple(float(x) for x in sat.at(t).position.km)
-    except Exception:
+    except Exception as e:
+        _log_once("sat_passes._is_sunlit_geometric",
+                  "受晒判定取位置失败，按受晒处理", e)
         return True
     from .sat_illumination import STATUS_UMBRA, evaluate_illumination
     try:
@@ -749,7 +776,9 @@ def _range_and_rate(diff, t: Time) -> Optional[Tuple[float, float, float, float,
         # rangeRate = dot(slantRange, slantRangeVel)/|slantRange|
         rr = sum(p * v for p, v in zip(pos_km, vel_kms)) / rng
         return float(az.degrees), float(alt.degrees), float(rng), float(rr), 0.0
-    except Exception:
+    except Exception as e:
+        _log_once("sat_passes._range_and_rate",
+                  "站心斜距/径向速度计算失败，该采样点跳过", e)
         return None
 
 
@@ -782,7 +811,8 @@ class DopplerSampler:
         try:
             self.ts = make_timescale()
             sat = EarthSatellite(line1, line2, name, self.ts)
-        except Exception:
+        except Exception as e:
+            logger.warning("多普勒采样器初始化失败（TLE/传播器不可用）: %s", e)
             return
         topo = Topos(latitude_degrees=ground_station.lat_deg,
                      longitude_degrees=ground_station.lon_deg,
@@ -901,73 +931,6 @@ def compute_doppler_curve(
         ))
     return out
 
-
-def sample_pass_track(
-    tle_lines: Sequence[str],
-    ground_station: GroundStation,
-    pass_: SatellitePass,
-    num_points: int = 48,
-    freq_hz: Optional[float] = None,
-) -> List[Dict[str, float]]:
-    """采样一次过境的 (时刻, 方位角, 仰角, 斜距, 径向速度) 轨迹。
-
-    与 :func:`compute_doppler_curve` 共用同一条传播/站心变换
-    （``_range_and_rate``），因此轨迹点可直接算多普勒；方位角统一归一到
-    ``[0, 360)``。无 TLE/传播失败/过境时长非正 → 返回空列表（调用方显示
-    空轨迹，不补点、不外推）。
-
-    参数 ``freq_hz`` 合法时，每点额外给 ``doppler_hz``（``f_d=-v_r/c·f0``，
-    远离为负）；不给就只给几何量，不按猜测的频率算多普勒。
-
-    返回
-    ----
-    ``[{"unix", "az", "el", "range_km", "range_rate_km_s"[, "doppler_hz"]},
-    ...]``，按时间升序。
-    """
-    parsed = _parse_tle(tle_lines)
-    if parsed is None:
-        return []
-    name, line1, line2 = parsed
-    ts = make_timescale()
-    try:
-        sat = EarthSatellite(line1, line2, name, ts)
-    except Exception:
-        return []
-    topo = Topos(latitude_degrees=ground_station.lat_deg,
-                 longitude_degrees=ground_station.lon_deg,
-                 elevation_m=ground_station.alt_m)
-    diff = sat - topo
-
-    t0 = pass_.rise_time
-    t1 = pass_.set_time
-    dt_days = t1.tt - t0.tt
-    if dt_days <= 0 or num_points < 2:
-        return []
-
-    use_freq = (isinstance(freq_hz, (int, float))
-                and math.isfinite(float(freq_hz)) and float(freq_hz) > 0.0)
-    out: List[Dict[str, float]] = []
-    for k in range(num_points):
-        frac = k / (num_points - 1)
-        t = ts.tt_jd(t0.tt + frac * dt_days)
-        r = _range_and_rate(diff, t)
-        if r is None:
-            continue
-        az, el, rng, rr, _ = r
-        point = {
-            "unix": float(t.utc_datetime().timestamp()),
-            "az": float(az) % 360.0,
-            "el": float(el),
-            "range_km": float(rng),
-            "range_rate_km_s": float(rr),
-        }
-        if use_freq:
-            point["doppler_hz"] = float(
-                doppler_hz_from_range_rate(float(freq_hz), rr))
-        out.append(point)
-    return out
-
-
 def _track_angular_sep_deg(az_a: float, el_a: float,
                            az_b: float, el_b: float) -> float:
     """两个地平方向的球面角距（度），用于轨迹自适应抽稀。"""
@@ -1013,7 +976,8 @@ def sample_pass_track(
     ts = make_timescale()
     try:
         sat = EarthSatellite(line1, line2, name, ts)
-    except Exception:
+    except Exception as e:
+        logger.warning("SGP4 传播器构建失败，过境轨迹点返回空列表: %s", e)
         return []
     topo = Topos(latitude_degrees=ground_station.lat_deg,
                  longitude_degrees=ground_station.lon_deg,
@@ -1140,7 +1104,8 @@ def predict_upcoming_passes(
         try:
             passes = predict_passes(tle_lines, ground_station, hours=hours,
                                     min_alt=min_alt)
-        except Exception:
+        except Exception as e:
+            logger.debug("单星过境预测失败，跳过该卫星: %s", e)
             continue
         entries = [(p.max_alt, p.rise_time.tt, p, tle_lines) for p in passes]
         if entries:
@@ -1168,7 +1133,8 @@ def predict_upcoming_passes(
                 curve = compute_doppler_curve(
                     tle_lines, ground_station, p, freq_hz, num_points=30,
                 )
-            except Exception:
+            except Exception as e:
+                logger.debug("过境多普勒曲线计算失败，该条不带峰值多普勒: %s", e)
                 curve = []
             if curve:
                 entry["peak_doppler_hz"] = max(abs(pt.doppler_hz) for pt in curve)

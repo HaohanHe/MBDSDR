@@ -21,6 +21,10 @@ import math
 from datetime import datetime, timezone
 from typing import Optional, Dict
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 from PySide6.QtCore import Qt, Signal, QTimer, QPointF, QRectF
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
@@ -1160,7 +1164,8 @@ class SatTrackPanel(QFrame):
         try:
             from mbdsdr_ai.new_spacetime import get_time_engine
             return float(get_time_engine().now_unix())
-        except Exception:
+        except Exception as exc:
+            logger.debug("时间引擎不可用，按无时间基准处理: %s", exc)
             return None
 
     @staticmethod
@@ -1383,7 +1388,8 @@ class SatTrackPanel(QFrame):
         try:
             from mbdsdr_ai.orbit import BUILTIN_SATS
             names = list(BUILTIN_SATS)
-        except Exception:  # pragma: no cover - 目录缺失时退回单星
+        except Exception as exc:  # pragma: no cover - 目录缺失时退回单星
+            logger.debug("内置卫星目录不可用，退回单星: %s", exc)
             names = [name]
         if name not in names:
             names.insert(0, name)

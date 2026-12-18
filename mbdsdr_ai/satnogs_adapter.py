@@ -24,11 +24,14 @@ satnogs-client / gr-satnogs (satnogs.org) 仅作技术参考与致谢。
 """
 from __future__ import annotations
 
+import logging
 import math
 import time
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 from .gpredict_adapter import (
     TLEParser, TLEData, GeoStation, Observation,
@@ -376,6 +379,8 @@ def register_satnogs_tools(registry) -> None:
                         f"请检查 TLE 两行根数是否完整（每行 69 字符、未被截断）。",
             )
         except Exception as e:  # noqa: BLE001
+            # 非参数类崩溃（传播/几何内部异常）：仍回可读错误，但先留栈外线索
+            logger.debug("satnogs 多普勒曲线计算异常: %s", e)
             return ToolResult(success=False,
                               content=f"错误: 多普勒曲线计算失败: {e}",
                               error="doppler_failed")

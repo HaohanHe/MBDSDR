@@ -27,6 +27,7 @@ server。连接动作起子进程/发网络请求，写工具走外部确认 tok
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 import threading
@@ -45,6 +46,8 @@ from ..hook_commands import HookCommandRunner
 from ..tool_guard import (TRIGGER_MODEL, attach_audit_log, emit_pre_tool_use,
                           emit_tool_result, result_summary)
 from ..tool_guard import AUDIT_LOG_DEFAULT as _AUDIT_LOG_DEFAULT
+
+logger = logging.getLogger(__name__)
 from ..tool_guard import AUDIT_LOG_ENV as _AUDIT_LOG_ENV
 from ..tool_guard import AuditLog as _AuditLog
 from ..error_catalog import suggestion, user_message
@@ -463,8 +466,9 @@ def _shutdown_all(ctrl: SDRController, mgr: MCPClientManager) -> None:
     ctrl.shutdown()
     try:
         mgr.disconnect_all()
-    except Exception:  # pragma: no cover - 防御
-        pass
+    except Exception as e:  # pragma: no cover - 防御
+        # 外部 MCP 子进程/HTTP 会话可能没清干净：不阻断关闭，但要留痕
+        logger.debug("shutdown 时断开外部 MCP 客户端失败（继续关闭）: %s", e)
 
 
 # 无 toolset 上下文时的问答兜底 store（仅桌面旧路径/独立构建工具表时使用；
@@ -1118,8 +1122,8 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
                       {"ok": True})[1], write=True)
 
     # ---- 卫星链路目录（sat_links：点星即听的数据底座，只读纯数据） ----
-    from ..sat_links import (find_tuning_for, identify_by_freq,
-                             list_link_sats, load_sat_archive, load_sat_link)
+    from ..sat_links import (identify_by_freq, list_link_sats,
+                             load_sat_archive, load_sat_link, tuning_advice)
 
     def _sat_archive_get(c, a):
         try:
@@ -1148,12 +1152,8 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
         return {"hits": hits}
 
     def _sat_link_tuning(c, a):
-        found = find_tuning_for(str(a.get("norad_name", "")))
-        if found is None:
-            return {"found": False, "note": "链路目录里没有该星下行频点"
-                    "（如实空态，不猜频率）"}
-        return {"found": True, "entry": found["entry"],
-                "downlink": found["downlink"]}
+        # 多链路不取第一条：没给 link_mode 就返回候选 + ambiguous，让调用方选。
+        return tuning_advice(str(a.get("norad_name", "")), a.get("link_mode"))
 
     add("sat_link_list",
         "列出链路目录全部星名（知名卫星下行频点表：点星即听的数据底座）。"
@@ -1179,9 +1179,11 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
         _sat_link_identify)
 
     add("sat_link_tuning",
-        "按 TLE 星名取收听建议（norad_name 对齐轨道工具卫星名）：第一条"
-        "下行频点与星性注记。目录没有就如实说没有。只读纯数据。",
-        _schema({"norad_name": _STR}, ["norad_name"]), _sat_link_tuning)
+        "按 TLE 星名取收听建议（norad_name 对齐轨道工具卫星名）：下行频点与"
+        "星性注记。多链路卫星（ISS/QO-100 等）必须给 link_mode 明确选一条，"
+        "否则返回候选 + ambiguous，不取第一条。目录没有就如实说没有。只读纯数据。",
+        _schema({"norad_name": _STR, "link_mode": _STR}, ["norad_name"]),
+        _sat_link_tuning)
 
     def _sat_pass_capture_plan(c, a):
         # MCP 面只做无副作用规划；真实硬件执行由 Agent 的 sat_pass_capture
@@ -1197,14 +1199,17 @@ def _build_tool_table(toolset: Optional["MCPToolSet"] = None) -> List[Dict[str, 
                 post_s=float(a.get("post_s", 5)),
                 gain_db=(None if a.get("gain_db") is None
                          else float(a.get("gain_db"))),
-                link_index=int(a.get("link_index", 0)))
+                link_index=(None if a.get("link_index") is None
+                            else int(a.get("link_index"))))
         except (TypeError, ValueError) as e:
             raise SDRUserError(message=f"过境计划参数错误: {e}",
                                technical_detail="sat_pass_capture plan")
 
     add("sat_pass_capture",
         "生成卫星过境捕获纯计划：目录频点、AOS/LOS、多普勒会话与产物路径。"
-        "只读规划，不触达硬件；执行请用 Agent 侧同名工具的 action=run。",
+        "只读规划，不触达硬件；执行请用 Agent 侧同名工具的 action=run。"
+        "多下行卫星（ISS/QO-100 等）必须显式给 link_index，未给就返回 "
+        "multiple_links 并列出候选——不替用户默认取第一条。",
         _schema({"satellite": _STR, "aos_unix": _NUM, "los_unix": _NUM,
                  "output_dir": _STR, "mode": _STR, "sample_rate_hz": _NUM,
                  "prepare_s": _NUM, "post_s": _NUM, "gain_db": _NUM,
@@ -1856,6 +1861,10 @@ def _ndarray_to_json(arr: Any) -> Any:
         return {"data": [float(x) for x in arr.tolist()],
                 "length": int(arr.size)}
     except Exception as e:  # pragma: no cover
+        # 数组转 JSON 失败：照旧回 not_available（带 technical_detail），
+        # debug 留形状/dtype 便于区分「不是数组」与「含不可序列化元素」
+        logger.debug("数组转 JSON 失败（%s, dtype=%s）: %s",
+                     getattr(arr, "shape", None), getattr(arr, "dtype", None), e)
         return {"error": "not_available", "technical_detail": str(e)}
 
 
@@ -2487,6 +2496,10 @@ def run_mcp_server(controller: Optional[SDRController] = None) -> None:
         try:
             resp = toolset.handle_request(req)
         except Exception as e:  # pragma: no cover
+            # stderr 是协议侧的即时提示（stdio 通道不能写 stdout），
+            # logger 另留一条进文件日志，便于事后定位是哪类请求把处理器打崩
+            logger.debug("MCP 请求处理异常（method=%s）: %s",
+                         (req.get("method") if isinstance(req, dict) else None), e)
             sys.stderr.write(f"[mcp] 处理异常: {e}\n")
             continue
         if resp is not None:

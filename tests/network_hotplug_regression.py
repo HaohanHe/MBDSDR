@@ -28,12 +28,15 @@ r"""热插拔 / 重连回归：四条路径一条命令复跑。
 
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 import sys
 import threading
 import time
 import traceback
+
+_log = logging.getLogger(__name__)
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
@@ -72,11 +75,13 @@ def case_usb_unplug():
     try:
         from rtlsdr import RtlSdr          # noqa: F401
     except Exception as exc:
+        _log.debug("pyrtlsdr 不可用，本用例 SKIP: %s", exc)
         return "SKIP", (f"pyrtlsdr/librtlsdr 不可用："
                         f"{exc.__class__.__name__}: {exc}")
     try:
         count = int(RtlSdr.get_device_count())
     except Exception as exc:
+        _log.debug("RTL-SDR 枚举失败，本用例 SKIP: %s", exc)
         return "SKIP", f"RTL-SDR 枚举失败：{exc.__class__.__name__}: {exc}"
     if count <= 0:
         return "SKIP", "未枚举到 RTL-SDR 设备；拔线路径需要真实硬件"

@@ -24,6 +24,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import List, Sequence, Tuple
 
@@ -45,6 +46,8 @@ __all__ = [
     "SettingsProvider",
     "SatelliteProvider",
 ]
+
+logger = logging.getLogger(__name__)
 
 #: 「这一类现在不可用」的统一说法：空结果与不可用必须分开表达。
 SATELLITE_UNAVAILABLE = "卫星库未加载：TLE 未就绪"
@@ -188,7 +191,8 @@ class SatelliteProvider(SearchProvider):
             return []
         try:
             return list(tracker.list_satellites() or [])
-        except Exception:       # 目录实现异常也按「未就绪」如实上报
+        except Exception as exc:       # 目录实现异常也按「未就绪」如实上报
+            logger.debug("卫星目录读取失败，按未就绪上报: %s", exc)
             return []
 
     def status(self, window) -> ProviderStatus:
@@ -284,7 +288,8 @@ class BookmarkProvider(SearchProvider):
         _panel, manager = self._manager(window)
         try:
             bookmarks = list(manager.all())
-        except Exception:       # 目录读取异常按「当前没有书签」处理，不产出半截索引
+        except Exception as exc:       # 目录读取异常按「当前没有书签」处理，不产出半截索引
+            logger.debug("书签库读取失败，按无书签处理: %s", exc)
             return []
         out: List[Command] = []
         for bm in bookmarks:
@@ -325,7 +330,8 @@ def _reveal_bookmark(window, frequency_hz: int, name: str) -> dict:
                 "reason": "书签库未加载：书签内核不可用"}
     try:
         entries = list(manager.all())
-    except Exception:
+    except Exception as exc:
+        logger.debug("书签库读取失败，按查无此书签处理: %s", exc)
         entries = []
     if not any(int(getattr(b, "frequency_hz", -1)) == int(frequency_hz)
                and str(getattr(b, "name", "") or "") == name

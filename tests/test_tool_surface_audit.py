@@ -182,5 +182,49 @@ def test_audit_script_fails_and_lists_doc_drift(monkeypatch, capsys):
     assert dropped and dropped[0] in out
 
 
+def test_renamed_tools_keep_distinct_capabilities(registry):
+    """同名注册拆开后，四条能力都必须在场（不是删一条了事）。"""
+    for name in ("fft_filter", "fft_filter_design",
+                 "agc_process", "agc2_process", "rds_decode_mpx"):
+        assert name in registry.tools, name
+
+
+def test_startup_registrations_do_not_shadow_each_other():
+    """启动期同名注册 = 后写覆盖前者，能力静默消失。
+
+    2026-12-11 全量扫描实测三对：`fft_filter`（SDRangel 设计版被 GNU Radio
+    版覆盖）、`agc_process`（AGC2 演示被 gqrx 的 IQ AGC 覆盖）、
+    `rds_decode_mpx`（rds_lite 的 success=True 占位曾与 agent 真解码同名）。
+    覆盖丢的是能力本身，没有任何运行期报错；只能靠注册期计数钉住。
+    """
+    import collections
+
+    from mbdsdr_ai import model_manager as _mm
+    from mbdsdr_ai.agent import MBDSDRAgent
+    from mbdsdr_ai.config import AgentConfig
+    from mbdsdr_ai.tool_registry import ToolRegistry
+
+    seen = collections.Counter()
+    original_register = ToolRegistry.register
+
+    def _spy(self, *args, **kwargs):
+        name = kwargs.get("name") or (args[0] if args else None)
+        if name:
+            seen[name] += 1
+        return original_register(self, *args, **kwargs)
+
+    original_fetch = _mm.ModelManager.fetch_models
+    _mm.ModelManager.fetch_models = lambda self, *a, **k: None
+    ToolRegistry.register = _spy
+    try:
+        MBDSDRAgent(AgentConfig(api_key="sk-test", model="test-model"))
+    finally:
+        ToolRegistry.register = original_register
+        _mm.ModelManager.fetch_models = original_fetch
+
+    duplicates = {n: c for n, c in seen.items() if c > 1}
+    assert not duplicates, f"启动期同名注册会静默覆盖前者：{duplicates}"
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))

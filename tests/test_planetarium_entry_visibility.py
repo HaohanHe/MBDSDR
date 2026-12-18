@@ -516,7 +516,7 @@ def test_layer_popover_never_covers_ai_bar(window, qtapp):
     bar.setMinimumWidth(0)
     bar.setMaximumWidth(16777215)
     try:
-        for width in (800, 1000, 1280):
+        for width in (800, 1000, 1280, 1440):
             sky.resize(width, sky.height())
             w._position_planetarium_overlay()
             w._planetarium_layer_btn.click()
@@ -595,39 +595,6 @@ def test_planetarium_spectrum_strip_is_compact_and_fits(window, qtapp):
     assert "工具栏" in sp._state.offline_hint, "回 IDE 提示必须指回工具栏「连接」"
 
     # 模块级 fixture 共享窗口，收尾复位，别把形态留给后面的用例。
-    w.set_app_mode("ide")
-    w.resize(1280, 800)
-    qtapp.processEvents()
-
-
-def test_layer_popover_never_covers_ai_bar(window, qtapp):
-    """图层面板不得盖住命令栏：麦克风/回车是星象仪里唯一的 AI 入口。
-
-    实拍缺陷（2026-11-11，1000x600）：面板左缘 651、命令栏右缘 663，
-    正好压住麦克风；面板定在 ``strip.y()``，而命令栏也贴上 12。
-    """
-    w, mw = window
-    w.set_app_mode("planetarium")
-    qtapp.processEvents()
-    sky = w.sky_view
-    pop = w._layer_popover
-    for width in (800, 1000, 1280, 1440):
-        sky.resize(width, sky.height())
-        w._position_planetarium_overlay()
-        w._planetarium_layer_btn.click()
-        qtapp.processEvents()
-        assert pop.isVisible() is True, f"宽 {width}：面板必须打开"
-        tl = sky.mapFromGlobal(w._ai_cmd_bar.mapToGlobal(QPoint(0, 0)))
-        bar_rect = QRect(tl, w._ai_cmd_bar.size())
-        pop_rect = QRect(pop.x(), pop.y(), pop.width(), pop.height())
-        assert not pop_rect.intersects(bar_rect), (
-            f"宽 {width}：图层面板压住命令栏 "
-            f"pop={pop_rect.getRect()} bar={bar_rect.getRect()}")
-        mic = sky.mapFromGlobal(
-            w.cmd_mic_btn.mapToGlobal(w.cmd_mic_btn.rect().center()))
-        assert pop_rect.contains(mic) is False, (
-            f"宽 {width}：图层面板盖住麦克风 {mic.x()},{mic.y()}")
-        w._planetarium_layer_btn.setChecked(False)
     w.set_app_mode("ide")
     w.resize(1280, 800)
     qtapp.processEvents()
@@ -806,4 +773,3 @@ def test_sky_immersive_is_layout_not_window_fullscreen(window, qtapp):
     assert w._main_splitter.widget(1).isVisible()
     assert w._main_splitter.widget(2).isVisible()
     assert w.left_tab.tabBar().isVisible()
-

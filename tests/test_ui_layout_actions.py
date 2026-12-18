@@ -121,8 +121,8 @@ def mw(qapp, isolated_profile):
                 data.pop("window")
                 with open(gui_cfg, "w", encoding="utf-8") as f:
                     _json.dump(data, f, indent=2, ensure_ascii=False)
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            log.debug("清理窗口几何配置失败（保留原文件继续）: %s", exc)
     from settings import DesktopSettings
     ds = DesktopSettings.load()
     old_mode = ds.get("app_mode", "ide")
@@ -131,8 +131,8 @@ def mw(qapp, isolated_profile):
     for _t in getattr(w, "_startup_timers", []):
         try:
             _t.stop()
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            log.debug("停启动定时器失败（本用例不连真硬件）: %s", exc)
     w.show()
     yield w
     try:

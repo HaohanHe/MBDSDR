@@ -115,11 +115,16 @@ fun SdrPanel(
     // 天球「开收」带来的下行频点与链路：只预填，不自动开始（接收仍要人确认）。
     // 链路模式只映射成人话提示，不按默认值猜解调。
     var linkHint by remember { mutableStateOf<LinkModeHint.Hint?>(null) }
+    // 用户从工作台候选 chip 挑的那条下行（Hz）。多链路星的 `/passes` 不给
+    // 单一 `downlink_hz`，不记住这个就会「刚选完却说没有下行频点」。
+    // 按过境名重置：换了一条过境还带着上一颗星的频点会算错多普勒对象。
+    var pickedLinkHz by remember(passName) { mutableStateOf<Double?>(null) }
     LaunchedEffect(presetMhz, presetMode) {
         val mhz = presetMhz
         if (mhz != null && mhz.isFinite() && mhz > 0.0) {
             freqText = String.format(java.util.Locale.US, "%.3f", mhz)
             linkHint = LinkModeHint.forMode(presetMode)
+            pickedLinkHz = mhz * 1e6
             onPresetConsumed()
         }
     }
@@ -225,6 +230,13 @@ fun SdrPanel(
     var audioText by remember { mutableStateOf<String?>(null) }
     var audioGeneration by remember { mutableStateOf(0L) }
     var audioMode by remember { mutableStateOf(DemodMode.NFM) }
+    // 链路预选解调：只在尚未收听时切，正在收听不偷偷换（会断掉已开的音频链）。
+    // 只在链路明确写了本机支持的解调时才动；SSTV/SSB/未知链路保持用户原选择。
+    LaunchedEffect(presetMode) {
+        val recommended = LinkModeHint.forMode(presetMode)?.recommended
+            ?: return@LaunchedEffect
+        if (!listening) audioMode = recommended
+    }
     // SSTV VIS：只认「这是哪种模式」的握手；只有 VIS 8（Robot 36）+ NFM 才接灰度图。
     var sstvText by remember { mutableStateOf<String?>(null) }
     val sstvHitRef = remember { AtomicReference<SstvVisDetector.Hit?>(null) }
@@ -515,7 +527,7 @@ fun SdrPanel(
 
     fun stopDopplerFollow(restore: Boolean = true, note: String? = null) {
         val sdr = session
-        val base = passDownlinkHz
+        val base = PassActions.dopplerBaseHz(passDownlinkHz, pickedLinkHz)
         dopplerJob?.cancel()
         dopplerJob = null
         dopplerFollow = false
@@ -535,7 +547,7 @@ fun SdrPanel(
             dopplerText = "先开始接收再跟随多普勒"
             return
         }
-        val base = passDownlinkHz
+        val base = PassActions.dopplerBaseHz(passDownlinkHz, pickedLinkHz)
         if (base == null || passTrack.size < 2) {
             dopplerText = "没有可用的过境轨迹/下行频点"
             return
@@ -1436,14 +1448,28 @@ fun SdrPanel(
                 color = UiTokens.Status,
             )
         }
+        // 「收听」在两个布局里必须同一口径：没有会话就禁用并写明缺什么，
+        // 不能紧凑模式亮着、点下去只回一句「先开始接收」（紧凑模式还看不到那句）。
+        val listenBlock = SdrEntryGates.listenBlockReason(
+            listening = listening,
+            hasSession = session != null,
+            stopping = stopping,
+        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (compact) {
                 com.mbdsdr.spatial.ui.ActionChip(
-                    text = if (listening) "停止收听" else "收听",
+                    text = if (listening) {
+                        "停止收听"
+                    } else if (listenBlock == null) {
+                        "收听"
+                    } else {
+                        "收听（$listenBlock）"
+                    },
                     on = listening,
+                    enabled = listenBlock == null,
                     onClick = { if (listening) stopListening("已停止收听") else startListening() },
                 )
                 com.mbdsdr.spatial.ui.ActionChip(
@@ -1466,11 +1492,19 @@ fun SdrPanel(
                 onClick = {
                     if (listening) stopListening("已停止收听") else startListening()
                 },
-                enabled = listening || (session != null && !stopping),
+                enabled = listenBlock == null,
             ) {
                 Text(
                     text = if (listening) "停止收听" else "收听",
                     style = UiType.Caption,
+                )
+            }
+            listenBlock?.let { reason ->
+                // 禁用态旁边直接写缺什么，不靠用户点了才知道。
+                Text(
+                    text = reason,
+                    style = UiType.Caption,
+                    color = UiTokens.TextTertiary,
                 )
             }
             Button(
@@ -1562,6 +1596,18 @@ fun SdrPanel(
                 modifier = Modifier.fillMaxWidth().height(160.dp),
             )
         }
+        // 「多普勒跟随」只在轨迹覆盖此刻时才有意义：过 AOS 前/过 LOS 后
+        // 都按不动。以前按钮一直可点，点下去才回一句「不在轨迹范围内」——
+        // 那是假入口；这里按真实阶段禁用，并在同一行说明为什么。
+        val passNowUnix = System.currentTimeMillis() / 1000
+        val dopplerGate = PassActions.dopplerGate(
+            track = passTrack,
+            nowUnix = passNowUnix,
+            // 多链路星的下行由用户挑：挑过就用那条当基准，别再说「没有频点」。
+            hasDownlink = PassActions.dopplerBaseHz(passDownlinkHz, pickedLinkHz) != null,
+            receiving = session != null && !stopping,
+            following = dopplerFollow,
+        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1574,9 +1620,7 @@ fun SdrPanel(
                         startDopplerFollow()
                     }
                 },
-                enabled = dopplerFollow ||
-                    (session != null && passDownlinkHz != null &&
-                        passTrack.size >= 2 && !stopping),
+                enabled = dopplerGate.enabled,
             ) {
                 Text(
                     text = if (dopplerFollow) "停止多普勒" else "多普勒跟随",
@@ -1584,7 +1628,11 @@ fun SdrPanel(
                 )
             }
             Text(
-                text = if (passName.isBlank()) "无过境数据" else "过境：$passName",
+                text = when {
+                    passName.isBlank() -> "无过境数据"
+                    dopplerGate.note == null -> "过境：$passName"
+                    else -> "过境：$passName（${dopplerGate.note}）"
+                },
                 style = UiType.Caption,
                 color = UiTokens.TextTertiary,
             )

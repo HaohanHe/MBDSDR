@@ -41,7 +41,9 @@ except ImportError:
 
 try:  # pragma: no cover - 失败消息整形（clean_exc 战役先例），缺失时退化原文
     from mbdsdr_ai.tool_registry import clean_exc as _clean_exc
-except Exception:  # noqa: BLE001
+except Exception as exc:  # noqa: BLE001
+    logger.debug("clean_exc 不可用，失败消息退化为原文: %s", exc)
+
     def _clean_exc(e):  # type: ignore[misc]
         return str(e)
 
@@ -50,7 +52,7 @@ try:
 except ImportError:  # pragma: no cover - 模块缺失时对话栏退化为旧行为
     LocalAgentBridge = None
 import ai_steps  # noqa: E402  # 步骤卡投影（Qt 无关）
-from tokens import tokens as _tok; from themes import qss_font_size  # noqa: E402
+from tokens import tokens as _tok, ui_mono_family_css; from themes import qss_font_size  # noqa: E402
 
 # AI 调用失败分流：按 error_code / HTTP 状态给出**不同的**下一步。
 # 旧写法把 401、模型名不存在、429、超时全说成「检查 API Key 与网络后重试」，
@@ -746,8 +748,8 @@ class AIPanel(QWidget):
                 if current > 0:
                     pct = current * 100 // maximum
                     ctx_info = f" | ctx: {current}/{maximum} ({pct}%) | msgs: {msg_count}"
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("上下文用量读取失败，状态行只显示模型名: %s", exc)
             self.ai_status_label.setText(f"LLM: {model.split('/')[-1]}{ctx_info}")
             self.ai_status_label.setStyleSheet(
                 f"font-size: {qss_font_size(8)}; color: {_tok().COLORS['status_success']};")
@@ -859,6 +861,7 @@ class AIPanel(QWidget):
             result = probe_endpoint(base_url, api_key=api_key, model=model,
                                     http_get=http_get)
         except Exception as exc:  # pragma: no cover - 导入/探测异常兜底
+            logger.debug("本地端点体检失败（%s）: %s", base_url, exc)
             return (f"端点体检失败（{type(exc).__name__}: {exc}）", "danger")
         status = str(result.get("status") or "error")
         # 只有真的可用才挂绿；离线/无模型/模型名不在列表是 warning，
@@ -948,8 +951,8 @@ class AIPanel(QWidget):
         if callable(sync):
             try:
                 sync()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("观测站同步回调失败，面板沿用原观测站: %s", exc)
 
     def init_agent(self, api_key: str = "", base_url: str = "", model: str = ""):
         """初始化 AI Agent（由外部调用）。
@@ -1224,7 +1227,7 @@ class AIPanel(QWidget):
                        else f"{step.elapsed_ms:.0f}ms")
         html = (
             f'<div>'
-            f'<span style="color:{_t["text_muted"]}; font-family: monospace;">'
+            f'<span style="color:{_t["text_muted"]}; font-family: {ui_mono_family_css()};">'
             f'{idx:02d}</span> '
             f'<b style="color:{_t["text_primary"]};">{_esc(step.tool)}</b> '
             f'<span style="color:{status_color};">{status_label}</span> '
@@ -1519,14 +1522,15 @@ class AIPanel(QWidget):
                 and self.agent is not None:
             try:
                 self._bridge = LocalAgentBridge(self.agent)
-            except Exception:
+            except Exception as exc:
+                logger.debug("本地能力协商桥构造失败，按不可用呈现: %s", exc)
                 return None
         if self._bridge is not None and self.agent is not None:
             try:
                 self._bridge.agent = self.agent
                 self._bridge.refresh()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("本地能力协商桥刷新失败，沿用旧状态: %s", exc)
         return self._bridge
 
     def _local_dispatch(self, text: str, confirm: bool = False,
@@ -1674,7 +1678,8 @@ class AIPanel(QWidget):
             return
         try:
             st = bridge.live_state()
-        except Exception:
+        except Exception as exc:
+            logger.debug("本地桥实时状态读取失败，按钮落「状态读取失败」: %s", exc)
             btn.setText("● 状态读取失败")
             return
         model = "模型已配置" if st.get("model") else "模型未配置·本地协商"
@@ -1770,8 +1775,9 @@ class AIPanel(QWidget):
             cursor.insertText(piece)
             self.conversation_view.setTextCursor(cursor)
             self.conversation_view.ensureCursorVisible()
-        except Exception:
-            pass
+        except Exception as exc:
+            # 流式增量是「尽力而为」：控件销毁/游标失效时不能打断整轮对话。
+            logger.debug("流式增量写入对话失败（本段丢弃）: %s", exc)
 
     @Slot(dict)
     def _on_ai_finished(self, result: dict):

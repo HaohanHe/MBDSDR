@@ -739,7 +739,7 @@ from mcp_worker import MCPWorkerManager
 from mcp_protocol import GATE_PARAM, is_write_tool
 from rf_sky_view import SkyObject, AntennaPointing, HeatmapCell, SatelliteTracker
 # CarWith 设计体系：token 单例 / 面板注册表 / Dock 布局管理器
-from tokens import tokens
+from tokens import tokens, ui_mono_family_css
 from right_column import RightColumn
 from floating_panel import FloatingPanel
 from time_machine import TimeMachineDialog, format_offset
@@ -2168,7 +2168,7 @@ class MainWindow(QMainWindow):
         # 大字号频率显示（等宽字体 bold；由 _update_status_bar 从真实后端同步）
         self.toolbar_freq_label = QLabel("—")
         self.toolbar_freq_label.setStyleSheet(
-            f"font-family: 'Consolas','Menlo',monospace; font-size:{qss_font_size(14)};"
+            f"font-family: {ui_mono_family_css()}; font-size:{qss_font_size(14)};"
             " font-weight:700; padding:0 6px;")
         self.toolbar_freq_label.setToolTip("当前中心频率（实时从后端读取）")
         toolbar.addWidget(self.toolbar_freq_label)
@@ -3311,6 +3311,7 @@ class MainWindow(QMainWindow):
         if error:
             return {"ok": False, "status": "REFUSED", "code": error_code,
                     "reason": error, "choices": choices}
+        from mbdsdr_ai.sat_links import carrier_offset_hz
         try:
             frequency = float(link.get("freq_hz") or downlink_hz or 0.0)
         except (TypeError, ValueError):
@@ -3327,7 +3328,9 @@ class MainWindow(QMainWindow):
             satellite, frequency, follow_gimbal=bool(follow_gimbal),
             record=bool(record), decode_mode=mode if decode else "",
             decode_demod=str(link.get("demod") or ""),
-            decode_offset_hz=link.get("carrier_offset_hz"))
+            # BFO 只认目录里**某条链路**的声明（转发器属性，不是全局设置）；
+            # 没声明就是 None，控制器会如实拒绝 SSB-SSTV 自动解码，不猜 0 Hz。
+            decode_offset_hz=carrier_offset_hz(link))
         self._sat_reception_last_result = result
         self._sync_sky_receive_btn(controller.active)
         if not result.get("ok"):
@@ -8604,6 +8607,19 @@ class MainWindow(QMainWindow):
         return (self._observer_lat, self._observer_lon,
                 self._observer_alt_m)
 
+    def _device_station_source_kind(self) -> str:
+        """站址来源三态：只有真 GNSS fix 才是 gnss，其余静态站址一律 manual。
+
+        ``preview``（示例占位）与 ``None`` 都不算已知来源，交给网关收敛成 none；
+        头显据此显示「来源未知」，不把示例站址说成 GNSS。
+        """
+        source = getattr(self, "_observer_source", None)
+        if source == "gnss":
+            return "gnss"
+        if source in ("config", "place", "manual"):
+            return "manual"
+        return "none"
+
     def _device_sdr_busy(self) -> bool:
         """网关租约仲裁的桌面占用真值：连接预留或真实后端已连接。
 
@@ -8801,7 +8817,8 @@ class MainWindow(QMainWindow):
                 runtime_sources_provider=self._device_runtime_sources,
                 sky_provider=self._device_sky_view,
                 desktop_sdr_busy_provider=self._device_sdr_busy,
-                sdr_arbitration_lock=self._sdr_arbitration_lock)
+                sdr_arbitration_lock=self._sdr_arbitration_lock,
+                station_source_kind_provider=self._device_station_source_kind)
             self._device_gateway_dialog = dlg
         dlg.show()
         dlg.raise_()
@@ -18229,8 +18246,14 @@ class MainWindow(QMainWindow):
                 # 不再只靠 SDR 的 I/Q 画散点（SDR 全向天线收不到卫星）。
                 cp = getattr(self, "constellation_panel", None)
                 if cp is not None and hasattr(cp, "update_gnss"):
+                    # 串口侧「为什么没有数据」：口开着却收不到 NMEA 时，星座图
+                    # 不该只说「未连接」（用户会去拔一根插着的线）。
+                    reader = getattr(self._gnss, "_reader", None)
+                    port_error = str(
+                        getattr(reader, "last_error", "") or "").strip()
                     cp.update_gnss(gsv_frames, gsa_frame,
-                                   bool(self._gnss.is_connected))
+                                   bool(self._gnss.is_connected),
+                                   port_error=port_error)
         except Exception:
             pass
 

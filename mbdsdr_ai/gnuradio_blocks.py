@@ -23,7 +23,11 @@ so they can be fed sample-by-sample or in chunks, and only depend on NumPy
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "FIRFilter",
@@ -370,7 +374,10 @@ class RationalResampler:
         # Nyquist frequency, with pass-band gain equal to the interpolation factor.
         try:
             from scipy.signal import kaiserord, firwin
-        except Exception:
+        except Exception as exc:
+            # scipy 不可用 → 退到「全 1 窗 / interp」的矩形近似（通带不再等波纹）；
+            # 这是降级不是等价实现，必须留痕，否则会被当成设计好的滤波器读
+            logger.debug("gnuradio_blocks 无 scipy（_design_taps 退矩形窗）: %s", exc)
             return np.ones(interp * 8) / interp
         beta = 7.0
         halfband = 0.5
@@ -389,7 +396,9 @@ class RationalResampler:
         """Whole-block rational resampling (polyphase, equivalent to resample_poly)."""
         try:
             from scipy.signal import resample_poly
-        except Exception:
+        except Exception as exc:
+            # 无 scipy → 手写「插零 + 卷积 + 抽取」；结果等价但慢，且边界效应不同
+            logger.debug("gnuradio_blocks 无 scipy（process 走手写内插抽取）: %s", exc)
             up = np.zeros(len(x) * self.interp, dtype=np.asarray(x).dtype)
             up[::self.interp] = x
             y = np.convolve(up, self.taps)

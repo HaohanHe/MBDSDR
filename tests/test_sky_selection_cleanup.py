@@ -12,6 +12,7 @@ tests/test_sky_selection_cleanup.py
 运行:
     QT_QPA_PLATFORM=offscreen python -m pytest tests/test_sky_selection_cleanup.py -v
 """
+import logging
 import os
 import sys
 
@@ -36,6 +37,8 @@ from mbdsdr_ai.skyengine import constellations as _constel  # noqa: E402
 from mbdsdr_ai.celestial_geometry import (  # noqa: E402
     GroundStation, vec_from_radec, j2000_to_altaz, azalt_from_vec,
 )
+
+_log = logging.getLogger(__name__)
 
 LAT, LON = 40.39417, 117.575
 
@@ -155,6 +158,7 @@ class TestObserverWiring:
         finally:
             try:
                 w._disconnect()
-            except Exception:  # noqa: BLE001 - 收尾失败不拖垮用例
+            except Exception as exc:  # noqa: BLE001 - 收尾失败不拖垮用例
+                _log.debug("收尾断开连接失败（用例随后关窗，站址注入断言不受影响）: %s", exc)
                 pass
             w.close()

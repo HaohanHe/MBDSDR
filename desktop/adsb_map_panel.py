@@ -30,6 +30,7 @@ MBDSDR 桌面端 - ADS-B 实时地图面板 (AdsbMapPanel)
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 import sys
@@ -49,25 +50,30 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 from tokens import tokens as _tok  # noqa: E402
 
+logger = logging.getLogger(__name__)
+
 # 频率读数唯一口径（6 位小数 MHz = 1 Hz），面板不再就地拼小数位。
 from readouts import format_frequency_hz  # noqa: E402
 
 # 触屏：表格按像素滚动、地图捏合由 OsmMapView 自己处理
 try:  # noqa: E402
     from touch_helpers import enable_touch_events
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    logger.debug("触屏助手不可用，表格退回鼠标滚动: %s", exc)
     enable_touch_events = lambda w: None  # noqa: E731
 
 try:  # OSM 公用地图（缺 QtNetwork 时面板降级为只有表格，不崩）
     from osm_map import OsmMapView, style_for_dark  # noqa: E402
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    logger.debug("OSM 地图控件不可用，面板降级为只有表格: %s", exc)
     OsmMapView = None  # type: ignore
     style_for_dark = lambda dark: "osm"  # noqa: E731
 
 try:  # 1090MHz Mode S 解码器（无 numpy 时降级，不影响底图）
     from mbdsdr_ai import adsb_lite as _adsb_lite  # noqa: E402
     _HAS_ADSB = True
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    logger.debug("ADS-B 解码模块不可用，面板只显示空态: %s", exc)
     _adsb_lite = None  # type: ignore
     _HAS_ADSB = False
 
@@ -119,8 +125,8 @@ class AdsbMapPanel(QWidget):
             from PySide6.QtWidgets import QAbstractItemView
             self.table.setVerticalScrollMode(
                 QAbstractItemView.ScrollMode.ScrollPerPixel)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("表格按像素滚动设置失败，退回按行滚动: %s", exc)
         # 右侧飞机列表：给弹性宽度范围，窗口缩放时跟随。
         # 最小宽 40 而非 160：中栏基线 300px 时「画布最小 240 + 列表 160 +
         # 间距 6 + 边距 8」= 414，布局会把列表挤出父容器（右侧被裁）。
@@ -226,6 +232,7 @@ class AdsbMapPanel(QWidget):
         except Exception as exc:
             # 旧实现 except: return 0 —— 解码器坏了和"没信号"在界面上
             # 完全一样。现在异常类型与摘要直接进入空态诊断行。
+            logger.debug("ADS-B 解码器异常（%d 样本）: %s", len(iq), exc)
             self._set_diag(
                 f"ADS-B 解码器异常：{type(exc).__name__}：{str(exc)[:100]}")
             return 0
@@ -260,6 +267,7 @@ class AdsbMapPanel(QWidget):
             self._decode_and_update(frame.iq, frame.sample_rate)
         except Exception as exc:
             # 总线异常同样不得静默：空态诊断行写明异常类型，下一拍再试。
+            logger.debug("IQ 总线读取异常，诊断行提示后下一拍重试: %s", exc)
             self._set_diag(f"IQ 总线读取异常：{type(exc).__name__}")
 
     def decoded_frames_total(self) -> int:
@@ -375,8 +383,10 @@ def _theme_map_style() -> str:
         name = str(DEFAULT_THEME)
         try:
             dark = bool(get_theme().dark)
-        except Exception:
+        except Exception as exc:
+            logger.debug("主题深浅读取失败，按主题名关键字判断: %s", exc)
             dark = any(k in name for k in ("dark", "car", "figma", "contrast"))
         return style_for_dark(dark)
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("底图风格选择失败，回退标准 OSM 瓦片: %s", exc)
         return "osm"

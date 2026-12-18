@@ -21,11 +21,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import sys
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 # 允许从仓库根目录直接运行（与 scripts/sdr_diag.py 同一约定）。
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -216,6 +219,7 @@ def run_diagnostics(
     started = time.monotonic()
     port = port_arg
     detected_note = ""
+    untried: List[str] = []
     reader = None
     if not port:
         try:
@@ -254,14 +258,20 @@ def run_diagnostics(
                 break
             try:
                 attempt.stop()
-            except Exception:
-                pass
+            except Exception as e:
+                # 单个候选关闭失败不影响继续试下一个（错误清单已记录打开结果）
+                logger.debug("候选串口 %s 关闭失败（继续试下一个）: %s", candidate, e)
         if reader is None:
             detail = (f"候选串口 {len(names)} 个（{'、'.join(names)}）"
                       f"逐个打开均失败：{errors[-1]}；"
                       "请关闭占用该端口的程序后重试")
             stages.append(_stage("open", started, False, detail))
             return finish("open_failed", EXIT_OPEN_FAILED)
+        # 自动探测只认「第一个能打开」的口（这是有意口径，见测试），剩下的候选
+        # 从未被读过。判定不变，但必须写进回执：否则用户会拿着「检查波特率/
+        # 接线」的建议去查一个本来就不是 GNSS 的口（实机现场：蓝牙串口 COM6
+        # 能打开却永远没有 NMEA，真模块在别的口上）。
+        untried = names[names.index(port) + 1:] if port in names else []
 
     if reader is None:
         reader = make_reader()
@@ -271,6 +281,8 @@ def run_diagnostics(
             try:
                 opened = bool(reader.start(port, baud))
             except Exception as exc:
+                # 失败已写进 stages（用户可见），日志补原始异常供复现
+                logger.debug("GNSS 串口 %s@%s 打开抛异常: %s", port, baud, exc)
                 stages.append(_stage(
                     "open", started, False,
                     f"打开 {port}@{baud} 抛异常：{type(exc).__name__}: {exc}"))
@@ -290,16 +302,35 @@ def run_diagnostics(
         # 从这里开始必须保证串口被关闭（reader.stop() 会 join 读线程）。
         # ── 2/5 收到 NMEA ──────────────────────────────────────────────
         started = time.monotonic()
+        # 原始字节基线：本窗口内到底有没有字节进来，决定「没数据」的两种成因。
+        rx_before = int(getattr(reader, "rx_bytes", 0) or 0)
         fix, got_nmea = _poll(
             reader.get_fix,
             lambda f: str(f.get("source") or "") == "real",
             timeout)
         if not got_nmea:
             result.fix = _fix_view(fix)
-            stages.append(_stage(
-                "nmea", started, False,
-                f"在 {timeout:.1f} s 内未收到任何合法 NMEA 语句"
-                f"（检查波特率是否为 {baud}、TX/RX 是否接反、模块是否上电）"))
+            detail = (f"在 {timeout:.1f} s 内未收到任何合法 NMEA 语句"
+                      f"（检查波特率是否为 {baud}、TX/RX 是否接反、模块是否上电）")
+            rx_got = max(0, int(getattr(reader, "rx_bytes", 0) or 0) - rx_before)
+            if rx_got == 0:
+                # 一个字节都没有：这不是「波特率差一点」，而是根本没东西在发。
+                detail += ("；本窗口内**一个字节都没有收到**——该口上没有设备在发数据"
+                           "（选错口、模块没上电，或口是蓝牙/虚拟串口）")
+            else:
+                # 字节来了却拼不出合法语句：多半是波特率不对或不是 NMEA 设备。
+                detail += (f"；本窗口收到 {rx_got} 字节但没有一条合法 NMEA"
+                           "（波特率可能不对，或该口接的不是 NMEA 设备）")
+            silence = str(getattr(reader, "last_error", "") or "")
+            if silence.startswith("串口 "):
+                # 读线程自己判出的「口开着却没数据」比上面的通用建议更具体：
+                # 它把「选错口/波特率不符」与「线没插」分成了两句话。
+                detail += f"；读线程记录：{silence}"
+            if untried:
+                detail += (f"；另有 {len(untried)} 个候选未试"
+                           f"（{'、'.join(untried)}）——若模块在别的口上，"
+                           "用 --port 指定后重跑，别拿这条建议去查非 GNSS 的口")
+            stages.append(_stage("nmea", started, False, detail))
             return finish("no_nmea", EXIT_NO_NMEA)
         result.fix = _fix_view(fix)
         stages.append(_stage(
@@ -384,8 +415,9 @@ def run_diagnostics(
     finally:
         try:
             reader.stop()
-        except Exception:
-            pass
+        except Exception as e:
+            # 收尾关闭失败不改变本次诊断结论，但要留痕（端口可能未释放）
+            logger.debug("GNSS 诊断收尾关闭串口失败: %s", e)
 
 
 # ---------------------------------------------------------------------------
@@ -488,8 +520,9 @@ def main(
         print_human(result)
     try:
         sys.stdout.flush()
-    except Exception:
-        pass
+    except Exception as e:
+        # 输出已打印；flush 失败通常是管道已断开（如 head 提前退出）
+        logger.debug("stdout flush 失败（输出可能未完整送达）: %s", e)
     return result.exit_code
 
 

@@ -21,6 +21,7 @@ Q(sqrt(2Eb/N0)) 理论误码率）。所有近似（RRC 长度/截断、眼图�
 """
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -28,6 +29,8 @@ import numpy as np
 
 from .fir_taps import root_raised_cosine_taps
 from .tool_results import ToolResult, clean_exc
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "SCHEMES", "symbol_points", "modulate_bits", "demodulate_iq",
@@ -532,6 +535,7 @@ def _modulate(args):
                   "params": res["params"]},
         )
     except Exception as e:
+        logger.debug("调制积木失败，已返回错误信封: %s", e)
         return _err(e)
 
 
@@ -557,6 +561,7 @@ def _demodulate(args):
                   "params": res["params"]},
         )
     except Exception as e:
+        logger.debug("解调积木失败，已返回错误信封: %s", e)
         return _err(e)
 
 
@@ -576,6 +581,7 @@ def _constellation(args):
             data=m,
         )
     except Exception as e:
+        logger.debug("星座质量计算失败，已返回错误信封: %s", e)
         return _err(e)
 
 
@@ -594,6 +600,7 @@ def _ber(args):
             data=m,
         )
     except Exception as e:
+        logger.debug("误码率计算失败，已返回错误信封: %s", e)
         return _err(e)
 
 
@@ -619,6 +626,7 @@ def _link_ber(args):
             data=res,
         )
     except Exception as e:
+        logger.debug("链路误码实测失败，已返回错误信封: %s", e)
         return _err(e)
 
 
@@ -644,6 +652,7 @@ def _eye(args):
                         r["transition_ratio"])),
             data=r)
     except Exception as e:
+        logger.debug("眼图计算失败，已返回失败结果: %s", e)
         return ToolResult(False, f"眼图计算失败: {type(e).__name__}: {e}")
 
 
@@ -663,6 +672,7 @@ def _pulse_taps(args):
             data={"taps": _as_list(taps), "num_taps": n, "sps": sps, "alpha": alpha},
         )
     except Exception as e:
+        logger.debug("RRC 抽头计算失败，已返回错误信封: %s", e)
         return _err(e)
 
 

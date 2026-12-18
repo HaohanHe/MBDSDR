@@ -20,6 +20,7 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from typing import Optional, Tuple
 
@@ -27,10 +28,14 @@ import numpy as np
 
 from .geodesy import WGS72, ecef_to_geodetic_m, geodetic_to_ecef_m
 
+logger = logging.getLogger(__name__)
+
 try:
     from scipy.integrate import solve_ivp
     _HAS_SCIPY = True
-except Exception:  # noqa: BLE001 - scipy 为可选，缺失时走纯 numpy RK4
+except Exception as exc:  # noqa: BLE001 - scipy 为可选，缺失时走纯 numpy RK4
+    # 缺失时精度/步长行为与 solve_ivp 不同，必须留痕（不是等价路径）
+    logger.debug("scipy.integrate.solve_ivp 不可用，改用纯 numpy RK4: %s", exc)
     _HAS_SCIPY = False
 
 # 物理常量（单位由名字后缀钉死：_MPS=m/s，_KMPS=km/s，_KM3_S2=km^3/s^2）

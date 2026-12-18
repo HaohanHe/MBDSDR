@@ -478,7 +478,7 @@ GNSS 授时与北斗能力继续作为站址/时刻与定位增强底座，但�
   - AC-03.2 跳时后目标落地必解锁；仍在地平线上必继续锁定，位置差 ≤0.05°（独立 SGP4 对拍）。
   - AC-03.3 暂停后连续 10 帧模拟时刻不变。
   - AC-03.4 所有时间输入测试注入固定时刻；`tests/test_time_input_guard.py` 绿。
-- **现状**：有｜证据：`mbdsdr_ai/new_spacetime.py:142-190`（`set_rate` 含 rate=0 暂停与负值倒流）；`desktop/rf_sky_view.py:1702-1703`（`_time_rate` 读取）、`:6002-6040`（倍率按钮与"倍率=模拟时间推进速度，不是帧率"文案）、`:6101-6128`（`_set_rate`）、`:1987`（`notify_time_jump` 跳时）；`docs/time-source.md`（18 个场景审计 + 14 条违反项处置见该文档）；`docs/limitations-register.md` L32。
+- **现状**：有｜证据：`mbdsdr_ai/new_spacetime.py:144-192`（`set_rate` 含 rate=0 暂停与负值倒流）；`desktop/rf_sky_view.py:1702-1703`（`_time_rate` 读取）、`:6002-6040`（倍率按钮与"倍率=模拟时间推进速度，不是帧率"文案）、`:6101-6128`（`_set_rate`）、`:1987`（`notify_time_jump` 跳时）；`docs/time-source.md`（18 个场景审计 + 14 条违反项处置见该文档）；`docs/limitations-register.md` L32。
 - **依赖**：无。
 
 ### P0-04 目标锁定：摄像机环 + 调谐环
@@ -953,7 +953,7 @@ ZWO 是这组参照物里唯一「卖结果而不是卖过程」、也是唯一�
 - AC-R8（已有自动化）：`python -m pytest tests/test_backend_resilience.py -q` 全绿（历史快照，非当前树：2026-11-13 于 `97fc5fc8` 复跑，与 `test_s8_backend_loss.py` 合跑 → 38 passed）：loopback 假服务制造拒绝连接/半开/掉线/RST，断言 `link_state` 与真实数据流一致。
 - AC-R9（库层已有，桌面待补）：`python -m pytest tests/test_device_manager.py::test_monitor_callback_no_crash -q` 通过。桌面接入判据：拔掉正在收的设备 → 4s 内横幅/状态栏显示"已断开"并保留最后真实频点；**当前无调用方，故不算通过**。
 - AC-R10（已有自动化）：`python -m pytest tests/test_no_device_onboarding.py::test_no_device_banner_is_plain_and_actionable -q` 通过：横幅含"没找到 SDR 设备"、可能原因、下一步。
-- AC-R11（待补）：自动重连接入后，断网 30s 内状态依次 retrying → gave_up；重连成功回填真实频率（不得回填 0 Hz）。已修假 0 Hz — `4abde1a` — `desktop/main_window.py:9208` — `绝不用 0 Hz`（基准 `4abde1aa`）。
+- AC-R11（待补）：自动重连接入后，断网 30s 内状态依次 retrying → gave_up；重连成功回填真实频率（不得回填 0 Hz）。已修假 0 Hz — `4abde1a` — `desktop/main_window.py:9122` — `绝不用 0 Hz`（基准 `4abde1aa`）。
 
 #### 10.7.4 诚实性红线（可执行定义）
 

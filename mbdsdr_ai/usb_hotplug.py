@@ -69,6 +69,8 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -299,6 +301,8 @@ class WindowsSetupApiProbe:
                             authoritative=bool(instance_ids),
                             detail=f"SetupAPI 枚举到 {len(instance_ids)} 个 USB 实例")
         except Exception as exc:  # noqa: BLE001 - 探针绝不能向上抛
+            # 探针失败如实报 PROBE_FAILED（不是「设备不在」）；日志留原始异常
+            logger.debug("usb_hotplug SetupAPI 探针失败（按不可用上报）: %s", exc)
             return Presence(PROBE_FAILED, authoritative=False,
                             detail=f"{type(exc).__name__}: {exc}")
 
@@ -366,12 +370,107 @@ class UnsupportedProbe:
         return Presence(PROBE_UNSUPPORTED, authoritative=False, detail=self._detail)
 
 
+_IOREG_HEADER_RE = re.compile(r"\+-o\s+[^<]*<class\s+([^,>]+)")
+_IOREG_SERIAL_RE = re.compile(
+    r'"(?:USB Serial Number|kUSBSerialNumberString)"\s*=\s*"([^"]*)"')
+
+
+def parse_ioreg_usb(text: str) -> Tuple[frozenset, int]:
+    """解析 ``ioreg -p IOUSB -l -w 0`` 输出，返回 ``(serials, device_count)``。
+
+    只数 ``<class IOUSBHostDevice>`` 节点（根控制器是 Apple*USBXHCI，不计）。
+    同一设备的属性块跟在节点头之后、下一个 ``+-o`` 之前；序列号取
+    ``USB Serial Number`` / ``kUSBSerialNumberString``，统一小写。
+    """
+    serials = set()
+    device_count = 0
+    current_is_device = False
+    current_serial = ""
+
+    def flush() -> None:
+        nonlocal device_count
+        if current_is_device:
+            device_count += 1
+            if current_serial:
+                serials.add(current_serial)
+
+    for raw in (text or "").splitlines():
+        header = _IOREG_HEADER_RE.search(raw)
+        if header:
+            flush()
+            current_is_device = header.group(1).strip() == "IOUSBHostDevice"
+            current_serial = ""
+            continue
+        if current_is_device:
+            match = _IOREG_SERIAL_RE.search(raw)
+            if match:
+                serial = match.group(1).strip().lower()
+                if serial:
+                    current_serial = serial
+    flush()
+    return frozenset(serials), device_count
+
+
+class MacIOKitProbe:
+    """macOS：``ioreg -p IOUSB -l -w 0`` 读 IORegistry（不 open 设备）。
+
+    USB 设备在 IORegistry 里是 ``IOUSBHostDevice`` 节点，属性块带
+    ``USB Serial Number``——设备被别的进程占用时 ioreg 依然可读，因此能区分
+    「拔出」与「在位但打不开」。不解析 USB 口路径，``ports_known=False``。
+    """
+
+    name = "macos-ioreg"
+
+    def __init__(self, runner=None, timeout: float = 5.0):
+        self._runner = runner
+        self._timeout = float(timeout)
+
+    def probe(self) -> Presence:
+        if sys.platform != "darwin":
+            return Presence(PROBE_UNSUPPORTED, detail=f"sys.platform={sys.platform}")
+        try:
+            if self._runner is not None:
+                rc, out, err = self._runner(self._timeout)
+            else:
+                proc = subprocess.run(
+                    ["/usr/sbin/ioreg", "-p", "IOUSB", "-l", "-w", "0"],
+                    capture_output=True, text=True, timeout=self._timeout,
+                    check=False)
+                rc, out, err = proc.returncode, proc.stdout, proc.stderr
+        except subprocess.TimeoutExpired:
+            return Presence(PROBE_FAILED, authoritative=False,
+                            detail=f"ioreg 超时（>{self._timeout:g}s）")
+        except PermissionError as exc:
+            return Presence(PROBE_PERMISSION, authoritative=False, detail=str(exc))
+        except FileNotFoundError as exc:
+            return Presence(PROBE_FAILED, authoritative=False,
+                            detail=f"找不到 ioreg：{exc}")
+        except Exception as exc:  # noqa: BLE001 - 探针绝不能向上抛
+            logger.debug("usb_hotplug ioreg 探针失败（按不可用上报）: %s", exc)
+            return Presence(PROBE_FAILED, authoritative=False,
+                            detail=f"{type(exc).__name__}: {exc}")
+        if rc != 0:
+            err_text = (err or "").strip() or f"rc={rc}"
+            low = err_text.lower()
+            if any(h in low for h in ("permission", "not permitted", "not authorized")):
+                return Presence(PROBE_PERMISSION, authoritative=False, detail=err_text)
+            return Presence(PROBE_FAILED, authoritative=False,
+                            detail=f"ioreg 失败：{err_text}")
+        serials, device_count = parse_ioreg_usb(out)
+        return Presence(PROBE_OK, serials=serials, ports=frozenset(),
+                        ports_known=False, authoritative=device_count > 0,
+                        detail=f"ioreg 枚举到 {device_count} 个 USB 设备"
+                               f"（{len(serials)} 个带序列号）")
+
+
 def default_presence_probe():
     """按平台选在位探针；没有实现的平台返回显式的 UnsupportedProbe。"""
     if sys.platform.startswith("win"):
         return WindowsSetupApiProbe()
     if sys.platform.startswith("linux"):
         return LinuxSysfsProbe()
+    if sys.platform == "darwin":
+        return MacIOKitProbe()
     return UnsupportedProbe()
 
 
@@ -636,6 +735,8 @@ class HotplugMonitor:
         try:
             result = self._probe.probe()
         except Exception as exc:  # noqa: BLE001 - 探针异常按「不可用」上报
+            # 「探不出来」与「确认不在」必须分开：这里只报不可用，不冒充拔掉了
+            logger.debug("usb_hotplug 探针抛出异常（按不可用上报）: %s", exc)
             return Presence(PROBE_FAILED, authoritative=False,
                             detail=f"{type(exc).__name__}: {exc}")
         if not isinstance(result, Presence):
@@ -793,6 +894,7 @@ __all__ = [
     "EVENT_PROBE_PROBLEM", "EVENT_RECOVERED",
     "HotplugIdentity", "HotplugEvent", "Presence",
     "HotplugMonitor", "WindowsSetupApiProbe", "LinuxSysfsProbe",
+    "MacIOKitProbe", "parse_ioreg_usb",
     "scan_sysfs_usb", "UnsupportedProbe", "default_presence_probe",
     "hotplug_grade", "resolve_hotplug_identities",
     "serial_from_key", "usb_port_path", "classify_poll_error",

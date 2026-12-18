@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import ast
+import logging
 import os
 import re
 import sys
@@ -27,6 +28,8 @@ from collections import OrderedDict, defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+
+logger = logging.getLogger(__name__)
 TOKENS_PY = os.path.join(ROOT, "desktop", "tokens.py")
 THEMES_PY = os.path.join(ROOT, "desktop", "themes.py")
 
@@ -454,8 +457,9 @@ if __name__ == "__main__":
     try:
         if hasattr(sys.stdout, "reconfigure"):
             sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+    except Exception as exc:
+        # 切不到 UTF-8 只影响中文显示，不影响扫描结论；异常留痕即可
+        logger.debug("report_token_dual_values stdout 切 UTF-8 失败: %s", exc)
     try:
         main()
     except Exception as exc:  # 只报不拦：内部错误也不返回非 0

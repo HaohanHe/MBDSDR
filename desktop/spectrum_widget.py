@@ -51,21 +51,28 @@ except ImportError:
 # VFO 拖拽时移动 current / 新建 VFO，并按悬停/点击确认维护三态焦点。
 try:
     from mbdsdr_ai.vfo_manager import VfoManager
-except Exception:  # pragma: no cover - 防御性：后端包未就位时不阻塞 UI 启动
+except Exception as exc:  # pragma: no cover - 防御性：后端包未就位时不阻塞 UI 启动
+    # 面板会退化成「无 VFO 管理器」，拖拽新建 VFO 不可用；必须留痕，
+    # 否则表现为「VFO 功能莫名消失」
+    _log.debug("VfoManager 导入失败，多 VFO 功能不可用: %s", exc)
     VfoManager = None  # type: ignore
 
 # CarWith 设计令牌：QSplitter handle 厚度 / FFT-瀑布分区比例统一从 tokens 取，
 # 不在此处散落 magic number。
 try:
     from tokens import tokens as _tokens
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    # 令牌缺失会退化成代码里的兜底像素值；留痕以便区分「没装令牌」与「值算错」
+    _log.debug("tokens 导入失败，分隔条/分区比走本地兜底: %s", exc)
     _tokens = None  # type: ignore
 
 # 滤波宽窄预设 + 模式查询（键盘 , / . 档位步进 / 单键切解调的数据源，
 # gqrx kbd-shortcuts.txt / filter_preset_table 惯例）
 try:
     from mode_registry import next_bandwidth_preset, get as _get_demod_mode
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    # 预设表缺失 → 键盘 , / . 步进与单键切解调静默失效，必须留痕
+    _log.debug("mode_registry 导入失败，带宽预设/解调查询不可用: %s", exc)
     next_bandwidth_preset = None  # type: ignore
     _get_demod_mode = None  # type: ignore
 
@@ -128,7 +135,9 @@ def owns_local_shortcuts(widget) -> bool:
 # 触屏手势：双指捏合缩放 + 单指拖动平移（Surface/平板）。鼠标模式下零旁路。
 try:
     from touch_helpers import PinchZoomMixin
-except Exception:  # pragma: no cover
+except Exception as exc:  # pragma: no cover
+    # 触屏手势缺失 → 平板/Surface 上捏合与拖动失效（鼠标路径不受影响），需留痕
+    _log.debug("touch_helpers 导入失败，触屏捏合/拖动不可用: %s", exc)
     PinchZoomMixin = object  # type: ignore
 
 
@@ -313,8 +322,22 @@ class SpectrumDataGenerator:
         self.show_min_hold = False
         self.max_hold: Optional[np.ndarray] = None
         self.min_hold: Optional[np.ndarray] = None
+        # 衰减 hold（P6 / SDR++ fftHoldSpeed 同款语义）：每帧把包络朝实时值
+        # 回落这么多 dB，触底就停在当前实时值。0 = 永久保持（默认，旧行为）。
+        self.hold_decay_db: float = 0.0
 
     # ------------------------------------------------------------------ hold
+    def set_hold_decay_db(self, db: float):
+        """设置 hold 每帧衰减（dB/帧）。0 = 永久；非有限或负数按 0 处理。
+
+        只改衰减速度，不动已有包络——用户调旋钮时不该看到包络突然清空。
+        """
+        try:
+            v = float(db)
+        except (TypeError, ValueError):
+            v = 0.0
+        self.hold_decay_db = v if np.isfinite(v) and v > 0.0 else 0.0
+
     def set_max_hold(self, on: bool):
         """开关 Max hold；关闭即丢包络，重开从头攒。"""
         self.show_max_hold = bool(on)
@@ -328,16 +351,26 @@ class SpectrumDataGenerator:
             self.min_hold = None
 
     def _update_hold(self):
-        """把当前 spectrum 并入运行 max/min 包络（尺寸不符则重建）。"""
+        """把当前 spectrum 并入运行 max/min 包络（尺寸不符则重建）。
+
+        ``hold_decay_db > 0`` 时走衰减口径：先让旧包络朝实时值回落 N dB，
+        再取极值（SDR++ `pushFFT` 的 ``hold = max(spec, hold - speed)``）。
+        触底就停在当前实时值，不会掉到实时曲线下面。
+        """
         spec = self.spectrum
+        decay = float(self.hold_decay_db)
         if self.show_max_hold:
             if self.max_hold is None or len(self.max_hold) != self.num_bins:
                 self.max_hold = spec.copy()
+            elif decay > 0.0:
+                np.maximum(spec, self.max_hold - decay, out=self.max_hold)
             else:
                 np.maximum(self.max_hold, spec, out=self.max_hold)
         if self.show_min_hold:
             if self.min_hold is None or len(self.min_hold) != self.num_bins:
                 self.min_hold = spec.copy()
+            elif decay > 0.0:
+                np.minimum(spec, self.min_hold + decay, out=self.min_hold)
             else:
                 np.minimum(self.min_hold, spec, out=self.min_hold)
 
@@ -2074,6 +2107,11 @@ def _draw_bandplan(painter, state, rect, overlay=False):
                                         rect.x(), rect.width())
     for k, (i, x0, x1, b) in enumerate(visible):
         color = _band_color(b)
+        # P15：左右边界竖线画在谱线之上——垫在最底下的 1px 线会被谱迹
+        # 渐变填充吞掉（实测有数据时几乎看不见），分不开相邻同色频段。
+        _draw_band_edges(painter, rect, view_center, span,
+                         float(b["start_hz"]), float(b["stop_hz"]),
+                         x0, x1, color, i == hover or i == selected)
         strip = QColor(color)
         strip.setAlpha(210 if i == hover else (180 if i == selected else 130))
         painter.setPen(Qt.NoPen)
@@ -2095,6 +2133,60 @@ def _draw_bandplan(painter, state, rect, overlay=False):
                              str(b["label"]))
 
 
+#: 频段边界竖线的透明度（P15）：普通 / 悬停·选中。要让 1px 线在谱迹之上
+#: 仍分得开相邻同色频段，又不能压过谱线本身；两值都在有数据/无数据两种
+#: 画面上目验过（`.tmp-tool-results/bandplan_shots/` 同批截图口径）。
+_BAND_EDGE_ALPHA = 120
+_BAND_EDGE_ALPHA_STRONG = 180
+
+
+def _band_edges_visible(rect: QRectF, view_center_hz: float, span_hz: float,
+                        f0: float, f1: float,
+                        min_width_px: float = 3.0) -> Tuple[bool, bool]:
+    """频段左右边界是否该画竖线：(左边可见, 右边可见)。
+
+    参考 SDR++ `WaterFall::drawBandPlan`（`waterfall.cpp:692-695`）只在
+    起点/终点真落在视口内时画边线：被视口裁掉的那一侧不画，否则视口边缘
+    会多出一条看起来像频段边界的线，把人骗去看一个并不存在的分界。
+    另加宽度门槛：两条边线相距不足 ``min_width_px`` 时画出来就是一坨，
+    比不画更糊（SDR++ 的门槛是 ``width >= 1.0``，它只画顶缘短条，
+    我们画满高竖线，1px 频段会更显眼）。
+    """
+    if span_hz <= 0.0 or rect.width() <= 0.0 or f1 <= f0:
+        return (False, False)
+    f_left = view_center_hz - span_hz / 2.0
+    x0 = rect.x() + (f0 - f_left) / span_hz * rect.width()
+    x1 = rect.x() + (f1 - f_left) / span_hz * rect.width()
+    if x1 - x0 < min_width_px:
+        return (False, False)
+    lo, hi = rect.x(), rect.x() + rect.width()
+    return (lo < x0 < hi, lo < x1 < hi)
+
+
+def _draw_band_edges(painter, rect, view_center_hz, span_hz, f0, f1,
+                     x0, x1, color, strong):
+    """在频段左右边界各画 1px 竖线（画在谱线之上，底缘 4px 色条之前）。
+
+    相邻同色频段靠这两条线分开；``strong``（悬停/选中）时提亮，与填充的
+    强调语义一致。线条画在各自频段内侧半像素处，共享边界时两条线相邻而
+    不是叠在同一点——那正是「两个频段在这里接上」的样子。
+    放在 overlay 遍而不是垫底遍：垫底时谱迹渐变填充会把它盖掉（有数据
+    实测几乎看不见），那时这条线只对「没接 SDR」的空谱面有效。
+    """
+    show_l, show_r = _band_edges_visible(rect, view_center_hz, span_hz, f0, f1)
+    if not (show_l or show_r):
+        return
+    mark = QColor(color)
+    mark.setAlpha(_BAND_EDGE_ALPHA_STRONG if strong else _BAND_EDGE_ALPHA)
+    painter.setPen(QPen(mark, 1))
+    top, bottom = rect.y(), rect.y() + rect.height()
+    if show_l:
+        painter.drawLine(QPointF(x0 + 0.5, top), QPointF(x0 + 0.5, bottom))
+    if show_r:
+        painter.drawLine(QPointF(x1 - 0.5, top), QPointF(x1 - 0.5, bottom))
+    painter.setPen(Qt.NoPen)
+
+
 def _draw_bandplan_wf_strip(painter, state, rect):
     """频段彩带瀑布顶缘条（bandplan.json schema 承诺的"瀑布色带"半边）。
 
@@ -2109,16 +2201,23 @@ def _draw_bandplan_wf_strip(painter, state, rect):
     hover = getattr(state, "bandplan_hover", None)
     selected = getattr(state, "bandplan_selected", None)
     painter.setPen(Qt.NoPen)
+    strip_h = 4.0
+    strip_rect = QRectF(rect.x(), rect.y(), rect.width(), strip_h)
     for i, b in enumerate(state.bandplan):
-        rng = _band_x_range(rect, view_center, span,
-                            float(b["start_hz"]), float(b["stop_hz"]))
+        f0 = float(b["start_hz"])
+        f1 = float(b["stop_hz"])
+        rng = _band_x_range(rect, view_center, span, f0, f1)
         if rng is None:
             continue
         x0, x1 = rng
         strip = QColor(_band_color(b))
         strip.setAlpha(210 if i == hover else (180 if i == selected else 130))
         painter.setBrush(QBrush(strip))
-        painter.drawRect(QRectF(x0, rect.y(), x1 - x0, 4.0))
+        painter.drawRect(QRectF(x0, rect.y(), x1 - x0, strip_h))
+        # 与谱面同一套边界判据：相邻同色频段的顶缘条也要分得开。
+        # 高度只取条带本身（4 px），线不会伸进瀑布数据区。
+        _draw_band_edges(painter, strip_rect, view_center, span, f0, f1, x0, x1,
+                         _band_color(b), i == hover or i == selected)
 
 
 def _bookmark_fields(entry) -> tuple:
@@ -2728,8 +2827,10 @@ class SpectrumPanel(QWidget):
         # handle 厚度统一取自 tokens（4px）；QSS 里也写了，这里显式兜底。
         try:
             self._splitter.setHandleWidth(int(_tokens().SIZE["splitter_handle"]))
-        except Exception:
-            pass
+        except Exception as exc:
+            # 令牌读取失败 → 沿用 QSplitter 默认 handle 宽度（QSS 仍在），
+            # 视觉差异要能查到原因
+            _log.debug("分隔条宽度令牌读取失败，沿用默认值: %s", exc)
         self._splitter.addWidget(self._fft_plot)
         self._splitter.addWidget(self._wf_plot)
         # 弹性分区：stretch 因子 3:2（对应 tokens RATIO spectrum_fft/spectrum_wf），
@@ -2927,6 +3028,30 @@ class SpectrumPanel(QWidget):
                               self._maxhold_chk))
         more_rows.append(_row(self._minhold_chk, self._bookmark_chk,
                               self._bandplan_chk))
+
+        # 衰减 hold（P6）：0 = 永久（默认，旧行为）；>0 每帧回落 N dB 后停在实时值。
+        # 档位数值与 C++ 侧 tokens::kMaxHoldDecaySlow/Medium/Fast 同源
+        # （cpp/src/core/tokens.h:151-153），由 tests/test_hold_decay_tiers.py 对拍；
+        # 「永久」是 Python 侧既有语义，C++ 的 choices 里没有这一档（它的默认是 1.5）。
+        hold_decay_label = QLabel("保持衰减:")
+        decay_tip = (
+            "Max/Min 保持每帧回落多少 dB（SDR++ fftHoldSpeed 同款语义：\n"
+            "hold = max(实时值, hold − 该值)）。\n"
+            "永久 = 一直保持（默认值，旧行为）；慢/中/快 = 0.5/1.5/3.0 dB/帧，\n"
+            "与 C++ 侧同名的三档同值（默认档为「中」）。\n"
+            "回落触底就停在当前实时值，不会掉到实时曲线下面。")
+        self._hold_decay_combo = QComboBox()
+        self._hold_decay_combo.setObjectName("holdDecayCombo")
+        for label in HOLD_DECAY_LABELS:
+            self._hold_decay_combo.addItem(label)
+        self._hold_decay_combo.setCurrentIndex(0)
+        self._hold_decay_combo.setToolTip(decay_tip)
+        hold_decay_label.setToolTip(decay_tip)
+        self._hold_decay_combo.currentIndexChanged.connect(
+            lambda i: self.generator.set_hold_decay_db(
+                HOLD_DECAY_CHOICES[int(i)] if 0 <= int(i) < len(HOLD_DECAY_CHOICES)
+                else 0.0))
+        more_rows.append(_row(hold_decay_label, self._hold_decay_combo))
         more_rows.append(_row(self._auto_db_chk))
 
         gate_label = QLabel("峰值门(相对本帧中位):")
@@ -3334,8 +3459,10 @@ class SpectrumPanel(QWidget):
         try:
             from desktop.iq_bus import get_iq_bus
             get_iq_bus().publish(iq, sample_rate, cf)
-        except Exception:
-            pass
+        except Exception as exc:
+            # IQ 总线是「新增消费者」的接线点：发布失败不影响本面板绘制，
+            # 但会让其它消费者收不到帧，必须留痕
+            _log.debug("IQ 总线发布失败（%d 样本）: %s", len(iq), exc)
 
     def set_markers(self, freqs_hz):
         """外部批量设置活动频点 marker（Hz 列表）。空列表/None 清空。
@@ -3393,8 +3520,9 @@ class SpectrumPanel(QWidget):
             fft_h = int(round(total * f / h))
             wf_h = max(60, total - fft_h)
             self._splitter.setSizes([fft_h, wf_h])
-        except Exception:
-            pass
+        except Exception as exc:
+            # 分区比拿不到 → 保持当前尺寸（不硬套 3:2），留痕说明没按令牌排
+            _log.debug("FFT/瀑布分区比例计算失败，保持当前尺寸: %s", exc)
 
     def set_snap_interval(self, hz: float):
         """主窗口设置滚轮 / 键盘调谐步进网格（Hz），转发给 _PlotState。"""
@@ -3827,8 +3955,9 @@ class _TuningPlotMixin:
         """
         try:
             QToolTip.showText(QCursor.pos(), text, self, self.rect(), 800)
-        except Exception:  # noqa: BLE001 —— 提示是辅助，失败绝不影响调谐
-            pass
+        except Exception as exc:  # noqa: BLE001 —— 提示是辅助，失败绝不影响调谐
+            # 调谐提示弹不出来不影响调谐本身，但「为什么没有提示」要能查
+            _log.debug("调谐提示气泡显示失败: %s", exc)
 
     def wheelEvent(self, event):
         # main_window.cpp:579-609：有 VFO 时滚轮=调谐；否则缩放。
@@ -4219,8 +4348,10 @@ class _TuningPlotMixin:
                             self)
                     else:
                         QToolTip.hideText()
-                except Exception:  # noqa: BLE001 —— 气泡是辅助，失败静默
-                    pass
+                except Exception as exc:  # noqa: BLE001 —— 气泡是辅助，失败静默
+                    # 频段气泡失败不改悬停逻辑，但留痕以便区分「没命中」与「画不出」
+                    _log.debug("频段重叠气泡显示失败（%.3f MHz）: %s",
+                               hover_freq / 1e6, exc)
 
         if self._is_panning:
             dx = event.position().x() - self._press_anchor_x
@@ -4495,8 +4626,9 @@ class _TuningPlotMixin:
         if hover_stale:
             try:
                 QToolTip.hideText()
-            except Exception:  # noqa: BLE001 —— 气泡是辅助，失败静默
-                pass
+            except Exception as exc:  # noqa: BLE001 —— 气泡是辅助，失败静默
+                # 离开控件时藏不掉气泡会留下悬浮残影，留痕便于定位平台差异
+                _log.debug("离开控件时隐藏气泡失败: %s", exc)
             self.update()
         super().leaveEvent(event)
 
@@ -4530,8 +4662,9 @@ class SpectrumCurveWidget(*_PinchBases, _TuningPlotMixin, QWidget):
             try:
                 self.pinch_scale_changed.connect(self._on_touch_pinch_zoom)
                 self.pan_changed.connect(self._on_touch_pan)
-            except Exception:
-                pass
+            except Exception as exc:
+                # 信号接不上 → 触屏捏合/拖动静默失效（鼠标路径仍在），必须留痕
+                _log.debug("触屏手势信号连接失败，捏合/拖动不可用: %s", exc)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.update)
         self._timer.start(50)
@@ -4695,6 +4828,24 @@ def create_spectrum_widget(parent=None, prefer_opengl: bool = False):
                     if QApplication.instance() else "")
         if platform in ("offscreen", "minimal", "webgl"):
             prefer_opengl = False
-    except Exception:
-        pass
+    except Exception as exc:
+        # 平台探测失败 → 保持调用方给的 prefer_opengl（不强行改渲染后端），
+        # 留痕以便解释「为什么 offscreen 下还开了 OpenGL」
+        _log.debug("渲染平台探测失败，沿用调用方 prefer_opengl=%s: %s",
+                   prefer_opengl, exc)
     return SpectrumPanel(parent, prefer_opengl=prefer_opengl)
+
+
+# ---------------------------------------------------------------------------
+# 衰减 hold 的档位（P6）
+# ---------------------------------------------------------------------------
+#: 「更多」菜单里「保持衰减」的候选值（dB/帧）与显示文案，索引一一对应。
+#: **数值不是本文件自定的**：0.5 / 1.5 / 3.0 与 C++ 侧
+#: ``tokens::kMaxHoldDecaySlow / kMaxHoldDecayMedium / kMaxHoldDecayFast``
+#: （`cpp/src/core/tokens.h:151-153`）逐值一致，并由
+#: ``tests/test_hold_decay_tiers.py`` 直接读 tokens.h 对拍——两边各写一个
+#: 「差不多的数」是这类参数最容易悄悄分叉的地方。
+#: 0.0 是 Python 侧既有语义「永久保持」（C++ 的 choices 里没有这一档，
+#: 它的默认就是 1.5；本仓两个桌面各有各的默认，但**可选档位的数同源**）。
+HOLD_DECAY_CHOICES = (0.0, 0.5, 1.5, 3.0)
+HOLD_DECAY_LABELS = ("永久", "慢 0.5 dB/帧", "中 1.5 dB/帧", "快 3.0 dB/帧")

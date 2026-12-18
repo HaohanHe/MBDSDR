@@ -11,9 +11,12 @@
 反证：去掉 ``_handle_escape_layer`` 里的 ``_cancel_long_operation`` 调用后
 前三条红；去掉帮助页渲染行后口径用例红。
 """
+import logging
 import os
 import sys
 from types import SimpleNamespace
+
+_log = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -44,8 +47,8 @@ def window(qtapp, isolated_profile):
         w.scanner_panel._worker = None
         w.modulation_panel._worker = None
         w._teardown_connection()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("夹具收尾复位 worker 与拆连接失败（不影响 Esc 取消断言）: %s", exc)
 
 
 def _running():

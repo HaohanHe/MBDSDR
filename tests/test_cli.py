@@ -8,10 +8,14 @@ CLI 确定性测试：验证 argparse 解析与命令分发。
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from mbdsdr_ai.core import SDRController
 from mbdsdr_ai.core.cli import build_parser, run
+
+_log = logging.getLogger(__name__)
 
 
 @pytest.fixture
@@ -20,7 +24,8 @@ def ctrl(tmp_path):
     yield c
     try:
         c.shutdown()
-    except Exception:
+    except Exception as exc:
+        _log.debug("夹具收尾时 controller.shutdown() 失败（用例已跑完，不影响断言）: %s", exc)
         pass
 
 

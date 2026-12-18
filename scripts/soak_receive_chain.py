@@ -35,6 +35,7 @@ import ctypes
 import datetime as dt
 import gc
 import json
+import logging
 import math
 import os
 import sys
@@ -60,6 +61,8 @@ RECORD_BAND = 0.25              # 落盘字节期望带 ±25%
 MAX_DATA_HOLE_S = 5.0           # 最长无落盘块间隔
 MAX_OBJECT_GROWTH = 5000        # P6：稳态段 GC 跟踪对象数趋势（末−首）
 
+logger = logging.getLogger(__name__)
+
 
 # ---------------------------------------------------------------------------
 # 资源采样（psutil；缺失时退 ctypes Win32）
@@ -72,21 +75,25 @@ def _proc():
 def _rss_bytes() -> int:
     try:
         return int(_proc().memory_info().rss)
-    except Exception:
+    except Exception as e:
+        # 返回 -1 = 本采样点缺失（判据按缺样跳过，不伪造 0）；原因必须留痕
+        logger.debug("soak RSS 采样失败，记 -1: %s", e)
         return -1
 
 
 def _handle_count() -> int:
     try:
         return int(_proc().num_handles())
-    except Exception:
+    except Exception as e:
+        logger.debug("soak 句柄数采样失败（非 Windows/psutil 受限），记 -1: %s", e)
         return -1
 
 
 def _thread_count() -> int:
     try:
         return int(_proc().num_threads())
-    except Exception:
+    except Exception as e:
+        logger.debug("soak 线程数采样失败，记 -1: %s", e)
         return -1
 
 
@@ -99,7 +106,9 @@ def _gc_metrics() -> dict:
             "gc_collections": sum(int(s.get("collections", 0))
                                   for s in gc.get_stats()),
         }
-    except Exception:
+    except Exception as e:
+        # 全线置 -1 让 P6 的对象数判据跳过（不当成 0 增长），原因留痕
+        logger.debug("soak GC 指标采样失败，整段记 -1: %s", e)
         return {"gc_objects": -1, "gc_counts": [], "gc_collections": -1}
 
 
@@ -251,8 +260,9 @@ class _Cf32Recorder:
     def close(self):
         try:
             self._f.close()
-        except Exception:
-            pass
+        except Exception as e:
+            # 收尾失败不影响已落盘字节数，但没关掉会让文件句柄算进下一段趋势
+            logger.debug("soak 录制文件收尾关闭失败: %s", e)
 
 
 def main() -> int:

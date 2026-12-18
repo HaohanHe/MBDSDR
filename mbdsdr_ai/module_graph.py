@@ -38,11 +38,14 @@ MBDSDR AI - SDR++ 式模块图（Module Graph）
 from __future__ import annotations
 
 import abc
+import logging
 import time
 import threading
 import numpy as np
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 
 # ======================================================================
@@ -213,8 +216,9 @@ class SoapySourceModule(SourceModule):
         if self.backend is not None:
             try:
                 self.backend.disconnect()
-            except Exception:
-                pass
+            except Exception as e:
+                # 断开失败只能放弃句柄（running 已置 False，不会再用）
+                logger.debug("源模块停止时 backend.disconnect 失败: %s", e)
             self.backend = None
 
     def read_block(self, num: int = 2048) -> np.ndarray:
@@ -387,7 +391,10 @@ class RDSDecoderModule(Module):
         try:
             from .rds_lite import RDSDecoder  # 复用已有 lite 实现
             self._dec = RDSDecoder()
-        except Exception:
+        except Exception as exc:
+            # 解码器不可用：节点照常「运行」但不出 RDS（None 表示没解出来，
+            # 不是「没有 RDS 信号」），原因留在 debug 里
+            logger.debug("RDSDecoderModule 解码器构造失败，本节点不出 RDS: %s", exc)
             self._dec = None
         self.running = True
 
@@ -607,8 +614,10 @@ class ModuleGraph:
         for m in reversed(self._topo_order()):
             try:
                 m.stop()
-            except Exception:
-                pass
+            except Exception as e:
+                # 单个模块停止失败不能阻断其余模块的收尾
+                logger.debug("停止模块 %s 失败（继续停止其余模块）: %s",
+                             getattr(m, "name", "?"), e)
 
     # ---- 诊断 ----
     def list_modules(self) -> List[Dict[str, Any]]:

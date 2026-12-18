@@ -231,8 +231,9 @@ class Guardian:
                             shutil.copy2(src_file, dst_file)
                             file_count += 1
                             total_size += os.path.getsize(src_file)
-                        except Exception:
-                            pass
+                        except Exception as e:
+                            # 单个文件复制失败不中断整份快照，但要留痕（快照不完整）
+                            logger.debug("快照复制 %s 失败（其余继续）: %s", src_file, e)
             else:
                 # 单个文件
                 shutil.copy2(source_path, backup_path)
@@ -332,6 +333,8 @@ class Guardian:
             return True, f"已回滚到 {snap_id}（{snap.label}），恢复 {snap.file_count} 个文件"
 
         except Exception as e:
+            # 回滚失败把原因原样回给调用方（含异常类型），debug 里留快照与路径
+            logger.debug("回滚快照 %s 失败（源 %s）: %s", snap_id, source_path, e)
             return False, f"回滚失败: {type(e).__name__}: {e}"
 
     def rollback_to_last_committed(self) -> Tuple[bool, str]:

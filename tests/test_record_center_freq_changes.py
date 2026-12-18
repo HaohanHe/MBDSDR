@@ -29,6 +29,8 @@ import sys
 import time
 import types
 
+_log = logging.getLogger(__name__)
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -108,8 +110,8 @@ def window(isolated_profile):
     yield w
     try:
         w._disconnect()
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("夹具收尾拆连接失败（不影响断言结论）: %s", exc)
     w.close()
 
 

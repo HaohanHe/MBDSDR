@@ -20,8 +20,11 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QFont
 
-from tokens import tokens; from themes import qss_font_size
+from tokens import tokens, ui_mono_family_css; from themes import qss_font_size
 from mbdsdr_ai.squelch import margin_threshold_db
+from mbdsdr_ai.link_status_text import (fix_age_note, fix_quality_note,
+                                        fix_quality_is_non_satellite,
+                                        fix_dimension_note)
 from constants import format_sample_rate
 from readouts import (
     EMPTY as _EMPTY,
@@ -102,9 +105,34 @@ _SRC_SETPOINT = "设定值"
 _SRC_SMETER = "按 dBFS 校准参考"
 _SRC_AUTO = "自动"
 _SRC_USER = "用户配置"
-_SRC_GNSS_ELLIPSOID = "GNSS 椭球高"
+#: GNSS 高度口径：GGA 第 9 字段是**海拔（相对大地水准面/MSL）**，不是椭球高。
+#: 旧标签写成「GNSS 椭球高」是基准面写错（本仓 limitations-register 已登记
+#: 「GNSS 海拔是 MSL、未做椭球高/正高换算」）；这里如实标 MSL，不做换算。
+_SRC_GNSS_MSL = "GGA 海拔，MSL"
+#: 2D 解（GSA mode2=2）只约束平面：GGA 里的高度是接收机原始值，不是解算高程
+#: （常见是上次 3D 的残值或 0），不能沿用 MSL 那套「实测海拔」口径。
+_SRC_GNSS_2D_ALT = "GGA 原始值，2D 解无高程约束"
 _SRC_RECEIVER = "接收机报告"
 _SRC_IMU_RAW = "未校准原始读数"
+
+#: `SDRStatus.frequency_source` / `sample_rate_source` 的文件回放源词汇 → 上屏口径。
+#: 文件源的 2.4 MS/s / 100 MHz 可能只是构造默认值，写成「设备报告」就是假读数。
+_SRC_FILE_SOURCE = {
+    "sidecar": "文件元数据",
+    "wav_header": "wav 头",
+    "explicit": "打开时指定",
+    "default": "默认值，非文件元数据",
+}
+#: 设备侧来源词汇 → 上屏口径（request=只下发未回执，readback=设备回读）。
+_SRC_DEVICE_SOURCE = {"request": _SRC_SETPOINT, "readback": _SRC_DEVICE}
+
+
+def _readout_source(status, field: str, fallback: str) -> str:
+    """按 status 的来源字段选上屏口径；认不出的值用调用点的旧标签（不猜）。"""
+    src = str(getattr(status, field, "") or "").strip().lower()
+    if src in _SRC_FILE_SOURCE:
+        return _SRC_FILE_SOURCE[src]
+    return _SRC_DEVICE_SOURCE.get(src, fallback)
 
 
 def _provenance(text, source: str) -> str:
@@ -475,7 +503,7 @@ class StatusPanel(QWidget):
         # UTC 时钟（对标 SDR++ / GQRX 顶栏 UTC 显示）
         self.utc_label = QLabel("UTC: --:--:--")
         self.utc_label.setStyleSheet(
-            "color: " + tokens().text("tertiary") + "; font-family: monospace;")
+            f"color: {tokens().text('tertiary')}; font-family: {ui_mono_family_css()};")
         conn_layout.addWidget(self.utc_label)
 
         layout.addWidget(conn_group)
@@ -553,7 +581,10 @@ class StatusPanel(QWidget):
         self.rx_srate.setObjectName("statusValue")
         rx_layout.addWidget(self.rx_srate, 0, 3)
 
-        rx_layout.addWidget(QLabel("解调带宽:"), 1, 0)
+        # 这里是**设备射频带宽**（`SDRStatus.bandwidth_hz`，set_bandwidth 下发，
+        # 0=自动），不是解调/VFO 带宽。旧标签写「解调带宽」会把两个数字混成一个，
+        # 与控制面板「解调带宽（中频滤波宽度）…与模块面板的『硬件带宽』不同」相悖。
+        rx_layout.addWidget(QLabel("硬件带宽:"), 1, 0)
         self.rx_bw = QLabel("—")
         self.rx_bw.setObjectName("statusValue")
         rx_layout.addWidget(self.rx_bw, 1, 1)
@@ -876,10 +907,10 @@ class StatusPanel(QWidget):
         else:
             self.rx_freq.setText(_provenance(
                 format_frequency_hz(self._safe_get(status, "frequency_hz")),
-                _SRC_SETPOINT))
+                _readout_source(status, "frequency_source", _SRC_SETPOINT)))
             self.rx_srate.setText(_provenance(
                 _fmt_rate(self._safe_get(status, "sample_rate_hz")),
-                _SRC_DEVICE))
+                _readout_source(status, "sample_rate_source", _SRC_DEVICE)))
             self.rx_bw.setText(_provenance(
                 format_bandwidth_hz(
                     self._safe_get(status, "bandwidth_hz"), zero_text=_SRC_AUTO),
@@ -914,7 +945,8 @@ class StatusPanel(QWidget):
             freq = self._safe_get(status, "frequency_hz")
             if freq is not None:
                 self.freq_value.setText(_provenance(
-                    format_frequency_hz(freq), _SRC_SETPOINT))
+                    format_frequency_hz(freq),
+                    _readout_source(status, "frequency_source", _SRC_SETPOINT)))
             demod = self._safe_get(status, "demod_mode")
             if demod:
                 self.mode_value.setText(str(demod))
@@ -962,7 +994,8 @@ class StatusPanel(QWidget):
             if start:
                 try:
                     uptime_s = max(0.0, datetime.datetime.now().timestamp() - float(start))
-                except Exception:
+                except Exception as exc:
+                    logger.debug("连接时长换算失败，按未上报显示: %s", exc)
                     uptime_s = None
         if uptime_s is None or uptime_s <= 0:
             self.dev_uptime.setText("—")
@@ -1080,8 +1113,8 @@ class StatusPanel(QWidget):
                 if text in self._CONN_PLACEHOLDER_TEXTS or text.startswith("已连接"):
                     self.conn_status.setText("未连接")
                     self.conn_status.setStyleSheet("")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("连接卡片状态刷新失败，保留当前指示器: %s", exc)
 
     def set_sdr_connected(self, connected: bool):
         """连接状态切换：连接时正常显示；断开时把 SDR 相关字段全部 "—" 并整组置灰。"""
@@ -1156,7 +1189,8 @@ class StatusPanel(QWidget):
             return None
         try:
             return getattr(obj, attr, None)
-        except Exception:
+        except Exception as exc:
+            logger.debug("读属性 %s 触发异常，按缺失处理: %s", attr, exc)
             return None
 
     def set_runtime_snapshot_provider(self, provider) -> None:
@@ -1184,7 +1218,8 @@ class StatusPanel(QWidget):
         try:
             snapshot = self._runtime_snapshot()
             sdr = snapshot.get("sdr") or {}
-        except Exception:
+        except Exception as exc:
+            logger.debug("运行时快照读取失败，停顿态按未知处理: %s", exc)
             return
 
         connected = bool(sdr.get("connected"))
@@ -1299,9 +1334,31 @@ class StatusPanel(QWidget):
                 pass
 
     def _show_gnss_without_fix(self, *, connected: bool) -> None:
-        """无有效定位时清空全部读数；区分未连接与已连接但等待定位。"""
-        self.gps_fix.setText("已连接 · 等待定位" if connected else "未连接")
-        self.gps_fix.setStyleSheet("color: " + tokens().text("tertiary") + ";")
+        """无有效定位时清空全部读数；区分未连接与已连接但等待定位。
+
+        未连接时再看一眼运行时快照里的 ``gnss.port_error``：**口开着却没数据**
+        （选错口/波特率不符/模块没上电）与「没插」是两件事，前者要显示出来，
+        完整原因放 tooltip，避免标题被长句撑开。
+        """
+        text = "已连接 · 等待定位" if connected else "未连接"
+        self.gps_fix.setToolTip("")
+        warning = False
+        if not connected:
+            port_error = self._gnss_port_error()
+            if port_error:
+                text = "未连接 · 串口开着但没数据"
+                self.gps_fix.setToolTip(port_error)
+        else:
+            # 已连接却一直等不到定位时，天线开/短路是常见真因（没有馈线就永远
+            # 等不到），必须和「等待定位」一起说；ok/unknown 不占位。
+            alarm = _GNSS_ANTENNA_ALARMS.get(self._gnss_antenna_state())
+            if alarm:
+                text += f" · {alarm}"
+                warning = True
+        self.gps_fix.setText(text)
+        self.gps_fix.setStyleSheet(
+            "color: " + (tokens().status_color("warning") if warning
+                         else tokens().text("tertiary")) + ";")
         self.gps_sats.setText("—")
         self.gps_lat.setText("—")
         self.gps_lon.setText("—")
@@ -1346,7 +1403,7 @@ class StatusPanel(QWidget):
             self.gps_lon.setText(f"{lon:.6f}" if lon is not None else "—")
             self.gps_alt.setText(_provenance(
                 f"{alt:.1f} m" if alt is not None else _EMPTY,
-                _SRC_GNSS_ELLIPSOID))
+                _SRC_GNSS_MSL))
             self.gps_hdop.setText(f"{hdop:.1f}" if hdop is not None else "—")
             self.gps_error.setText(format_gst_error(gps.get("gst")))
             self.gps_signals.setText("—")
@@ -1379,13 +1436,40 @@ class StatusPanel(QWidget):
 
         # 已定位：绿色（token success）；天线开/短路时在定位文本后追告警并转
         # warning 色——天线失效会让定位时有时无，比“已定位”更该被看见。
+        # 定位年龄同理：串口停更时最后一个 fix 还挂着，不写年龄就等于说「刚定位」。
         antenna_alarm = _GNSS_ANTENNA_ALARMS.get(self._gnss_antenna_state())
+        age_note = fix_age_note(self._gnss_fix_age_s())
+        quality_present, quality = self._gnss_fix_quality()
+        if not quality_present:
+            # 快照里没有质量位时才退回调用方给的 fix_dict（老口径）。注意顺序：
+            # 主窗口拼的 fix_dict 里 ``fix_quality`` 是恒为 0 的占位值
+            # （desktop/main_window.py 的 _poll_gnss），把它当接收机原话会让
+            # 「已定位」同时挂着「质量码 0（接收机报无有效定位）」。
+            quality = fix_dict.get("fix_quality")
+        quality_note = fix_quality_note(quality)
+        dim_present, dim = self._gnss_fix_type()
+        if not dim_present:
+            dim = fix_dict.get("fix_type")
+        dim_note = fix_dimension_note(dim)
+        parts = ["已定位"]
+        # 解算类型：普通 GPS 与 RTK 固定解的坐标可信度差一个量级；6/7/8 更是
+        # 「不是卫星解算」（DR/人工/仿真），与真实定位同样只写「已定位」就是假的。
+        if quality_note:
+            parts.append(quality_note)
+        # 定位维度：2D 解没有高程约束（下面的「高度」行会改口径说明），
+        # 1 是接收机明确报「没有定位」——两种都不该只挂「已定位」。
+        if dim_note:
+            parts.append(dim_note)
+        if age_note:
+            parts.append(age_note)
         if antenna_alarm:
-            self.gps_fix.setText(f"已定位 · {antenna_alarm}")
+            parts.append(antenna_alarm)
+        self.gps_fix.setText(" · ".join(parts))
+        if (age_note or antenna_alarm or fix_quality_is_non_satellite(quality)
+                or dim in (1, 2)):
             self.gps_fix.setStyleSheet(
                 "color: " + tokens().status_color("warning") + ";")
         else:
-            self.gps_fix.setText("已定位")
             self.gps_fix.setStyleSheet(
                 "color: " + tokens().COLORS["success"] + ";")
         self.gps_group.setTitle("GPS / 北斗")
@@ -1399,11 +1483,26 @@ class StatusPanel(QWidget):
         self.gps_lat.setText(f"{lat:.6f}" if lat is not None else "—")
         self.gps_lon.setText(f"{lon:.6f}" if lon is not None else "—")
         self.gps_alt.setText(_provenance(
-            f"{alt:.1f} m" if alt is not None else _EMPTY, _SRC_GNSS_ELLIPSOID))
+            f"{alt:.1f} m" if alt is not None else _EMPTY,
+            _SRC_GNSS_2D_ALT if dim == 2 else _SRC_GNSS_MSL))
         self.gps_hdop.setText(f"{hdop:.1f}" if hdop is not None else "—")
         self.gps_error.setText(format_gst_error(fix_dict.get("gst")))
         # 可选：最强 5 颗卫星 SNR（无 satellite_signals 字段时显示 '--'，不报错）
         self._update_signal_strength(fix_dict.get("satellite_signals"))
+
+    def _gnss_port_error(self) -> str:
+        """读面板绑定的运行时 GNSS 快照里的 ``port_error``。
+
+        与 ``_gnss_antenna_state`` 同一读口：延迟读取、异常吞掉按空串处理，
+        绝不因为「读不到原因」把面板打成异常态，也不把读失败猜成「口有问题」。
+        """
+        try:
+            snapshot = self._runtime_snapshot()
+            gnss = snapshot.get("gnss") or {}
+            return str(gnss.get("port_error") or "").strip()
+        except Exception as exc:  # noqa: BLE001 - 读快照失败不该影响每秒刷新
+            logger.debug("GNSS 串口原因读取失败，按无原因处理: %s", exc)
+            return ""
 
     def _gnss_antenna_state(self) -> str:
         """读面板绑定的运行时 GNSS 快照里的 ``antenna``。
@@ -1416,8 +1515,56 @@ class StatusPanel(QWidget):
             snapshot = self._runtime_snapshot()
             gnss = snapshot.get("gnss") or {}
             return str(gnss.get("antenna") or "unknown")
-        except Exception:
+        except Exception as exc:
+            logger.debug("GNSS 天线状态读取失败，按 unknown 处理: %s", exc)
             return "unknown"
+
+    def _gnss_fix_quality(self):
+        """读面板绑定的运行时 GNSS 快照里的 ``fix_quality``。
+
+        返回 ``(键是否存在, 值)``：``fix_quality`` 为 None 是「接收机没报」，
+        为 0 是「报了且说无有效定位」——两者不能一律当成缺测，否则接收机
+        明确否认的定位会被界面说成「已定位」。键不存在（旧快照/无数据源）时
+        返回 ``(False, None)``，由调用方决定退回老口径。
+        """
+        try:
+            gnss = self._runtime_snapshot().get("gnss") or {}
+        except Exception as exc:  # noqa: BLE001 - 读快照失败不该影响每秒刷新
+            logger.debug("GNSS 定位质量读取失败，按未报处理: %s", exc)
+            return False, None
+        if "fix_quality" not in gnss:
+            return False, None
+        return True, gnss.get("fix_quality")
+
+    def _gnss_fix_type(self):
+        """读面板绑定的运行时 GNSS 快照里的 ``fix_type``（GSA mode2）。
+
+        返回 ``(键是否存在, 值)``，语义同 :meth:`_gnss_fix_quality`：没有 GSA
+        时值为 None（不猜 3D），键不存在时由调用方决定退回老口径。
+        """
+        try:
+            gnss = self._runtime_snapshot().get("gnss") or {}
+        except Exception as exc:  # noqa: BLE001 - 读快照失败不该影响每秒刷新
+            logger.debug("GNSS 定位维度读取失败，按未报处理: %s", exc)
+            return False, None
+        if "fix_type" not in gnss:
+            return False, None
+        return True, gnss.get("fix_type")
+
+    def _gnss_fix_age_s(self):
+        """读面板绑定的运行时 GNSS 快照里的 ``fix_age_s``（秒）；读不到给 None。
+
+        与 ``_gnss_antenna_state`` 同一读口：延迟读取、异常吞掉按缺测处理。
+        串口还连着、NMEA 却停更时监视器仍会吐最后一个 fix——不报年龄，
+        「已定位」会一直挂在界面上，看起来像刚定位。
+        """
+        try:
+            snapshot = self._runtime_snapshot()
+            gnss = snapshot.get("gnss") or {}
+            return gnss.get("fix_age_s")
+        except Exception as exc:
+            logger.debug("GNSS 定位年龄读取失败，按缺测处理: %s", exc)
+            return None
 
     def _update_signal_strength(self, signals):
         """可选：显示最强 5 颗卫星的 SNR。
@@ -1434,7 +1581,8 @@ class StatusPanel(QWidget):
                 key=lambda s: float(s.get("snr_db", 0)),
                 reverse=True,
             )[:5]
-        except Exception:
+        except Exception as exc:
+            logger.debug("卫星 SNR 排序失败，质量行显示占位: %s", exc)
             self.gps_signals.setText("—")
             return
         if not ranked:
@@ -1507,7 +1655,8 @@ class StatusPanel(QWidget):
         try:
             dt = datetime.datetime.fromtimestamp(float(ts))
             label.setText(f"更新于 {dt.strftime('%H:%M:%S')}")
-        except Exception:
+        except Exception as exc:
+            logger.debug("时间戳解析失败，显示占位: %s", exc)
             label.setText("—")
 
     @Slot(str, dict)

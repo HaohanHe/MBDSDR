@@ -115,9 +115,11 @@ def test_serial_gnss_drives_station_and_sanitized_status(monkeypatch):
 
     assert station() == (43.78684, 126.62899, 214.1)
     status = build_desktop_status_provider(
-        station, runtime_sources_provider=status_source)()
+        station, runtime_sources_provider=status_source,
+        site_source="gnss")()
     snapshot = status
     assert snapshot["station"]["lat_deg"] == 43.78684
+    assert snapshot["station"]["source_kind"] == "gnss"
     assert snapshot["gnss"]["connected"] is True
     assert snapshot["gnss"]["fix"] is True
     assert snapshot["gnss"]["port"] == "COM3"
@@ -127,15 +129,64 @@ def test_serial_gnss_drives_station_and_sanitized_status(monkeypatch):
     assert "lon_deg" not in snapshot["gnss"]
 
 
+def test_status_station_source_kind_is_strict_three_state():
+    """/status 的站址来源与 /panorama 同口径：手填不能被读成 GNSS 定位。"""
+    station = lambda: (43.78684, 126.62899, 214.1)  # noqa: E731
+
+    for declared, expected in (("gnss", "gnss"),
+                               (" MANUAL ", "manual"),
+                               ("preview", "none"),
+                               ("", "none")):
+        status = build_desktop_status_provider(
+            station, site_source=declared)()
+        assert status["station"]["source_kind"] == expected
+
+    # 没有来源入口（老调用点）一律 none：默认值不能是 gnss。
+    assert build_desktop_status_provider(station)()["station"]["source_kind"] \
+        == "none"
+    # 站址缺失时不给 source_kind，避免「没有站址但有来源」这种半截信封。
+    missing = build_desktop_status_provider(
+        lambda: (None, None, None), site_source="gnss")()
+    assert missing["station"] is None
+    assert "station" in missing["missing"]
+
+
+def test_site_source_provider_is_reread_on_every_request():
+    """运行中切换站址来源必须立刻反映，不能停在网关启动那一刻。"""
+    station = lambda: (43.78684, 126.62899, 214.1)  # noqa: E731
+    kind = {"value": "manual"}
+
+    panorama = build_station_panorama_provider(
+        station, site_source=lambda: kind["value"])
+    assert panorama()["site"]["source_kind"] == "manual"
+    kind["value"] = "gnss"
+    assert panorama()["site"]["source_kind"] == "gnss"
+
+    status = build_desktop_status_provider(station, site_source=lambda: kind["value"])
+    assert status()["station"]["source_kind"] == "gnss"
+    kind["value"] = "config"          # 不认识的值 → none，不冒充
+    assert status()["station"]["source_kind"] == "none"
+    assert panorama()["site"]["source_kind"] == "none"
+
+    def boom():
+        raise RuntimeError("读不到来源")
+
+    assert build_desktop_status_provider(
+        station, site_source=boom)()["station"]["source_kind"] == "none"
+
+
 def test_panorama_snapshot_uses_real_site_and_marks_missing_weather():
     data = gateway_module._panorama_now(
-        43.78684, 126.62899, 214.1, False, site_note="GNSS COM3")
+        43.78684, 126.62899, 214.1, False, site_note="GNSS COM3",
+        site_source="gnss")
 
     assert data["schema"] == "mbdsdr.sky-panorama/1"
     assert data["site"]["lat_deg"] == 43.78684
     assert data["site"]["lon_deg"] == 126.62899
     assert data["site"]["alt_m"] == 214.1
     assert data["site"]["source"] == "GNSS COM3"
+    # 新客户端只认严格三态；说明文字保留在 source 里做兼容，不参与判断。
+    assert data["site"]["source_kind"] == "gnss"
     assert isinstance(data["sun"]["alt_deg"], float)
     assert data["weather"]["known"] is False
     assert data["tonight"]["index"]["known"] is False
@@ -179,6 +230,16 @@ def test_panorama_report_and_visible_share_simulated_jd(monkeypatch):
     assert captured["jd"] == jd
     assert captured["visible_when_unix"] == expected.timestamp()
     assert data["site"]["source"] == "模拟站"
+    # 没声明来源就不猜：默认 none（头显显示「来源未知」）。
+    assert data["site"]["source_kind"] == "none"
+
+
+def test_site_source_kind_is_normalized_and_never_fakes_gnss():
+    assert gateway_module._normalize_site_source_kind("GNSS") == "gnss"
+    assert gateway_module._normalize_site_source_kind(" manual ") == "manual"
+    assert gateway_module._normalize_site_source_kind("none") == "none"
+    assert gateway_module._normalize_site_source_kind("桌面权威端") == "none"
+    assert gateway_module._normalize_site_source_kind(None) == "none"
 
 
 def test_missing_gnss_fix_never_falls_back_to_default_station(monkeypatch):

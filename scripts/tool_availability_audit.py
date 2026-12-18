@@ -22,6 +22,7 @@ import argparse
 import collections
 import json
 import math
+import logging
 import os
 import re
 import shutil
@@ -34,6 +35,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
+
+logger = logging.getLogger(__name__)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("MBDSDR_NO_HW", "1")
@@ -375,7 +378,6 @@ def _audit_sigmf_meta(tmpdir) -> str:
 # 需要专门替身参数（真实样本 / 合法文本），否则只能得到"缺样本"而非真跑
 _SPECIAL_ARGS = {
     "ft8_encode": lambda tmp: {"text": "CQ BI1AAA OM74"},
-    "ft8_unpack_message": lambda tmp: {"bits": []},  # 由 ft8_encode 产物回填
     "baudot_encode": lambda tmp: {"text": "HELLO"},
     "baudot_decode": lambda tmp: {"words": []},  # 由 baudot_encode 产物回填
     "bell103_modulate_text": lambda tmp: {"text": "HELLO"},
@@ -731,7 +733,9 @@ def _grab(res, *keys):
 def _safe_call(reg, name, args):
     try:
         return reg.call(name, args)
-    except Exception:  # noqa: BLE001 - 上游失败不阻断审计
+    except Exception as e:  # noqa: BLE001 - 上游失败不阻断审计
+        # 上游失败时下游按「缺上游产物」分组，日志留痕是哪个上游炸的
+        logger.debug("tool_audit 上游工具 %s 调用失败: %s", name, e)
         return None
 
 
@@ -921,8 +925,9 @@ def run_audit(only=None):
             if mgr is not None:
                 try:
                     mgr.disconnect()
-                except Exception:
-                    pass
+                except Exception as e:
+                    # 清基线失败不影响下一个工具被调用，但留痕（后端可能还占着）
+                    logger.debug("tool_audit 逐工具基线清理（disconnect）失败: %s", e)
                 mgr.active_backend = None
             started = time.time()
             res = None
@@ -942,7 +947,9 @@ def run_audit(only=None):
             if checker and success:
                 try:
                     assert_ok = bool(checker(content, data))
-                except Exception:
+                except Exception as e:
+                    # 断言器自己抛异常按「断言不通过」记账，日志留原始异常
+                    logger.debug("tool_audit 往返断言器对 %s 抛异常: %s", name, e)
                     assert_ok = False
             cat, reason = _classify(name, content, data, success, error, assert_ok)
             if assert_ok is not None and cat == RUNS:

@@ -6,6 +6,7 @@ adsb/rds；其余 8 类线程常驻空转，`start_decoder` 仍返回 ok=True。
 """
 from __future__ import annotations
 
+import logging
 import threading
 
 import pytest
@@ -19,6 +20,8 @@ from mbdsdr_ai.core import (
     SUPPORTED_DECODERS,
 )
 from mbdsdr_ai.core.mcp_server import MCPToolSet
+
+_log = logging.getLogger(__name__)
 
 
 class _AllowAllPolicy:
@@ -38,7 +41,8 @@ def ctrl(tmp_path):
     yield c
     try:
         c.shutdown()
-    except Exception:
+    except Exception as exc:
+        _log.debug("夹具收尾关闭控制器失败（本用例不连真硬件，断言已结束）: %s", exc)
         pass
 
 

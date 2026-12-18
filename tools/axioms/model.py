@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import fnmatch
 import json
+import logging
 import os
 import re
 import subprocess
@@ -19,6 +20,8 @@ import sys
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+
+logger = logging.getLogger(__name__)
 
 # ────────────────────────────── 数据结构 ──────────────────────────────
 
@@ -303,7 +306,9 @@ def const_eval(node: ast.AST, env: Dict[str, object]) -> Tuple[bool, object]:
             if isinstance(node.op, ast.USub):
                 return True, -val
             return True, +val
-        except Exception:
+        except Exception as exc:
+            # 一元运算求值失败 → 按「非常量」返回（调用方不当作已知常量），只留痕
+            logger.debug("axioms.model.const_eval 一元运算求值失败: %s", exc)
             return False, None
     if isinstance(node, ast.BoolOp):
         vals = []
@@ -344,7 +349,9 @@ def const_eval(node: ast.AST, env: Dict[str, object]) -> Tuple[bool, object]:
                     res = left not in right
                 else:
                     return False, None
-            except Exception:
+            except Exception as exc:
+                # 比较求值失败 → 按「非常量」返回，不把异常读成「比较结果为假」
+                logger.debug("axioms.model.const_eval 比较求值失败: %s", exc)
                 return False, None
             if not res:
                 return True, False

@@ -1297,6 +1297,24 @@ def exception_code(exc: BaseException) -> str:
     return FAMILY_PREFIXES["exception"] + type(exc).__name__
 
 
+def read_error_code(exc: BaseException) -> str:
+    """读文件类异常 → 稳定错误码（**不用** ``exception:<类型>``）。
+
+    handler 自己接住的失败若沿用 ``exception:<类型>``，与「异常逃逸被注册表
+    兜底」无法区分（模糊账本的 HANDLED 类别正是按该前缀判的），重试策略也
+    读不到「文件不存在 / 越界 / 不是文本 / 路径非法」这些可操作语义。
+    """
+    if isinstance(exc, FileNotFoundError):
+        return "file_missing"
+    if isinstance(exc, PermissionError):
+        return "forbidden"
+    if isinstance(exc, UnicodeDecodeError):
+        return "unreadable"
+    if isinstance(exc, ValueError):
+        return "bad_path"
+    return "read_error"
+
+
 def exception_message(tool: str, exc: BaseException, context: str = "") -> str:
     """异常 → 面向用户的失败文案（必带异常类型与最小上下文）。"""
     detail = f"{exc}" if str(exc) else "（异常无文本描述）"

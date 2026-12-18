@@ -31,11 +31,14 @@ MBDSDR Project - AI定义无线电 - MIT License（独立实现）
 """
 
 import json
+import logging
 import sys
 import time
 import argparse
 import threading
 from typing import Any, Dict, List, Optional, Callable
+
+logger = logging.getLogger(__name__)
 
 try:
     import websocket
@@ -139,8 +142,9 @@ class MBDSDRClient:
         if self.ws:
             try:
                 self.ws.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                # 关连接失败不改变「已断开」这个结论，但原因必须留痕
+                logger.debug("mbdsdr_mcp_client.close 关闭 WebSocket 失败: %s", exc)
         self.ws = None
         self._connected = False
 
@@ -482,6 +486,8 @@ class StdioMCPServer:
             if self._tools_cache is None:
                 self._tools_cache = self.client.list_tools()
         except Exception as e:
+            # 失败原因已进 JSON-RPC error.message（客户端可见），日志补同一份
+            logger.debug("mbdsdr_mcp_client tools/list 获取工具列表失败: %s", e)
             return {
                 "jsonrpc": "2.0",
                 "id": request.get("id"),
@@ -598,6 +604,8 @@ class StdioMCPServer:
                 }
             }
         except Exception as e:
+            # 失败原因已进 result.content + isError=True（客户端可见），日志补同一份
+            logger.debug("mbdsdr_mcp_client tools/call 调用异常: %s", e)
             return {
                 "jsonrpc": "2.0",
                 "id": request.get("id"),

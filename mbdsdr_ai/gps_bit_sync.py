@@ -24,12 +24,15 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
 
 from . import gps_nav as _gnav
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "nav_bit_sync", "subframe_assemble", "how_validate",
@@ -243,6 +246,8 @@ def register_tool_registry(registry) -> None:
                 samples_per_bit=int(args.get("samples_per_bit", 20)),
             )
         except Exception as e:  # noqa: BLE001
+            # 结论已带「位同步失败: 原因」（success=False），日志补同一份
+            logger.debug("gps_bit_sync nav_bit_sync 失败: %s", e)
             return ToolResult(success=False,
                               content=f"位同步失败: {clean_exc(e)}")
         ok = bool(res.get("in_sync"))
@@ -260,6 +265,8 @@ def register_tool_registry(registry) -> None:
                 raise ValueError("bits 必须提供（0/1 比特流）")
             res = subframe_assemble([int(b) for b in bits])
         except Exception as e:  # noqa: BLE001
+            # 结论已带「子帧装配失败: 原因」（success=False），日志补同一份
+            logger.debug("gps_bit_sync subframe_assemble 失败: %s", e)
             return ToolResult(success=False,
                               content=f"子帧装配失败: {clean_exc(e)}")
         return ToolResult(
@@ -278,6 +285,8 @@ def register_tool_registry(registry) -> None:
                                d29_star=int(args.get("d29_star", 0)),
                                d30_star=int(args.get("d30_star", 0)))
         except Exception as e:  # noqa: BLE001
+            # 结论已带「HOW 校验失败: 原因」（success=False），日志补同一份
+            logger.debug("gps_bit_sync how_validate 失败: %s", e)
             return ToolResult(success=False,
                               content=f"HOW 校验失败: {clean_exc(e)}")
         return ToolResult(

@@ -95,7 +95,10 @@ def args_preview(args: Any) -> str:
         return truncate_text(args.strip(), int(_tok().AI["args_preview_chars"]))
     try:
         text = json.dumps(args, ensure_ascii=False, sort_keys=True)
-    except Exception:
+    except Exception as exc:
+        # 参数不可 JSON 序列化（自定义对象等）只影响步骤卡预览，
+        # 退回 str() 仍能显示可读参数，不影响投影结果。
+        logger.debug("工具参数无法 JSON 序列化，预览退回 str()：%s", exc)
         text = str(args)
     return truncate_text(text, int(_tok().AI["args_preview_chars"]))
 

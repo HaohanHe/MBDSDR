@@ -15,8 +15,10 @@ sat_radar.py — 机会雷达：未来 N 小时所有可收卫星一览
   python sat_radar.py --hours 12 --min-alt 45
   python sat_radar.py --today           # 只看今天剩余
 """
-import argparse, glob, os, re, sys
+import argparse, glob, logging, os, re, sys
 from datetime import datetime, timedelta, timezone
+
+logger = logging.getLogger(__name__)
 
 import numpy as np
 from skyfield.api import load, EarthSatellite, Topos
@@ -61,8 +63,9 @@ def load_sats():
                     seen.add(nid)
                     try:
                         sats.append((L[i].strip(), EarthSatellite(L[i+1], L[i+2], L[i])))
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        # 坏 TLE 跳过（该星不进雷达表），文件名与行号必须留痕
+                        logger.debug("sat_radar 跳过坏 TLE %s:%s: %s", fn, i, exc)
     return sats
 
 
@@ -121,8 +124,9 @@ def main():
                 rows.append(dict(name=name, aos=aos, los=los, alt=float(ad[im]),
                                  az=float(az.degrees[im]), km=float(dist.km[im]),
                                  pri=pri, freq=freq, note=note))
-        except Exception:
-            pass
+        except Exception as exc:
+            # 单星算不出来就跳过（该星不进这张表），原因必须留痕
+            logger.debug("sat_radar 单星过境计算失败，跳过 %s: %s", name, exc)
     rows.sort(key=lambda r: (-r["pri"], -r["alt"]))
     print("=" * 96)
     print(f"机会雷达 · 自定义站址 · 本地 {now + L8:%Y-%m-%d %H:%M} 起 {hours:.0f}h · "

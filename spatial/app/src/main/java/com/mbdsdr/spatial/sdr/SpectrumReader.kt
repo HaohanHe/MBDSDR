@@ -10,8 +10,17 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
-private const val DEFAULT_FRAME_TIMEOUT_MS = 10_000L
-private const val FRAME_TIMEOUT_MESSAGE = "超过 10 秒未凑满频谱帧"
+/**
+ * 单帧预算（毫秒）。
+ *
+ * 必须大于「一次 [read] 可以合法阻塞的最长时间」：授权续租的 HTTP 调用
+ * （连接 6 s + 读 6 s，见 `DeviceGatewayClient`）就跑在 `read` 里面
+ * （`SdrSession.readIq`）。预算低于 12 s 时，一次「慢但成功」的续租会被
+ * 当成拼帧超时，把本来健康的会话停掉，而且报告的原因不是真因。
+ * 15 s = 12 s 最坏续租 + 3 s 余量；真正的数据停流由 socket 6 s 读超时、
+ * `n <= 0` 与「超过预算未凑满」三处兜底。
+ */
+private const val DEFAULT_FRAME_TIMEOUT_MS = 15_000L
 
 /**
  * 在调用方上下文（面板使用 IO）拼满 IQ8 帧、解码并计算幅度谱。
@@ -31,6 +40,7 @@ internal suspend fun readSpectrumLoop(
     nowMs: () -> Long = SystemClock::elapsedRealtime,
 ) {
     val fftSize = SdrSession.DEFAULT_FFT_SIZE
+    val timeoutMessage = "超过 ${frameTimeoutMs / 1000} 秒未凑满频谱帧"
     val bytes = ByteArray(fftSize * 2)
     val iq = FloatArray(fftSize * 2)
     while (currentCoroutineContext().isActive) {
@@ -43,14 +53,14 @@ internal suspend fun readSpectrumLoop(
             onIq?.invoke(bytes, filled, n)
             val ageMs = nowMs() - frameStartedAtMs
             if (ageMs < 0L || ageMs > frameTimeoutMs) {
-                throw RtlTcpException(FRAME_TIMEOUT_MESSAGE)
+                throw RtlTcpException(timeoutMessage)
             }
             filled += n
         }
         currentCoroutineContext().ensureActive()
         val ageMs = nowMs() - frameStartedAtMs
         if (ageMs < 0L || ageMs > frameTimeoutMs) {
-            throw RtlTcpException(FRAME_TIMEOUT_MESSAGE)
+            throw RtlTcpException(timeoutMessage)
         }
         RtlTcpProtocol.decodeIq8(bytes, iq)
         val frame = withContext(Dispatchers.Default) {

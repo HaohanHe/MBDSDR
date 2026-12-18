@@ -29,6 +29,8 @@ from PySide6.QtWidgets import (
     QLineEdit, QGroupBox, QFormLayout, QMessageBox,
 )
 
+logger = logging.getLogger(__name__)
+
 try:  # pragma: no cover
     from mbdsdr_ai.sdr_backend import (
         OWNER_STATE_UNKNOWN as _OWNER_STATE_UNKNOWN,
@@ -42,7 +44,9 @@ try:  # pragma: no cover
         device_identity_aliases as _device_identity_aliases,
     )
     _ENUM_OK = True
-except Exception:  # noqa: BLE001
+except Exception as exc:  # noqa: BLE001
+    logger.debug("设备枚举/身份/占用内核导入失败，面板按「枚举不可用」降级: %s",
+                 exc)
     enumerate_all_sdr_devices = None  # type: ignore
     usb_hotplug = None  # type: ignore
     _device_identity_aliases = None  # type: ignore
@@ -59,8 +63,6 @@ except Exception:  # noqa: BLE001
 from constants import DEFAULT_SAMPLE_RATE_HZ, format_sample_rate
 # 连接请求的唯一持有者：本面板只渲染/写回，不再自持 _sample_rate/_gain 副本。
 import connect_request_store as _req_store
-
-logger = logging.getLogger(__name__)
 
 #: 枚举进行中：下拉框与状态行同说这一句，不残留上一轮的空态/失败结论。
 _ENUMERATING = "正在枚举设备…"
@@ -114,7 +116,9 @@ try:
     from config_schema import SCHEMA as _SCHEMA
     _DEFAULT_PROFILE = str(_SCHEMA["perf_profile"].default)
     PERF_DEFAULT_SR = int(_profile_rate(_DEFAULT_PROFILE))
-except Exception:  # noqa: BLE001 - 单独打包时回内核基准
+except Exception as exc:  # noqa: BLE001 - 单独打包时回内核基准
+    logger.debug("性能档采样率读取失败，回内核基准 %s: %s",
+                 DEFAULT_SAMPLE_RATE_HZ, exc)
     PERF_DEFAULT_SR = int(DEFAULT_SAMPLE_RATE_HZ)
 
 
@@ -127,7 +131,8 @@ def _list_audio_output_devices() -> List[Dict]:
             if int(d.get("max_output_channels", 0)) > 0:
                 out.append({"index": i, "name": str(d.get("name", f"设备{i}"))})
         return out
-    except Exception:
+    except Exception as exc:
+        logger.debug("声卡输出设备枚举失败，按「无输出设备」呈现: %s", exc)
         return []
 
 
@@ -166,6 +171,7 @@ class _DeviceEnumTask(QRunnable):
                 _ENUM_OK and enumerate_all_sdr_devices is not None) else []
             err = ""
         except Exception as exc:  # noqa: BLE001
+            logger.debug("后台设备枚举失败，原因转交状态行: %s", exc)
             devices, err = None, f"{type(exc).__name__}: {exc}"
         try:
             self._signals.finished.emit(devices, err, self._token)
@@ -479,6 +485,7 @@ class DevicePanel(QWidget):
         try:
             devices = list(enumerate_all_sdr_devices())
         except Exception as e:  # noqa: BLE001 - 保留原因，不压成「没插设备」
+            logger.debug("同步设备枚举失败，原因转交状态行: %s", e)
             self._apply_devices([], enum_err=f"{type(e).__name__}: {e}")
             return
         self._apply_devices(devices)
@@ -684,7 +691,9 @@ class DevicePanel(QWidget):
                             aliases = set(_device_identity_aliases(
                                 self._connected_device or {})) \
                                 if _device_identity_aliases else set()
-                        except Exception:  # noqa: BLE001
+                        except Exception as exc:  # noqa: BLE001
+                            logger.debug("设备身份别名计算失败，按无别名处理: %s",
+                                         exc)
                             aliases = set()
                         if event.key in aliases:
                             self._current_dev_key = event.key
@@ -759,7 +768,8 @@ class DevicePanel(QWidget):
         args = d.get("device_args") or {}
         try:
             idx = int(args.get("index", -1))
-        except Exception:
+        except Exception as exc:
+            logger.debug("设备 args.index 不可转 int，按 -1（未知序号）处理: %s", exc)
             idx = -1
         return (d.get("driver") or "", idx)
 
@@ -806,6 +816,7 @@ class DevicePanel(QWidget):
         try:
             state = _get_owner_state(ident.key)
         except Exception as e:  # noqa: BLE001 - 查询失败同样不能说成空闲
+            logger.debug("设备占用状态查询失败，按「未知」呈现: %s", e)
             self._last_owner_state = None
             self._show_owner_unknown(
                 f"查询设备占用状态失败：{type(e).__name__}: {e}")
@@ -872,7 +883,8 @@ class DevicePanel(QWidget):
                 evidence = sorted(
                     str(p) for p in Path(path).parent.glob(
                         Path(path).name + ".corrupt-*.reason.txt"))
-            except Exception:  # noqa: BLE001 - 诊断信息不全也不能崩
+            except Exception as exc:  # noqa: BLE001 - 诊断信息不全也不能崩
+                logger.debug("损坏证据文件枚举失败，诊断为「无」证据: %s", exc)
                 evidence = []
         lines.append("损坏证据：" + ("无" if not evidence else ""))
         lines.extend(evidence)

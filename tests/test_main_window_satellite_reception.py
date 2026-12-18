@@ -115,6 +115,44 @@ def test_qo100_requires_actual_carrier_parameters():
     assert events == []
 
 
+def test_catalog_declared_bfo_reaches_the_controller(monkeypatch):
+    """目录里声明了 carrier_offset_hz，主窗要原样交给控制器（SSB-SSTV 用）。
+
+    BFO 是**某条链路**的属性（转发器/多普勒零点），不是全局设置；只在目录
+    声明时才传，没声明就 None，控制器据此如实拒绝自动解码。
+    """
+    from mbdsdr_ai import sat_links as SL
+
+    link = {"mode": "sstv", "demod": "usb", "freq_hz": 145.8e6,
+            "carrier_offset_hz": -1234.5, "direction": "downlink"}
+    monkeypatch.setattr(
+        SL, "find_tuning_options",
+        lambda _name: {"entry": {"_link_name": "fake"}, "downlinks": [link]})
+    events = []
+    w = _window(events)
+    res = w._start_satellite_reception("FAKE SAT", 145.8e6)
+    assert res["ok"] is True, res
+    assert w._sat_reception._decode_demod == "usb"
+    assert w._sat_reception._decode_offset_hz == -1234.5
+
+
+def test_invalid_catalog_bfo_is_dropped_not_guessed(monkeypatch):
+    """目录写了 NaN/布尔/字符串：一律 None（猜错会解出一张"很真"的错图）。"""
+    from mbdsdr_ai import sat_links as SL
+
+    for bad in (float("nan"), True, "abc"):
+        link = {"mode": "sstv", "demod": "usb", "freq_hz": 145.8e6,
+                "carrier_offset_hz": bad, "direction": "downlink"}
+        monkeypatch.setattr(
+            SL, "find_tuning_options",
+            lambda _name, _l=link: {"entry": {"_link_name": "fake"},
+                                    "downlinks": [_l]})
+        w = _window([])
+        res = w._start_satellite_reception("FAKE SAT", 145.8e6)
+        assert res["ok"] is True, res
+        assert w._sat_reception._decode_offset_hz is None, bad
+
+
 def test_qo100_profile_key_is_accepted_without_bypassing_carrier_gate():
     events = []
     w = _window(events)

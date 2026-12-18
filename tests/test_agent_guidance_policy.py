@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 from types import SimpleNamespace
 
 from mbdsdr_ai.context_manager import SYSTEM_PROMPT
@@ -23,6 +24,24 @@ from mbdsdr_ai.sky_negotiation import (
 )
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+#: 提示词里不该出现的「过期气象读数」形态。裸 `°` 不扫：视场三档 60°/25°/8°、
+#: 手动对齐 ±5° 都是**静态 UI 事实**，不是观测值。
+_OBSERVATION_PATTERNS = {
+    "Kp 数值": r"Kp\s*[=≈]?\s*\d",
+    "百分号": r"\d+\s*%",
+    "摄氏度": r"-?\d+(?:\.\d+)?\s*°\s*[CF]",
+    "气象量+数字": r"(温度|云量|湿度|风速|气压|能见度|露点)\s*[=:：]?\s*-?\d",
+}
+
+
+def _prompt_observation_hits(text: str) -> list[str]:
+    """返回 ``["<类别> -> <命中片段>", ...]``；空表 = 提示词不含过期读数。"""
+    out: list[str] = []
+    for label, pattern in _OBSERVATION_PATTERNS.items():
+        for match in re.finditer(pattern, text):
+            out.append(f"{label} -> {match.group(0)!r}")
+    return out
 
 
 def _load_smoke():
@@ -106,6 +125,28 @@ class TestGuidancePolicy:
         assert "没有调用 sky_tonight" in SYSTEM_PROMPT
         assert "云量、月光、流星雨、极光" in SYSTEM_PROMPT
         assert "没有工具结果就不报数字" in SYSTEM_PROMPT
+
+    def test_prompt_itself_carries_no_observation_numbers(self):
+        """提示词自己也不许写死气象观测值——否则模型会把常量当读数抄出来。
+
+        上一条钉的是「规则在不在」；这一条钉「提示词本体干不干净」：Kp 数值、
+        百分号、摄氏度、以及「云量/温度/湿度/风速/气压/能见度 + 数字」都算
+        过期读数形态。静态 UI 事实（视场三档 60°/25°/8°、手动对齐 ±5°）不算，
+        所以**不扫裸 `°`**。
+        """
+        assert _prompt_observation_hits(SYSTEM_PROMPT) == [], (
+            "系统提示词里出现写死的气象观测值（应改为从工具回执取）")
+
+    def test_observation_number_scan_bites_when_poisoned(self):
+        """反证：同一判据喂进带数字的提示词必须咬住，否则上一条是「扫空集也算绿」。"""
+        poisoned = (
+            "今晚云量 30%，温度 -2°C，湿度：85，Kp 3，视场三档 60°→25°→8°"
+        )
+        hits = _prompt_observation_hits(poisoned)
+        kinds = {h.split(" -> ")[0] for h in hits}
+        assert {"Kp 数值", "百分号", "摄氏度", "气象量+数字"} <= kinds, hits
+        # 静态 UI 角度不许被误报
+        assert not any("60°" in h or "25°" in h or "8°" in h for h in hits), hits
 
     def test_no_numbered_list_style(self):
         assert "不要出现 \"1.\" \"2.\" \"3.\"" in SYSTEM_PROMPT

@@ -385,3 +385,66 @@ def test_sky_tools_missing_station_is_honest(monkeypatch):
     res = reg.call("astro_visible_objects", {})
     assert res.success is False
     assert "observer_lat" in res.content or "观测者" in res.content
+
+def test_visible_satellites_empty_list_carries_reason(monkeypatch):
+    """空清单必须带 degraded 说明（不能把「查不到」呈现成「刚好没有」）。
+
+    这条钉住 visible_satellites_now 的收尾分支：轨道层正常返回空列表时，
+    degraded 里仍然要有 no_satellite_above_threshold。
+    """
+    import mbdsdr_ai.orbit as orbit
+
+    monkeypatch.delenv("MBDSDR_OFFLINE", raising=False)
+    monkeypatch.setattr(orbit, "visible_satellites", lambda *a, **k: [])
+
+    res = sky_resolver.visible_satellites_now(0.0, 0.0, 0.0,
+                                             min_elevation_deg=10.0)
+    assert res["count"] == 0 and res["satellites"] == []
+    assert any(d.get("reason") == "no_satellite_above_threshold"
+               for d in res["degraded"]), res["degraded"]
+
+
+def test_visible_satellites_uses_public_network_gate(monkeypatch):
+    """反证：轨道层能返回数据时，清单不得因「导入私有别名」失败而永远为空。
+
+    2026-12-13 实测缺陷：`from .orbit import _network_disabled` 一直抛
+    ImportError，被同一个 try 吞掉后 visible_satellites_now 永远返回
+    `satellite_unavailable` 空清单（astro_visible_objects 的 satellites 段
+    因此长期为空）。这里用假轨道层证伪「永远空」。
+    """
+    import mbdsdr_ai.orbit as orbit
+
+    fake = [{"satellite": "ISS", "azimuth": 120.0, "elevation": 35.0,
+             "range_km": 420.0, "range_rate_kms": -1.2, "sunlit": True,
+             "epoch": "2026-12-13T00:00:00Z"}]
+    monkeypatch.setattr(orbit, "visible_satellites", lambda *a, **k: list(fake))
+    monkeypatch.delenv("MBDSDR_OFFLINE", raising=False)
+
+    res = sky_resolver.visible_satellites_now(0.0, 0.0, 0.0,
+                                             min_elevation_deg=5.0)
+    assert res["count"] == 1, res
+    assert res["satellites"][0]["name"] == "ISS"
+    assert not any(d.get("reason") == "satellite_unavailable"
+                   for d in res["degraded"]), res["degraded"]
+
+
+def test_visible_satellites_marks_offline_mode(monkeypatch):
+    """禁网时清单必须带 offline 说明（离线/无缓存要能区分）。"""
+    import mbdsdr_ai.orbit as orbit
+
+    monkeypatch.setenv("MBDSDR_OFFLINE", "1")
+    monkeypatch.setattr(orbit, "visible_satellites", lambda *a, **k: [])
+
+    res = sky_resolver.visible_satellites_now(0.0, 0.0, 0.0)
+    assert any(d.get("reason") == "offline" for d in res["degraded"]), res
+
+def test_weather_offline_gate_reflects_env(monkeypatch):
+    """天气模块的离线门必须真的读环境变量（旧实现恒 False）。
+
+    2026-12-13 实测缺陷：`from .orbit import _network_disabled` 抛 ImportError
+    被吞，`_offline()` 永远 False——离线时仍按在线路径走。
+    """
+    monkeypatch.setenv("MBDSDR_OFFLINE", "1")
+    assert sky_weather._offline() is True
+    monkeypatch.delenv("MBDSDR_OFFLINE", raising=False)
+    assert sky_weather._offline() is False

@@ -20,8 +20,17 @@ import kotlin.math.tan
 object BaseSky {
     @Volatile
     private var loaded = false
+    @Volatile
+    private var loadFailureText: String? = null
     /** 供 UI 在后台解析完成后切到 ready；解析前为 false。 */
     val isLoaded: Boolean get() = loaded
+    /**
+     * 星表解析失败原因；null = 未失败（加载中或已就绪）。
+     *
+     * UI 必须把它显示出来：解析失败时不能继续显示「解析中…」，更不能把
+     * 空星表当成已就绪的天空。
+     */
+    val loadFailure: String? get() = loadFailureText
     private var ra = DoubleArray(0)
     private var dec = DoubleArray(0)
     private var mag = DoubleArray(0)
@@ -56,7 +65,7 @@ object BaseSky {
         if (loaded) return
         synchronized(this) {
         if (loaded) return
-        runCatching {
+        try {
             val text = context.assets.open("sky_base.json").bufferedReader().use { it.readText() }
             val root = JSONObject(text)
             val arr = root.getJSONArray("stars")
@@ -121,9 +130,16 @@ object BaseSky {
             lines = ls
             constellationZh = cz
             starConstellation = sc
+            // 只有成功才发布 ready；失败由 catch 记原因，UI 显示「加载失败」。
+            loaded = true
+            loadFailureText = null
+        } catch (e: Exception) {
+            // 旧实现用 runCatching 吞掉异常后照样置 loaded=true，UI 会显示
+            // 一片「已就绪」但没有底图星的天空（2026-12-11 审查发现）。
+            // 不吞 Error（OOM/链接错误该崩就崩），只把可解析失败留痕。
+            loaded = false
+            loadFailureText = "${e.javaClass.simpleName}: ${e.message ?: "无详情"}"
         }
-        // 解析完成后才发布 ready；@Volatile 保证后台线程写入对 UI 可见。
-        loaded = true
         }
     }
 

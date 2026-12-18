@@ -785,8 +785,10 @@ class LimeSDRBackend:
             self._lib.LMS_StopStream(ctypes.byref(self._stream))   # LimeSuite.h:1177
             self._lib.LMS_DestroyStream(self._dev, ctypes.byref(self._stream))
             # LimeSuite.h:1159
-        except Exception:
-            pass
+        except Exception as e:
+            # 停止/销毁流失败仍会把句柄置 None（不再使用），但要留痕：
+            # 底层流没真正销毁时重连可能撞 USB 占用
+            logger.debug("LimeSDR 停止接收流失败（句柄放弃）: %s", e)
         self._stream = None
         self._rx_running = False
         return True

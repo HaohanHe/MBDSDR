@@ -16,6 +16,7 @@ open，实测语义就是 ACCESS(-3)）。
 假 backend 的 `connect()` 阻塞 21 s（> 20 s 看门狗），测试收尾用 Event 放行，
 不把线程留在进程里；不用真实硬件、不断言耗时曲线。
 """
+import logging
 import os
 import sys
 import threading
@@ -28,6 +29,8 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
 
 import pytest  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 #: 假 backend 的 connect 阻塞时长：必须**超过** 20 s 看门狗，才进得了「已超时
 #: 但线程还活着」这个窗口。取 21 s，留 1 s 余量给调度抖动。
@@ -63,7 +66,10 @@ def window(isolated_profile, qtapp):
     yield w
     try:
         w.close()
-    except Exception:  # noqa: BLE001 - 收尾失败不影响结论
+    except Exception as exc:  # noqa: BLE001 - 收尾失败不影响结论
+        _log.debug(
+            "模块级夹具收尾时关闭主窗口失败（不连真硬件，不影响竞态断言结论）: %s",
+            exc)
         pass
 
 

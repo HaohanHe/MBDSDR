@@ -38,7 +38,9 @@ class MobileHub:
         for ws in list(self.clients):
             try:
                 await ws.send(json.dumps(msg, ensure_ascii=False))
-            except Exception:
+            except Exception as exc:
+                # 单连接发送失败不拖垮广播：标记待清理，下一轮 unregister
+                log.debug("手机端广播失败，连接待清理: %s", exc)
                 dead.append(ws)
         for ws in dead:
             await self.unregister(ws)

@@ -23,9 +23,12 @@ SDR# (SDRSharp) 风格 UI/接收机（纯 numpy，无 C#/.NET 运行时）
 """
 from __future__ import annotations
 
+import logging
 from typing import Dict, List, Optional
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -214,6 +217,8 @@ def register_sdrsharp_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「设备枚举失败: 原因」（success=False），日志补同一份
+            logger.debug("sdrsharp_adapter 设备枚举失败: %s", e)
             return ToolResult(False, f"设备枚举失败: {e}")
 
     def _make_window(args):
@@ -232,6 +237,8 @@ def register_sdrsharp_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「窗函数生成失败: 原因」（success=False），日志补同一份
+            logger.debug("sdrsharp_adapter 窗函数生成失败: %s", e)
             return ToolResult(False, f"窗函数生成失败: {e}")
 
     def _spectrum_fft(args):
@@ -259,6 +266,8 @@ def register_sdrsharp_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「FFT 失败: 原因」（success=False），日志补同一份
+            logger.debug("sdrsharp_adapter FFT 失败: %s", e)
             return ToolResult(False, f"FFT 失败: {clean_exc(e)}")
 
     def _plugin_contract(args):
@@ -286,6 +295,8 @@ def register_sdrsharp_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「插件契约失败: 原因」（success=False），日志补同一份
+            logger.debug("sdrsharp_adapter 插件契约失败: %s", e)
             return ToolResult(False, f"插件契约失败: {e}")
 
     registry.register(

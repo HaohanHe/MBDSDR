@@ -11,8 +11,8 @@
     <string name="hud_planets">Visible planets: %1$s</string>
     <string name="hud_angular">True angular size: Sun %1$s · Moon %2$s%3$s</string>
     <string name="hud_angular_planets"> · Planets %1$s</string>
-    <string name="hud_angular_note">Planets are usually under one pixel; the chart draws a minimum dot plus glow.</string>
-    <string name="hud_site_example">Site: %1$s (%2$s) · demo preset, not your location\nLoad an observation bundle or pair with the desktop to switch to your real site</string>
+    <string name="hud_angular_note">Planets are usually under one pixel; the marker is a minimum dot plus glow, not a size exaggeration.</string>
+    <string name="hud_site_example">Site: %1$s (%2$s) · demo preset, not your location; bearings are not your window\nLoad an observation bundle or pair with the desktop to switch to your real site</string>
     <string name="hud_aim">Aim (%1$s) az %2$d° · el %3$d° → %4$s</string>
     <string name="hud_aim_hand">Hand</string>
     <string name="hud_aim_hud">HUD</string>

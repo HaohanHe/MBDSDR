@@ -86,7 +86,7 @@ void ElevationPlot::paintEvent(QPaintEvent*) {
     for (int el = 0; el <= 90; el += 30) {
         double y = pr.top() + (1.0 - el / 90.0) * pr.height();
         if (el != 0 && el != 90) {
-            QPen grid(tokens::rgbaA(tokens::kGraticuleAlpha), 1.0);
+            QPen grid{tokens::rgbaA(tokens::kGraticuleAlpha), 1.0};
             grid.setStyle(Qt::DashLine);
             p.setPen(grid);
             p.drawLine(QPointF(pr.left(), y), QPointF(pr.right(), y));
@@ -155,7 +155,7 @@ void ElevationPlot::paintEvent(QPaintEvent*) {
     int peak = peakIndex();
     if (peak >= 0) {
         QPointF q = pointAt(peak);
-        QPen dash(QColor(tokens::kWarning), 1.0);
+        QPen dash{QColor(tokens::kWarning), 1.0};
         dash.setStyle(Qt::DashLine);
         p.setPen(dash);
         p.drawLine(QPointF(q.x(), pr.bottom()), QPointF(q.x(), q.y()));

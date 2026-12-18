@@ -23,12 +23,15 @@ time_baseline.py — 可持续校正的后端时间基准
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
 from collections import deque
 from datetime import datetime, timezone
 from typing import Any, Callable, Deque, Dict, Optional
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "TimeBaseline",
@@ -123,6 +126,8 @@ class TimeBaseline:
         try:
             r = fn(server, timeout=float(timeout))
         except Exception as e:  # noqa: BLE001 - 网络异常也要信封化
+            # 查询异常不改基准，但要在日志里留下「哪台服务器、什么异常」
+            logger.debug("time_baseline NTP 查询异常 server=%s: %s", server, e)
             return {"ok": False, "source": "ntp", "server": server,
                     "error": f"NTP 查询异常: {e}", "status": self.status()}
         if not r.get("reachable"):
@@ -178,8 +183,9 @@ class TimeBaseline:
         while not self._stop.is_set():
             try:
                 self.sync_ntp(self._server, self._timeout_s)
-            except Exception:  # noqa: BLE001 - 后台线程绝不因单次失败退出
-                pass
+            except Exception as e:  # noqa: BLE001 - 后台线程绝不因单次失败退出
+                # 同步失败由 next 轮重试；留痕便于区分「一直没同步上」
+                logger.debug("后台时间基线同步失败（下一轮重试）: %s", e)
             interval = self._interval_s or 300.0
             self._stop.wait(interval)
 
@@ -297,6 +303,7 @@ def reset_time_baseline() -> None:
     if _baseline is not None:
         try:
             _baseline.stop()
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as e:  # noqa: BLE001
+            # 单例已丢弃：只影响旧线程能否优雅退出，留痕即可
+            logger.debug("重置时间基线时停止旧实例失败: %s", e)
     _baseline = None

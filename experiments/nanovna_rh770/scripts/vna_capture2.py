@@ -1,8 +1,10 @@
 """NanoVNA-H 裸串口稳健采集器 v2：硬超时 + 失败重发 + 端口重连。
 用法: python vna_capture2.py <标签> [平均次数=24]
 """
-import sys, time, json, os
+import sys, time, json, os, logging
 import serial
+
+logger = logging.getLogger(__name__)
 
 PORT = "COM11"
 BAUD = 115200
@@ -18,8 +20,9 @@ READ_HARD_TIMEOUT = 3.0   # 单次读 data 的硬墙（秒）
 def reopen(ser):
     try:
         ser.close()
-    except Exception:
-        pass
+    except Exception as exc:
+        # 旧句柄关不掉也照样重开（下面直接新建串口），原因留痕
+        logger.debug("vna_capture2.reopen 关闭旧串口失败: %s", exc)
     time.sleep(0.5)
     ser = serial.Serial(PORT, BAUD, timeout=0.05)
     time.sleep(0.3)
@@ -131,8 +134,9 @@ for (start, stop, pts) in SEGMENTS:
 
 try:
     ser.close()
-except Exception:
-    pass
+except Exception as exc:
+    # 扫描已结束，关不掉串口不影响结果落盘，原因留痕
+    logger.debug("vna_capture2 收尾关闭串口失败: %s", exc)
 os.makedirs(OUT_DIR, exist_ok=True)
 path = os.path.join(OUT_DIR, f"{LABEL}.json")
 with open(path, "w", encoding="utf-8") as f:

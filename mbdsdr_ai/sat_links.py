@@ -20,17 +20,22 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
+import math
 import os
 from typing import Any, Dict, List, Optional
 
 from . import sat_links_fetch, sat_profile
 from .net_policy import network_allowed
 
+logger = logging.getLogger(__name__)
+
 _DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 
 __all__ = [
     "list_link_sats", "load_sat_link", "load_sat_archive", "identify_by_freq",
-    "find_tuning_for", "find_tuning_options", "register_tool_registry",
+    "find_tuning_for", "find_tuning_options", "carrier_offset_hz",
+    "register_tool_registry",
     "machine_targets", "machine_status", "machine_status_text",
     "machine_entry_text", "machine_only_links", "refresh_machine_links",
     "start_machine_refresh", "ensure_machine_refresh",
@@ -426,6 +431,30 @@ def find_tuning_options(sat_name: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def carrier_offset_hz(link: Dict[str, Any]) -> Optional[float]:
+    """链路声明过的载波偏移（BFO，Hz）；没声明/非法值返回 None。
+
+    SSB（usb/lsb）上的 SSTV 图像不含载波，必须知道实际 BFO 才能还原基带；
+    这个值属于**某条链路**（转发器/多普勒零点），不是全局设置，所以只从
+    目录条目里读：``{"mode": "sstv", "demod": "usb", "carrier_offset_hz": -1234.5}``。
+
+    0 是合法值（载波正好在中心），照给；NaN/Inf/布尔/字符串一律 None——
+    拒绝比猜一个偏移更安全（猜错会解出一张"看起来很真"的错图）。
+    """
+    if not isinstance(link, dict):
+        return None
+    raw = link.get("carrier_offset_hz")
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(value):
+        return None
+    return value
+
+
 def find_tuning_for(sat_name: str) -> Optional[Dict[str, Any]]:
     """按 TLE 名找收听建议：返回 (条目, 第一条 downlink)。
 
@@ -435,6 +464,56 @@ def find_tuning_for(sat_name: str) -> Optional[Dict[str, Any]]:
     if not found:
         return None
     return {"entry": found["entry"], "downlink": found["downlinks"][0]}
+
+
+def tuning_advice(sat_name: str,
+                  link_mode: Optional[str] = None) -> Dict[str, Any]:
+    """「点星即听」该拧到哪：**多链路必须显式 link_mode**，不取第一条。
+
+    返回字段：
+    - ``found``：是否已选定唯一一条下行（true 才有 ``downlink``）；
+    - ``ambiguous``：多链路未选定（true）——此时 ``downlink`` 为 None，
+      ``downlink_options`` 列出全部候选，让调用方/模型自己选；
+    - ``unknown_link_mode``：给了 link_mode 但不在该星档案里；
+    - ``downlink_count`` / ``downlink_options``：候选条数与候选本身。
+
+    单链路的星直接给唯一一条（``ambiguous=False``）；查不到星给
+    ``found=False`` 且三项全空——如实空态，不猜频率。
+    """
+    found = find_tuning_options(sat_name)
+    if not found:
+        return {"found": False, "ambiguous": False, "unknown_link_mode": False,
+                "downlink": None, "downlink_count": 0,
+                "downlink_options": [], "note": f"链路目录里没有 {sat_name} 的下行频点"}
+    links = list(found["downlinks"])
+    entry = found["entry"]
+    base = {"entry": entry, "downlink_count": len(links),
+            "downlink_options": links}
+    if link_mode:
+        wanted = str(link_mode).strip().lower()
+        matches = [link for link in links if wanted in link_mode_aliases(link)]
+        if len(matches) == 1:
+            return dict(base, found=True, ambiguous=False,
+                        unknown_link_mode=False, downlink=matches[0], note="")
+        if not matches:
+            modes = sorted({str(link.get("mode") or "") for link in links} - {""})
+            return dict(base, found=False, ambiguous=False,
+                        unknown_link_mode=True, downlink=None,
+                        note=(f"该星没有 link_mode={wanted} 的下行；可选："
+                              + " / ".join(modes)))
+        # 同一 link_mode 命中多条（例如同模式两个频段）：仍然不替人挑。
+        return dict(base, found=False, ambiguous=True,
+                    unknown_link_mode=False, downlink=None,
+                    note=(f"link_mode={wanted} 命中 {len(matches)} 条，"
+                          "请再按频点确认"))
+    if len(links) == 1:
+        return dict(base, found=True, ambiguous=False,
+                    unknown_link_mode=False, downlink=links[0], note="")
+    modes = sorted({str(link.get("mode") or "") for link in links} - {""})
+    return dict(base, found=False, ambiguous=True,
+                unknown_link_mode=False, downlink=None,
+                note=(f"该星有 {len(links)} 条公开下行（{' / '.join(modes)}），"
+                      "必须用 link_mode 明确选一条；不默认取第一条"))
 
 
 # ------------------------------------------------- 机器数据源（W92，SatNOGS）
@@ -533,6 +612,9 @@ def register_tool_registry(registry) -> None:
         try:
             entry = load_sat_link(str(args.get("name", "")))
         except Exception as e:  # noqa: BLE001
+            # 取链路失败：正文已带原因，日志补同一份（区分「目录没有」与「读坏了」）
+            logger.debug("sat_links 取卫星链路失败 name=%r: %s",
+                         args.get("name"), clean_exc(e))
             return ToolResult(success=False, content=f"取卫星链路失败: {clean_exc(e)}")
         return ToolResult(
             success=True,
@@ -543,6 +625,8 @@ def register_tool_registry(registry) -> None:
         try:
             archive = load_sat_archive(str(args.get("name", "")))
         except Exception as e:  # noqa: BLE001
+            logger.debug("sat_links 取卫星档案失败 name=%r: %s",
+                         args.get("name"), clean_exc(e))
             return ToolResult(success=False, content=f"取卫星档案失败: {clean_exc(e)}")
         return ToolResult(
             success=True,
@@ -555,6 +639,8 @@ def register_tool_registry(registry) -> None:
             tol = float(args.get("tolerance_hz", 3000.0))
             hits = identify_by_freq(freq, tol)
         except Exception as e:  # noqa: BLE001
+            # 频率反查失败 ≠ 「这段频谱没有已知卫星」：后者是成功且 hits 为空的另一条路
+            logger.debug("sat_links 频率反查失败: %s", clean_exc(e))
             return ToolResult(success=False, content=f"频率反查失败: {clean_exc(e)}")
         if not hits:
             return ToolResult(
@@ -571,20 +657,16 @@ def register_tool_registry(registry) -> None:
 
     def _tuning(args):
         sat = str(args.get("norad_name", ""))
-        found = find_tuning_for(sat)
-        if found is None:
-            return ToolResult(
-                success=True,
-                content=(f"链路目录里没有 {sat} 的下行频点"
-                         "（如实空态：不猜频率）"),
-                data={"found": False})
-        entry, link = found["entry"], found["downlink"]
+        advice = tuning_advice(sat, args.get("link_mode"))
+        if not advice.get("found"):
+            return ToolResult(success=True, content=advice["note"], data=advice)
+        entry, link = advice["entry"], advice["downlink"]
         return ToolResult(
             success=True,
             content=(f"{entry['display_name']}：拧到 "
                      f"{link['freq_hz']/1e6:.4f} MHz（{link['mode']}）"
                      f"——{entry.get('culture', '')}"),
-            data={"found": True, "entry": entry, "downlink": link})
+            data=advice)
 
     registry.register(
         name="sat_link_list",
@@ -639,11 +721,14 @@ def register_tool_registry(registry) -> None:
         name="sat_link_tuning",
         description=(
             "按 TLE 星名取收听建议：norad_name 对齐轨道工具的卫星名，"
-            "返回第一条下行频点与星性注记。目录里没有就如实说没有，不猜。"
-            "副作用：纯只读。"),
+            "返回下行频点、体制与星性注记。多链路卫星（ISS/QO-100 等）必须给 "
+            "link_mode 明确选一条，否则如实返回候选与 ambiguous，不取第一条。"
+            "目录里没有就如实说没有，不猜。副作用：纯只读。"),
         parameters={
             "type": "object",
             "properties": {"norad_name": {"type": "string",
-                                          "description": "TLE 里的卫星名"}},
+                                          "description": "TLE 里的卫星名"},
+                           "link_mode": {"type": "string",
+                                         "description": "多链路必填：nfm/packet/sstv/apt/…"}},
             "required": ["norad_name"]},
         handler=_tuning, category="satellite")

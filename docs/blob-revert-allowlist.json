@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "note": "已定性的「写回旧 blob」事件。只登记 (path, source, undone, restore) 三哈希全匹配的精确三元组；每条必须写明为什么这次回退不是丢改动。扫描器把它打印成 ALLOWED（不是 REVERT），不影响退出码；条目在区间外未命中时打印 STALE_ALLOW，同样不改退出码（它是历史记录，不是白名单）。",
+  "entries": [
+    {
+      "path": "docs/limitations-register.md",
+      "source_commit": "912cc6a1d713631442d592977f9a61d2c0be2e3f",
+      "undone_commit": "b2d21c9c72951cc7495be26a3dfa13ca232a4b1e",
+      "restore_commit": "03d1fd482dc5e95ef8eac55e5f921a066722f1c8",
+      "recorded": "2026-12-12",
+      "reason": "两笔都是 §7.7 行号重定位，不是丢改动：b2d21c9c 把 `notify_time_jump` 的四元组 3006→3001（当时 rf_sky_view 里它确实在 3001）；随后 7c730620 在 `_compute_tune` 前插入 5 行，03d1fd48 按新 HEAD 把同一引用 3001→3006。文件因此回到与 912cc6a1 完全相同的字节，但内容相对当树是正确的（本笔之后 claims 154 可证实 / 0 红 / 0 黄）。判据只认三哈希全等，新的「刚修又被改回」仍会命中。"
+    }
+  ]
+}

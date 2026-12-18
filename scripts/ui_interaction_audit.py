@@ -693,7 +693,10 @@ def _probe(win, row, evidence, volatile_global=()) -> dict:
             from PySide6.QtWidgets import QMenu
             label = (w.title() if isinstance(w, QMenu)
                      else (w.windowTitle() or w.objectName() or cls))
-        except Exception:  # noqa: BLE001 - 取标题失败不影响「有窗口弹出」这个事实
+        except Exception as exc:  # noqa: BLE001 - 取标题失败不影响「有窗口弹出」这个事实
+            # 标题取不到就退回类名，仍算「确实弹了窗」；原始异常只做留痕
+            log.debug("ui_interaction_audit 取窗口标题失败（退回类名 %s）: %s",
+                      cls, exc)
             label = cls
         prefix = "菜单：" if cls == "QMenu" else ""
         text = f"{prefix}{label or cls}"

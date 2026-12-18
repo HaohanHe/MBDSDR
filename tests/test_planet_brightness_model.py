@@ -140,6 +140,11 @@ def _planet_intensity(v, mag, bortle=3):
     def render(planets):
         # patch 打在消费方实例上（类里是 staticmethod，实例属性直接遮蔽）
         v._planet_positions = lambda jd: planets
+        # 探针量的是**稳态**「有行星 vs 无行星」的像素差，不是标签淡入动画：
+        # 11afd1f4 给标签加了 150 ms 淡入，首帧 alpha≈0，而 WIN 取样窗按设计
+        # 罩住标签（见 WIN 注释）。不先清淡入态，同一颗天王星会从 1664 掉到
+        # ~880，让人误判成亮度模型回归。淡入本身另有 test_sky_label_fade.py 守。
+        rf_sky_view._label_fade_forget(v)
         img = v.grab().toImage()
         return _window_intensity(img, cx, cy)
 

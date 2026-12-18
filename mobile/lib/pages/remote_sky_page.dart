@@ -7,6 +7,7 @@ import 'package:mbdsdr_mobile/app/tokens.dart';
 import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/models/remote_sky.dart';
 import 'package:mbdsdr_mobile/services/device_gateway_client.dart';
+import 'package:mbdsdr_mobile/services/device_gateway_status_controller.dart';
 import 'package:mbdsdr_mobile/services/pass_alert_notifier.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
 import 'package:mbdsdr_mobile/widgets/desktop_hardware_status_line.dart';
@@ -223,31 +224,32 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   }
 
   /// 观测条件一行文本；还没取过且没失败时返回 null（不闪未知）。
+  ///
+  /// 取失败且**从没成功过**时也返回 null：那几项不是「测了但未知」，而是
+  /// 「根本没取到」——写成「云量 未知」等于把没取到冒充成一次缺测。
   String? _conditionsLine(AppLocalizations l10n) {
     final Map<String, dynamic>? data = _conditions;
-    if (data == null && !_conditionsFailed) return null;
+    if (data == null) return null;
     String cloud = '${l10n.remoteSkyCloud} ${l10n.settingsGatewayUnknown}';
     String sun = '—';
     String index = l10n.settingsGatewayUnknown;
-    if (data != null) {
-      final Object? weather = data['weather'];
-      if (weather is Map &&
-          weather['known'] == true &&
-          weather['cloud_cover_pct'] is num) {
-        cloud = l10n.settingsGatewayWeatherCloud(
-          (weather['cloud_cover_pct'] as num).toStringAsFixed(0),
-        );
-      }
-      final Object? sunBlock = data['sun'];
-      if (sunBlock is Map && sunBlock['alt_deg'] is num) {
-        sun = '${(sunBlock['alt_deg'] as num).toStringAsFixed(1)}°';
-      }
-      final Object? tonight = data['tonight'];
-      if (tonight is Map && tonight['index'] is Map) {
-        final Map<dynamic, dynamic> block = tonight['index'] as Map;
-        if (block['known'] == true && block['score'] is num) {
-          index = '${block['score']}';
-        }
+    final Object? weather = data['weather'];
+    if (weather is Map &&
+        weather['known'] == true &&
+        weather['cloud_cover_pct'] is num) {
+      cloud = l10n.settingsGatewayWeatherCloud(
+        (weather['cloud_cover_pct'] as num).toStringAsFixed(0),
+      );
+    }
+    final Object? sunBlock = data['sun'];
+    if (sunBlock is Map && sunBlock['alt_deg'] is num) {
+      sun = '${(sunBlock['alt_deg'] as num).toStringAsFixed(1)}°';
+    }
+    final Object? tonight = data['tonight'];
+    if (tonight is Map && tonight['index'] is Map) {
+      final Map<dynamic, dynamic> block = tonight['index'] as Map;
+      if (block['known'] == true && block['score'] is num) {
+        index = '${block['score']}';
       }
     }
     return '${l10n.remoteSkyConditions}: $cloud · '
@@ -337,35 +339,43 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     return '${l10n.remoteSkyProactive}: ${parts.join('；')}$stale';
   }
 
-  /// 解析 /passes 的第一条记录；缺字段/类型不符返回 null（不猜过境）。
+  /// 解析 `/passes` 里第一条**还没落地平线**的记录（容忍 60 s，与头显
+  /// `passTargets` 同口径）；已结束的过境跳过，缺字段/类型不符返回 null
+  /// （不猜过境，也不把刚结束的那条当成「下一过境」）。
   _NextPass? _parseNextPass() {
     final Object? rawList = _passes?['passes'];
     if (rawList is! List || rawList.isEmpty) return null;
-    final Object? rawFirst = rawList.first;
-    if (rawFirst is! Map) return null;
-    final Object? name = rawFirst['name'];
-    final Object? rise = rawFirst['rise_unix'];
-    final Object? set = rawFirst['set_unix'];
-    if (name is! String || rise is! num || set is! num) return null;
-    final Object? maxAlt = rawFirst['max_alt_deg'];
-    final Object? downlinkHz = rawFirst['downlink_hz'];
-    final Object? downlinkMode = rawFirst['downlink_mode'];
-    return _NextPass(
-      name: name,
-      riseUnix: rise.toDouble(),
-      setUnix: set.toDouble(),
-      maxAlt: maxAlt is num ? maxAlt.toDouble() : null,
-      downlinkHz:
-          downlinkHz is num &&
-              downlinkHz.isFinite &&
-              downlinkHz >= 1e5 &&
-              downlinkHz <= 1e11
-          ? downlinkHz.toDouble()
-          : null,
-      downlinkMode: downlinkMode is String && downlinkMode.trim().isNotEmpty
-          ? downlinkMode.trim()
-          : null,
-    );
+    final double now =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    for (final Object? entry in rawList) {
+      if (entry is! Map) continue;
+      final Object? name = entry['name'];
+      final Object? rise = entry['rise_unix'];
+      final Object? set = entry['set_unix'];
+      if (name is! String || rise is! num || set is! num) continue;
+      if (set.toDouble() < now - 60.0) continue;
+      final Object? maxAlt = entry['max_alt_deg'];
+      final Object? downlinkHz = entry['downlink_hz'];
+      final Object? downlinkMode = entry['downlink_mode'];
+      final Object? downlinkCount = entry['downlink_count'];
+      return _NextPass(
+        name: name,
+        riseUnix: rise.toDouble(),
+        setUnix: set.toDouble(),
+        maxAlt: maxAlt is num ? maxAlt.toDouble() : null,
+        downlinkHz: downlinkHz is num && downlinkHz.isFinite &&
+                downlinkHz >= 1e5 && downlinkHz <= 1e11
+            ? downlinkHz.toDouble()
+            : null,
+        downlinkMode: downlinkMode is String && downlinkMode.trim().isNotEmpty
+            ? downlinkMode.trim()
+            : null,
+        downlinkCount: downlinkCount is num && downlinkCount >= 0
+            ? downlinkCount.toInt()
+            : null,
+      );
+    }
+    return null;
   }
 
   /// 提醒正文：分钟数 + 目录下行频点/模式（缺测不拼）。
@@ -485,14 +495,30 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   String? _passesLine(AppLocalizations l10n) {
     final Map<String, dynamic>? data = _passes;
     if (data == null && !_passesFailed) return null;
-    final String prefix = l10n.remoteSkyNextPass;
-    if (data == null) return '$prefix：${l10n.remoteSkyPassesUnknown}';
+    final String basePrefix = l10n.remoteSkyNextPass;
+    if (data == null) {
+      // 一次都没取到：说「未取到」并说明会自动重试，不写「无过境数据」——
+      // 那句话读起来像「未来没有过境」，与失败是两回事。
+      return '$basePrefix: ${l10n.remoteSkyPassesNotFetched}';
+    }
     final Object? rawList = data['passes'];
     if (rawList is! List || rawList.isEmpty) {
-      return '$prefix：${l10n.remoteSkyNoPasses}';
+      // 「未来 24 小时」不该写死：回执给了 hours 就按它说，缺失才用默认文案。
+      final Object? hours = data['hours'];
+      if (hours is num && hours.isFinite && hours > 0) {
+        final String window = hours % 1 == 0
+            ? hours.toInt().toString()
+            : hours.toStringAsFixed(1);
+        return '$basePrefix: ${l10n.remoteSkyNoPassesWithin(window)}';
+      }
+      return '$basePrefix: ${l10n.remoteSkyNoPasses}';
     }
     final _NextPass? pass = _parseNextPass();
-    if (pass == null) return '$prefix：${l10n.remoteSkyPassesUnknown}';
+    if (pass == null) {
+      // 列表里有过境但都已落地平线：不能说「无过境数据」（数据在，只是过期），
+      // 也不能把刚结束的那条当「下一过境」。
+      return '$basePrefix: ${l10n.remoteSkyPassesAllEnded}';
+    }
     final DateTime riseLocal = DateTime.fromMillisecondsSinceEpoch(
       (pass.riseUnix * 1000).round(),
       isUtc: true,
@@ -500,9 +526,15 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     final String clock =
         '${riseLocal.hour.toString().padLeft(2, '0')}:'
         '${riseLocal.minute.toString().padLeft(2, '0')}';
-    final double now = DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final double now =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    // 正在过境就不能再叫「下一过境」：同一句前缀在两种状态下意思不同。
+    final bool inProgress = pass.riseUnix <= now && pass.setUnix > now;
+    final String prefix = inProgress
+        ? l10n.remoteSkyPassNow
+        : l10n.remoteSkyNextPass;
     final String timing;
-    if (pass.riseUnix <= now && pass.setUnix > now) {
+    if (inProgress) {
       timing = l10n.remoteSkyPassInProgress;
     } else {
       final int minutes = ((pass.riseUnix - now) / 60.0).ceil();
@@ -520,8 +552,18 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
       downlink = ' · ${l10n.remoteSkyPassDownlink(mhz)}';
       final String? mode = pass.downlinkMode;
       if (mode != null) downlink = '$downlink ${mode.toUpperCase()}';
+    } else {
+      // 有下行但网关没替我们选（多链路卫星）：不写成「缺测」，
+      // 否则会被读成这颗星没有可收的下行。
+      final int? count = pass.downlinkCount;
+      if (count != null && count > 1) {
+        downlink = ' · ${l10n.remoteSkyPassDownlinks(count)}';
+      }
     }
-    return '$prefix：${pass.name} $clock ($timing$alt$downlink)';
+    // TLE 龄：与头显/设置页同一口径；老网关没给就不写，不编年龄。
+    final String? ageText = formatTleAge(data['tle_age_hours'], l10n);
+    final String tle = ageText == null ? '' : ' · $ageText';
+    return '$prefix: ${pass.name} $clock ($timing$alt$downlink$tle)';
   }
 
   @override
@@ -671,6 +713,18 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
                       alignment: Alignment.centerLeft,
                       child: Text(
                         l10n.remoteSkyPassesOffline(_hms(_lastPassesOkLocal)),
+                        style: const TextStyle(color: AppTokens.warning),
+                      ),
+                    ),
+                  ),
+                if (_conditionsFailed && _conditions == null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppTokens.spacingL),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        l10n.remoteSkyConditionsNotFetched,
                         style: const TextStyle(color: AppTokens.warning),
                       ),
                     ),
@@ -952,6 +1006,7 @@ class _NextPass {
     required this.maxAlt,
     required this.downlinkHz,
     required this.downlinkMode,
+    required this.downlinkCount,
   });
 
   final String name;
@@ -960,4 +1015,7 @@ class _NextPass {
   final double? maxAlt;
   final double? downlinkHz;
   final String? downlinkMode;
+
+  /// 该星公开下行条数（老网关没给就 null）。多条时网关不替我们挑频点。
+  final int? downlinkCount;
 }

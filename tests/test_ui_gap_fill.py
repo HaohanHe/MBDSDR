@@ -14,6 +14,7 @@
 3. 时间机器的「与现在的差」按真实时间算、随输入实时更新；
 4. 「今夜」走注入的求解器，不写死钟点。
 """
+import logging
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -25,6 +26,8 @@ import pytest  # noqa: E402
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "desktop"))
+
+_log = logging.getLogger(__name__)
 
 
 @pytest.fixture(scope="module")
@@ -48,7 +51,8 @@ def win(isolated_profile, qapp):
     yield w
     try:
         w.set_app_mode("ide")
-    except Exception:
+    except Exception as exc:
+        _log.debug("收尾切回 ide 形态失败（下一步直接关窗，入口契约断言已完成）: %s", exc)
         pass
     w.close()
     from mbdsdr_ai.new_spacetime import get_time_engine

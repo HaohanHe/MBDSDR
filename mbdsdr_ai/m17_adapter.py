@@ -12,10 +12,13 @@ m17project/m17-radio (https://github.com/m17project) 仅作技术参考与致谢
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -435,6 +438,8 @@ def register_m17_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(out, ensure_ascii=False), data=out)
         except Exception as e:
+            # 结论已带「M17 CRC 失败: 原因」（success=False），日志补同一份
+            logger.debug("m17_adapter CRC 往返失败: %s", e)
             return ToolResult(False, f"M17 CRC 失败: {e}")
 
     def _conv_roundtrip(args):
@@ -463,6 +468,8 @@ def register_m17_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(out, ensure_ascii=False), data=out)
         except Exception as e:
+            # 结论已带「M17 卷积码往返失败: 原因」（success=False），日志补同一份
+            logger.debug("m17_adapter 卷积码往返失败: %s", e)
             return ToolResult(False, f"M17 卷积码往返失败: {e}")
 
     def _fsk_roundtrip(args):
@@ -502,6 +509,8 @@ def register_m17_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(out, ensure_ascii=False), data=out)
         except Exception as e:
+            # 结论已带「M17 4FSK 往返失败: 原因」（success=False），日志补同一份
+            logger.debug("m17_adapter 4FSK 往返失败: %s", e)
             return ToolResult(False, f"M17 4FSK 往返失败: {e}")
 
     def _lsf_build(args):
@@ -522,6 +531,8 @@ def register_m17_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(out, ensure_ascii=False), data=out)
         except Exception as e:
+            # 结论已带「M17 LSF 构造失败: 原因」（success=False），日志补同一份
+            logger.debug("m17_adapter LSF 构造失败: %s", e)
             return ToolResult(False, f"M17 LSF 构造失败: {e}")
 
     registry.register(

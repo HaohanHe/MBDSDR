@@ -760,6 +760,9 @@ def register_tool_registry(registry) -> None:
                 data=data,
             )
         except Exception as e:  # noqa: BLE001
+            # 增强链内部异常：照旧回失败信封（content 带原因），debug 记步骤名
+            logger.debug("sat_image_enhance 处理失败（%d 步）: %s",
+                         len(steps), e)
             return ToolResult(success=False, content=str(e),
                               tool_name="sat_image_enhance", error=str(e))
 

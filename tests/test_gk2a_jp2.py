@@ -14,6 +14,7 @@ GK-2A JPEG2000 真解码测试
 """
 
 import io
+import logging
 import os
 import sys
 import unittest
@@ -28,6 +29,8 @@ from mbdsdr_ai.gk2a_lrit import (  # noqa: E402
     build_gk2a_lrit_file,
     decode_jpeg2000,
 )
+
+_log = logging.getLogger(__name__)
 
 
 def _encode_jp2_lossless(arr: np.ndarray) -> bytes:
@@ -102,6 +105,7 @@ class TestDecodeJPEG2000Unit(unittest.TestCase):
         try:
             out = decode_jpeg2000(truncated)
         except Exception as e:  # pragma: no cover
+            _log.debug("截断 JP2 解码抛异常（用例期望不抛，交由断言判红）: %s", e)
             self.fail(f"截断 JP2 不应抛异常: {e!r}")
         self.assertIsNone(out)
 

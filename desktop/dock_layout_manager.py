@@ -75,8 +75,8 @@ class _SplitterResetFilter(QObject):
         if event.type() == QEvent.MouseButtonDblClick:
             try:
                 self._owner.reset_splitters()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("双击分隔条复位失败: %s", exc)
             return True
         return False
 
@@ -226,13 +226,15 @@ class DockLayoutManager:
         """所有可用布局名：内置（专注/分析/网格）在前 + 用户自定义在后。"""
         try:
             return self.store.list_presets()
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("布局清单读取失败，回落内置布局清单: %s", exc)
             return list(BUILTIN_LAYOUTS)
 
     def is_builtin(self, name: str) -> bool:
         try:
             return self.store.is_builtin(name)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("内置布局判定失败（%s），按名称回退: %s", name, exc)
             return name in BUILTIN_LAYOUTS
 
     def apply_preset(self, name: str) -> None:
@@ -267,18 +269,21 @@ class DockLayoutManager:
         # QMainWindow 停靠状态（QDockWidget 体系；新三栏布局下通常为空但无害）
         try:
             out["qmain_state"] = _qbyte_to_b64(self.mw.saveState())
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("主窗口停靠状态快照失败，记空状态: %s", exc)
             out["qmain_state"] = ""
         # 三栏主 splitter
         sp = getattr(self.mw, "_main_splitter", None)
         if isinstance(sp, QSplitter):
             try:
                 out["splitter_state"] = _qbyte_to_b64(sp.saveState())
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("三栏 splitter 状态快照失败，记空: %s", exc)
                 out["splitter_state"] = ""
             try:
                 out["splitter_sizes"] = [int(s) for s in sp.sizes()]
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("三栏尺寸读取失败，记空列表: %s", exc)
                 out["splitter_sizes"] = []
         else:
             out["splitter_state"] = ""
@@ -329,7 +334,8 @@ class DockLayoutManager:
             key = DockLayoutManager._tab_key(tab, i)
             try:
                 vis[key] = bool(tab.isTabVisible(i))
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("页签可见性读取失败（%s），按可见处理: %s", key, exc)
                 vis[key] = True
         return vis
 
@@ -342,8 +348,8 @@ class DockLayoutManager:
             ba = _b64_to_qbyte(data.get("qmain_state", ""))
             if not ba.isEmpty():
                 self.mw.restoreState(ba)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("停靠状态恢复失败，保持当前布局: %s", exc)
         # 三栏 splitter：优先 setSizes，回退 saveState
         sp = getattr(self.mw, "_main_splitter", None)
         if isinstance(sp, QSplitter):
@@ -351,15 +357,15 @@ class DockLayoutManager:
             if sizes and len(sizes) == sp.count():
                 try:
                     sp.setSizes([int(s) for s in sizes])
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("三栏尺寸恢复失败: %s", exc)
             else:
                 st = data.get("splitter_state", "")
                 if st:
                     try:
                         sp.restoreState(_b64_to_qbyte(st))
-                    except Exception:  # noqa: BLE001
-                        pass
+                    except Exception as exc:  # noqa: BLE001
+                        logger.debug("三栏状态恢复失败: %s", exc)
         # 左 / 右栏 Tab 顺序 + 当前索引 + 可见性
         self._restore_tab_order(self.left_tab,
                                data.get("left_tab_order", []),
@@ -457,8 +463,8 @@ class DockLayoutManager:
                     if k in vis_norm:
                         try:
                             tab.setTabVisible(i, bool(vis_norm[k]))
-                        except Exception:  # noqa: BLE001
-                            pass
+                        except Exception as exc:  # noqa: BLE001
+                            logger.debug("页签可见性恢复失败（%s）: %s", k, exc)
             if (isinstance(current_index, int)
                     and -1 <= current_index < tab.count()):
                 tab.setCurrentIndex(current_index)
@@ -494,15 +500,16 @@ class DockLayoutManager:
         """删除用户布局（内置不可删）。"""
         try:
             return self.store.delete_preset(name)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("删除用户布局 %s 失败: %s", name, exc)
             return False
 
     def reset_to_factory(self) -> None:
         """清除所有用户布局，回到首个内置。"""
         try:
             self.store.reset_to_factory()
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("清空用户布局失败，仍回到首个内置布局: %s", exc)
         self.apply_preset(BUILTIN_LAYOUTS[0])
 
     def _raise_center_tab(self, panel_id: str) -> None:
@@ -605,8 +612,8 @@ class DockLayoutManager:
         for dock in list(self.docks.values()):
             try:
                 dock.setContentsMargins(0, 0, 0, 0)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("浮动 Dock 边距设置失败（随窗口样式兜底）: %s", exc)
 
     def reset_splitters(self) -> None:
         """双击 handle：把内部频谱 FFT/瀑布 Splitter 复位到 token 默认比例。
@@ -618,8 +625,8 @@ class DockLayoutManager:
             spec = getattr(self.mw, "spectrum", None)
             if spec is not None and hasattr(spec, "reset_splitter"):
                 spec.reset_splitter()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("频谱分隔条复位失败，保持当前比例: %s", exc)
 
     def _attach_splitter_reset(self) -> None:
         """给主窗口内所有 QSplitter 的 handle 装双击复位过滤器。
@@ -633,8 +640,9 @@ class DockLayoutManager:
                     h = sp.handle(i)
                     if h is not None:
                         h.installEventFilter(self._reset_filter)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("分隔条复位过滤器安装失败，该 splitter 双击不复位: %s",
+                             exc)
 
     # ------------------------------------------------------------------
     # 状态持久化（QSettings + layout_store JSON）
@@ -719,7 +727,8 @@ class DockLayoutManager:
         active = None
         try:
             active = self.store.get_active()
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("活动布局读取失败，按「无活动」处理: %s", exc)
             active = None
         layouts = self.list_layouts()
         if active and active in layouts:
@@ -749,15 +758,17 @@ class DockLayoutManager:
         if state is not None:
             try:
                 self.mw.restoreState(state)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("启动恢复停靠状态失败，保持默认骨架: %s", exc)
         # 启动恢复：仅恢复带 data 的用户布局（页签顺序/比例/可见性）。
         # 内置布局不在启动时重跑旧的 strip-dock 构建逻辑（保留三栏默认骨架，
         # 由用户在下拉里手动选择时再走 apply_preset -> _preset_*）。
         data = None
         try:
             data = self.store.get_preset_data(self.current_preset)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("启动读取布局数据失败（%s），按无数据处理: %s",
+                         self.current_preset, exc)
             data = None
         if data:
             try:

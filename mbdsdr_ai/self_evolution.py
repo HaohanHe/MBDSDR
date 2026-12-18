@@ -27,6 +27,7 @@ AI 定义无线电的自进化核心，让模型能够改进自身。
 """
 
 
+import logging
 import os
 import sys
 import time
@@ -34,6 +35,8 @@ import subprocess
 
 from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional, Callable, Tuple
+
+logger = logging.getLogger(__name__)
 
 from .version_store import VersionStore, Version
 from .sandbox import Sandbox, SandboxResult
@@ -312,6 +315,10 @@ class SelfEvolutionEngine:
             syntax_ok = proc.returncode == 0
             syntax_out = (proc.stderr or proc.stdout or "")[:600]
         except Exception as e:
+            # py_compile 自己都跑不起来（解释器异常/超时）→ 按语法不通过，
+            # 原因写进 syntax_out 供上层展示，同时留痕
+            logger.debug("self_evolution py_compile 执行异常（按不通过处理）path=%s: %s",
+                         path, e)
             syntax_ok = False
             syntax_out = f"py_compile 异常: {type(e).__name__}: {e}"
 
@@ -336,9 +343,10 @@ class SelfEvolutionEngine:
                     "passed": proc.returncode == 0,
                     "output": (proc.stdout + proc.stderr)[:800],
                 }
-            except Exception:
-                # pytest 未安装/超时：落到 py_compile 结果
-                pass
+            except Exception as e:
+                # pytest 未安装/超时：落到 py_compile 结果，但必须留痕
+                # （否则「回归只做了静态检查」会被当成跑过测试）
+                logger.debug("自进化回归 pytest 执行失败，退静态检查: %s", e)
 
         return {
             "name": f"py_compile:{os.path.basename(path)}",
@@ -468,6 +476,8 @@ class SelfEvolutionEngine:
                 restored.append(rp)
                 self._disk_backups.pop(pid, None)
             except Exception as e:
+                # 真实文件回滚失败 → 立刻中止并如实报错（不假装回滚成功，也不继续删备份）
+                logger.debug("self_evolution 真实文件回滚失败 path=%s: %s", rp, e)
                 return False, f"真实文件 {rp} 回滚失败: {e}"
         # 2) 再回退版本库
         if version_id:

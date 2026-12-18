@@ -21,11 +21,14 @@ JS8Call (js8call/js8call, WSJT-X/FT8 衍生) 消息模式的 Python 实现。
 from __future__ import annotations
 
 import json
+import logging
 import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 # =====================================================================
@@ -219,6 +222,8 @@ def register_js8call_tools(registry) -> None:
                       "payload_bits": JS8_PAYLOAD_BITS},
             )
         except Exception as e:
+            # 结论已带「submodes 失败: 原因」（success=False），日志补同一份
+            logger.debug("js8call_adapter 子模式列举失败: %s", e)
             return ToolResult(False, f"submodes 失败: {e}")
 
     def _encode(args: Dict[str, Any]) -> ToolResult:
@@ -256,6 +261,8 @@ def register_js8call_tools(registry) -> None:
                       "tones": tones, "n_tones": len(tones)},
             )
         except Exception as e:
+            # 结论已带「JS8 编码失败: 原因」（success=False），日志补同一份
+            logger.debug("js8call_adapter JS8 编码失败: %s", e)
             return ToolResult(False, f"JS8 编码失败: {e}")
 
     def _decode(args: Dict[str, Any]) -> ToolResult:
@@ -268,6 +275,8 @@ def register_js8call_tools(registry) -> None:
                 data={"type": msg.type, "de": msg.de, "to": msg.to, "grid": msg.grid},
             )
         except Exception as e:
+            # 结论已带「JS8 解码失败: 原因」（success=False），日志补同一份
+            logger.debug("js8call_adapter JS8 解码失败: %s", e)
             return ToolResult(False, f"JS8 解码失败: {e}")
 
     registry.register(

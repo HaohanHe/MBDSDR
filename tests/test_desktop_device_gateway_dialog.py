@@ -119,6 +119,106 @@ def test_start_stop_and_code(qapp):
         dlg.close()
 
 
+def test_link_lines_show_sdr_and_gnss_from_status(qapp):
+    """「SDR 和 GNSS 时刻都插着」在桌面也要看得见：两条链路线常显且同源。
+
+    以前对话框只有「SDR 授权」与「频谱快照」，GNSS 连有没有定位都无处可查。
+    这两行必须读 `/status` 的同一份提供者，启停时跟着变。
+    """
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    def runtime():
+        return {
+            "sdr": {"connected": True, "device": "RTL-SDR", "data_age_s": 6},
+            "gnss": {"connected": True, "fix": True, "fix_age_s": 1.5,
+                     "satellites": 9, "antenna": "open",
+                     "time_source": "pps"},
+        }
+
+    dlg = DeviceGatewayDialog(_station(), port=0, hosts=["127.0.0.1"],
+                              registry=_registry(),
+                              runtime_sources_provider=runtime)
+    try:
+        assert dlg.link_sdr_label.text() == "SDR 链路：—"
+        assert dlg.link_gnss_label.text() == "GNSS 链路：—"
+        dlg.start_gateway()
+        sdr_line = dlg.link_sdr_label.text()
+        gnss_line = dlg.link_gnss_label.text()
+        assert "已连接" in sdr_line and "距上次数据 6 s" in sdr_line
+        assert "定位有效" in gnss_line
+        assert "天线开路（检查馈线与接头）" in gnss_line
+        assert "时基 GNSS-PPS" in gnss_line
+        dlg.stop_gateway()
+        assert dlg.link_sdr_label.text() == "SDR 链路：—"
+        assert dlg.link_gnss_label.text() == "GNSS 链路：—"
+    finally:
+        dlg.close()
+
+
+def test_link_lines_report_reader_failure_instead_of_stale_state(qapp):
+    """状态提供者抛错：两行都写清「未接入（原因）」，不显示上一帧冒充现在。"""
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    def broken():
+        raise RuntimeError("快照读不到")
+
+    dlg = DeviceGatewayDialog(_station(), port=0, hosts=["127.0.0.1"],
+                              registry=_registry(),
+                              runtime_sources_provider=broken)
+    try:
+        dlg.start_gateway()
+        assert "未接入" in dlg.link_sdr_label.text()
+        assert "RuntimeError" in dlg.link_sdr_label.text()
+        assert "未接入" in dlg.link_gnss_label.text()
+        assert "RuntimeError" in dlg.link_gnss_label.text()
+    finally:
+        dlg.stop_gateway()
+        dlg.close()
+
+
+def test_link_lines_show_why_not_connected(qapp):
+    """「未连接」要带原因：口开着没数据 vs 真的没连、重连为什么一直失败。
+
+    原因在库层与状态里都有（`gnss.port_error` / `sdr.reconnect.last_error`），
+    但用户只看得见这两行；对话框不转述，等于链路在最后一米断掉。
+    """
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    def runtime():
+        return {
+            "sdr": {
+                "connected": False,
+                "reconnect": {"enabled": True, "attempts": 3,
+                              "next_retry_in_s": 2,
+                              "last_error": "OSError: 设备被占用"},
+            },
+            "gnss": {
+                "connected": False,
+                "port_error": ("串口 COM6 已打开，但 5 s 内没有收到任何数据："
+                               "检查波特率/接线"),
+                "time_source": "system",
+            },
+        }
+
+    dlg = DeviceGatewayDialog(_station(), port=0, hosts=["127.0.0.1"],
+                              registry=_registry(),
+                              runtime_sources_provider=runtime)
+    try:
+        dlg.start_gateway()
+        sdr_line = dlg.link_sdr_label.text()
+        gnss_line = dlg.link_gnss_label.text()
+        assert "未连接" in sdr_line
+        assert "重连第 3 次" in sdr_line
+        assert "最近错误：OSError" in sdr_line
+        assert "未连接" in gnss_line
+        assert "串口 COM6 已打开" in gnss_line
+        # 先说结论再说原因：句子不能读成「口开着」= 好消息。
+        assert gnss_line.index("未连接") < gnss_line.index("串口 COM6 已打开")
+    finally:
+        dlg.stop_gateway()
+        dlg.close()
+
+
 def test_stop_failure_keeps_gateway_retryable_and_visible(qapp):
     """stop() 抛错时不能显示“已停止”并丢掉唯一句柄。"""
     from device_gateway_dialog import DeviceGatewayDialog
@@ -237,6 +337,39 @@ def test_sky_provider_reaches_running_gateway(qapp):
         dlg.close()
 
 
+def test_station_source_kind_never_fakes_gnss(qapp):
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    def dialog(provider):
+        return DeviceGatewayDialog(
+            _station(), port=0, hosts=["127.0.0.1"],
+            registry=_registry(), station_source_kind_provider=provider)
+
+    cases = [
+        (lambda: "gnss", "gnss"),
+        (lambda: " MANUAL ", "manual"),
+        (lambda: "preview", "none"),
+        (lambda: None, "none"),
+        (lambda: "config", "none"),
+    ]
+    for provider, expected in cases:
+        dlg = dialog(provider)
+        try:
+            assert dlg._station_source_kind() == expected
+        finally:
+            dlg.close()
+
+    def boom():
+        raise RuntimeError("读来源失败")
+
+    dlg = dialog(boom)
+    try:
+        # 读取失败也按 none：不能让头显把未知来源当成 GNSS。
+        assert dlg._station_source_kind() == "none"
+    finally:
+        dlg.close()
+
+
 def test_close_really_stops_listener(qapp):
     from device_gateway_dialog import DeviceGatewayDialog
 
@@ -307,8 +440,11 @@ def test_tle_file_enables_offline_passes(qapp, tmp_path):
         assert status == 200
         data = json.loads(raw)
         assert data["schema"] == "mbdsdr.sat-passes/1"
-        assert data["count"] == len(data["passes"])
-        assert data["count"] >= 1
+        # `count` 是窗口内总数，`returned` 才是这次带回的条数（截断上限 3）。
+        # 旧断言「count == len(passes)」在窗口里恰有 4 条过境时必红——那是把
+        # 截断当成了总数，属于测试自身的假设错误，不是信封错。
+        assert data["returned"] == len(data["passes"]) <= 3
+        assert data["count"] >= data["returned"] >= 1
         assert data["station"]["lat_deg"] == 45.0
 
         dlg.stop_gateway()
@@ -380,6 +516,9 @@ def test_main_window_wires_gateway_action(monkeypatch):
     def sky():
         return {"ok": True}
 
+    def source_kind():
+        return "gnss"
+
     stub = types.SimpleNamespace(
         _device_gateway_dialog=None,
         _device_station_triplet=station,
@@ -387,6 +526,7 @@ def test_main_window_wires_gateway_action(monkeypatch):
         _device_runtime_sources=runtime,
         _device_sky_view=sky,
         _device_sdr_busy=busy,
+        _device_station_source_kind=source_kind,
         _sdr_arbitration_lock=object())
     MainWindow._open_device_gateway(stub)
     MainWindow._open_device_gateway(stub)
@@ -399,6 +539,7 @@ def test_main_window_wires_gateway_action(monkeypatch):
     assert providers["runtime_sources_provider"] is runtime
     assert providers["sky_provider"] is sky
     assert providers["desktop_sdr_busy_provider"] is busy
+    assert providers["station_source_kind_provider"] is source_kind
     assert providers["sdr_arbitration_lock"] is stub._sdr_arbitration_lock
     assert stub._device_gateway_dialog.shown == 2
     assert shown == [stub._device_gateway_dialog] * 2
@@ -940,7 +1081,8 @@ def test_status_endpoint_from_dialog(qapp):
     }
     dlg = DeviceGatewayDialog(
         _station(), port=0, hosts=["127.0.0.1"], registry=_registry(),
-        runtime_sources_provider=lambda: snapshot)
+        runtime_sources_provider=lambda: snapshot,
+        station_source_kind_provider=lambda: "gnss")
     try:
         dlg.sdr_edit.setText("127.0.0.1:1234")
         dlg.start_gateway()
@@ -954,7 +1096,9 @@ def test_status_endpoint_from_dialog(qapp):
         assert data["schema"] == "mbdsdr.desktop-status/1"
         assert data["authority"] == "desktop"
         assert data["station"] == {
-            "lat_deg": 45.0, "lon_deg": 120.0, "alt_m": 10.0}
+            "lat_deg": 45.0, "lon_deg": 120.0, "alt_m": 10.0,
+            # 对话框把 GNSS 来源注入 /status，手机端据此不把手填读成定位。
+            "source_kind": "gnss"}
         assert data["sdr"]["rtl_tcp"] == {"host": "127.0.0.1", "port": 1234}
         assert data["sdr"]["lease_active"] is False
         assert data["sdr"]["connected"] is True
@@ -963,6 +1107,42 @@ def test_status_endpoint_from_dialog(qapp):
         assert "lat_deg" not in data["gnss"]
         assert "lon_deg" not in data["gnss"]
         assert data["missing"] == []
+    finally:
+        dlg.close()
+
+
+def test_station_source_kind_follows_runtime_changes(qapp):
+    """运行中换站址来源（GNSS/手填）：/panorama 与 /status 都要跟着变。"""
+    import json
+
+    from device_gateway_dialog import DeviceGatewayDialog
+
+    kind = {"value": "manual"}
+    dlg = DeviceGatewayDialog(
+        _station(), port=0, hosts=["127.0.0.1"], registry=_registry(),
+        station_source_kind_provider=lambda: kind["value"])
+    try:
+        dlg.start_gateway()
+        gw = dlg._gateway
+        paired = gw.registry.pair("111111", "手机", "handheld")
+        headers = {"Authorization": "Bearer " + paired["token"]}
+
+        status, raw, _ = gw.dispatch("GET", "/panorama", b"", headers)
+        assert status == 200, raw
+        assert json.loads(raw)["site"]["source_kind"] == "manual"
+
+        kind["value"] = "gnss"
+        status, raw, _ = gw.dispatch("GET", "/panorama", b"", headers)
+        assert status == 200, raw
+        assert json.loads(raw)["site"]["source_kind"] == "gnss"
+
+        status, raw, _ = gw.dispatch("GET", "/status", b"", headers)
+        assert status == 200, raw
+        assert json.loads(raw)["station"]["source_kind"] == "gnss"
+
+        kind["value"] = "preview"        # 示例站：客户端必须读成「来源未知」
+        status, raw, _ = gw.dispatch("GET", "/status", b"", headers)
+        assert json.loads(raw)["station"]["source_kind"] == "none"
     finally:
         dlg.close()
 

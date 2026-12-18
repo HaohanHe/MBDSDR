@@ -16,12 +16,18 @@ MBDSDR 桌面端共享常量
 import logging
 import math as _math
 
+#: 必须早于下方模块级 try：回退分支要用它记日志。
+logger = logging.getLogger(__name__)
+
 try:
     from mbdsdr_ai.sdr_backend import (  # noqa: F401
         DEFAULT_SAMPLE_RATE_HZ,
         format_sample_rate,
     )
-except Exception:  # noqa: BLE001 - mbdsdr_ai 不可用时的安全回退
+except Exception as exc:  # noqa: BLE001 - mbdsdr_ai 不可用时的安全回退
+    # 内核缺失只是桌面端独走（未装内核依赖）：采样率基准与格式化退回与内核
+    # 逐字一致的字面量/实现，界面口径不变，因此按默认继续。
+    logger.debug("mbdsdr_ai.sdr_backend 不可用，采样率基准退回字面量：%s", exc)
     # 与 mbdsdr_ai.sdr_backend 模块级 DEFAULT_SAMPLE_RATE_HZ 保持一致。
     DEFAULT_SAMPLE_RATE_HZ = 2_400_000
 
@@ -50,8 +56,6 @@ FREQ_MAX_HZ = 6.0e9
 #: 值。把默认值与未确认状态写进同一句，和状态栏空态「—」保持同一诚实口径。
 DEFAULT_SR_UNCONFIRMED = (
     f"{format_sample_rate(DEFAULT_SAMPLE_RATE_HZ)}（默认 · 未确认）")
-
-logger = logging.getLogger(__name__)
 
 
 def sample_rate_combo_items(device) -> list:

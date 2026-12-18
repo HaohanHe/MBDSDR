@@ -8,6 +8,10 @@ PySide6>=6.5.0
 numpy>=1.24.0
 scipy>=1.10.0          # 解调滤波/重采样，缺失会崩
 
+# 图像导出 / 在线数据（缺了会被启动自检报「可选依赖缺失」并禁用对应功能）
+Pillow>=9.0.0
+requests>=2.28.0
+
 # 卫星追踪 / GNSS
 sgp4>=2.22.0
 skyfield>=1.45.0
@@ -35,5 +39,6 @@ pyrtlsdr==0.2.93
 # 而 pyrtlsdr 的元数据没有声明它，Python 3.12+ 也不再默认安装 setuptools。
 # 缺它 → `import rtlsdr` 直接 ImportError，整个 RTL-SDR 功能面不可用。
 # 所以这是**运行期必需依赖**，不是 optional。
-setuptools>=68
+# 上界 <81：setuptools 81+ 不再随包提供 pkg_resources，装了新版仍会 import 失败。
+setuptools>=68,<81
 sounddevice>=0.4.6

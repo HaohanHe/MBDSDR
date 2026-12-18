@@ -10,6 +10,11 @@
 节名（源码 AST 解析，不 import Qt）；``config_schema.GROUP_ORDER`` 是 schema
 侧的数据分组，面板重排后两者不再等价，拿它验文案会假绿。
 
+再深一层（``设置 → X → Y``）的 Y 也必须落在该节**真实渲染的行标题**里
+（``config_schema.SettingItem(label=...)``，按 PANEL_SECTIONS 的键归属到节）。
+原来只核 X，Y 写错字也假绿；合写项（``观测地点纬度/经度``）按 ``/`` 拆开、
+每段各自在该节行标题里做子串核对，既容得下缩写又不放过错别字。
+
 只读 git 里的源码文本（默认 HEAD 快照，``--worktree`` 时读工作树），不启动
 Qt、不 import 桌面 UI。
 
@@ -357,6 +362,50 @@ def rendered_settings_sections() -> dict[str, tuple[str, ...]]:
 #: 导航路径的根词：只有以它开头的链才继续核对「设置」页的分组名。
 _NAV_ROOT = "设置"
 
+
+def rendered_setting_labels() -> dict[str, tuple[str, ...]]:
+    """设置页每个节下**真实渲染的行标题**：节名 → 行标题元组。
+
+    两个事实源各管一节：``settings_panel.PANEL_SECTIONS`` 决定「这个 key
+    归哪一节」，``config_schema.SettingItem(key=…, label=…)`` 决定「这个 key
+    在面板上显示成哪几个字」。都不手抄，AST 解析（不 import，不启动 Qt）。
+
+    ``label`` 允许是同一 key 的多个候选（schema 里可能重复定义过），按出现
+    顺序去重保留。解析失败返回空 dict——调用方据此把「核不了」当红，不假装绿。
+    """
+    text = _read_text("desktop/config_schema.py")
+    if text is None:
+        return {}
+    key_label: dict[str, str] = {}
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        kw = {k.arg: k.value for k in node.keywords if k.arg}
+        key_node, label_node = kw.get("key"), kw.get("label")
+        if (isinstance(key_node, ast.Constant) and isinstance(key_node.value, str)
+                and isinstance(label_node, ast.Constant)
+                and isinstance(label_node.value, str)):
+            key_label.setdefault(key_node.value, label_node.value)
+    out: dict[str, tuple[str, ...]] = {}
+    for group, keys in rendered_settings_sections().items():
+        labels: list[str] = []
+        for k in keys:
+            lbl = key_label.get(k)
+            if lbl and lbl not in labels:
+                labels.append(lbl)
+        if labels:
+            out[group] = tuple(labels)
+    return out
+
+
+def _item_parts(item: str) -> list[str]:
+    """合写项拆段：``观测地点纬度/经度`` → 两段各自核（容缩写、不容错别字）。"""
+    return [p.strip() for p in re.split(r"[/／]", item) if p.strip()]
+
 #: 归属其他开发线 / 本次禁改的文件：扫到的问题只报告、不进闸门判定。
 #: 键是仓库相对路径；值是「为什么不能改」。这不是静默白名单：``check_
 #: settings_nav_paths`` 会把它们单独返回，测试与 CLI 都必须显式打印。
@@ -364,8 +413,6 @@ _SCAN_DEFERRED = {
     "desktop/main_window.py":
         "归 G1 采样率线（本任务禁改），文案修正已登记 "
         "docs/pending-patches/2026-11-11-mainwindow-copy-A6-A7-A10.md",
-    "desktop/rf_sky_view.py":
-        "归 A03 第一批线，claim 未释放",
 }
 
 #: 段尾切分：箭头段里常混着散文（「点「选择目录…」」），只取紧贴箭头的那个词。
@@ -444,8 +491,11 @@ def scan_settings_nav_paths(literals=None) -> list[dict]:
     ``literals`` 可传 ``[(origin, lineno, text), ...]`` 注入反证文案；
     不传则扫生产源码。判据是**位置**：``→`` 链的第一段必须是「设置」，
     第二段才拿去核对设置页分组名——不是「文案里出现过某个分组词」。
+    链到第三段时（``设置 → 分组 → 项``），项名也必须在**该分组**的真实行标题
+    里；同一项在别的分组下有、在这一组下没有，同样是错的（会指出去哪一组）。
     """
     groups = rendered_settings_sections()
+    labels_by_group = rendered_setting_labels()
     if literals is None:
         literals = []
         for path in _arrow_files():
@@ -474,12 +524,30 @@ def scan_settings_nav_paths(literals=None) -> list[dict]:
                 if key in seen:
                     continue
                 seen.add(key)
+                item, item_ok, item_hint = "", True, ""
+                if len(chain) >= 3 and chain[2].strip():
+                    item = chain[2].strip()
+                    want = labels_by_group.get(group, ())
+                    bad = [p for p in _item_parts(item)
+                           if not any(p in lbl for lbl in want)]
+                    item_ok = not bad
+                    if not item_ok:
+                        others = [
+                            g for g, labels in labels_by_group.items()
+                            if g != group and all(
+                                any(p in lbl for lbl in labels)
+                                for p in _item_parts(item))]
+                        if others:
+                            item_hint = f"该项在「{others[0]}」下"
                 rows.append({
                     "origin": origin,
                     "line": line_no,
                     "chain": chain,
                     "group": group,
                     "ok": group in groups,
+                    "item": item,
+                    "item_ok": item_ok,
+                    "item_hint": item_hint,
                 })
     return rows
 
@@ -492,16 +560,25 @@ def check_settings_nav_paths(literals=None):
     rows      = 扫到的全部「设置 → …」路径（含通过项）。
     """
     groups = sorted(rendered_settings_sections())
+    labels_by_group = rendered_setting_labels()
     problems: list[str] = []
     deferred: list[str] = []
     rows = scan_settings_nav_paths(literals)
     for row in rows:
-        if row["ok"]:
-            continue
         where = f"{row['origin']}:{row['line']}"
         chain = " → ".join(row["chain"])
-        msg = (f"{where} 路径「{chain}」里的设置分组「{row['group']}」不存在；"
-               f"设置页现有分组：{' / '.join(groups)}")
+        msg = ""
+        if not row["ok"]:
+            msg = (f"{where} 路径「{chain}」里的设置分组「{row['group']}」不存在；"
+                   f"设置页现有分组：{' / '.join(groups)}")
+        elif not row["item_ok"]:
+            want = labels_by_group.get(row["group"], ())
+            hint = f"（{row['item_hint']}）" if row["item_hint"] else ""
+            msg = (f"{where} 路径「{chain}」里的设置项「{row['item']}」不在分组"
+                   f"「{row['group']}」下{hint}；该组现有项："
+                   f"{' / '.join(want) or '（解析不到行标题，按红处理）'}")
+        if not msg:
+            continue
         reason = _SCAN_DEFERRED.get(row["origin"])
         if reason:
             deferred.append(f"{msg}（未纳入闸门：{reason}）")

@@ -5,6 +5,7 @@
 - 日界线断开有独立用例；
 - 反证：单位/椭球/门限任一处改错，对应用例必须红。
 """
+import logging
 import math
 import unittest
 from datetime import datetime, timezone
@@ -22,6 +23,8 @@ from mbdsdr_ai.ground_track import (
 )
 from mbdsdr_ai.orbit import WGS72_A
 
+_log = logging.getLogger(__name__)
+
 # 仓库内离线 TLE（experiments/satellite_rx/data/iss.tle，历元 2026-297）
 ISS_TLE = (
     "1 25544U 98067A   26297.20915682  .00007800  00000+0  14938-3 0  9991",
@@ -33,6 +36,7 @@ try:
     from skyfield.api import EarthSatellite, load
     _HAS_SKYFIELD = True
 except Exception:                                    # pragma: no cover
+    _log.debug("skyfield 不可用，本文件的 SGP4 用例按 skip 处理")
     _HAS_SKYFIELD = False
 
 

@@ -17,10 +17,13 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Iterable, List, Optional, Sequence
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # CCSDS 字节级伪随机序列（SatDump randomization.cpp:4-36，逐字节照抄）
@@ -712,6 +715,8 @@ def register_tool_registry(registry) -> None:
                           "order": int(enc.order), "count": int(len(out))},
                 )
             except Exception as e:  # noqa: BLE001
+                # 参数/计算错误照旧回失败信封（content 带原因），debug 留工具名
+                logger.debug("FEC 工具 %s 失败: %s", name, e)
                 return ToolResult(
                     success=False,
                     content=f"参数/计算错误: {clean_exc(e)}",

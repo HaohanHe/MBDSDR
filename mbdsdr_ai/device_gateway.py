@@ -49,6 +49,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import logging
 import math
 import re
 import secrets
@@ -57,7 +58,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 from urllib.parse import parse_qs, urlparse
 
 from .headset_command import (
@@ -69,6 +70,9 @@ from .headset_command import (
 from .proactive_briefing import ProactiveBriefingEngine
 from .proactive_gateway import PROACTIVE_SCHEMA, build_proactive_payload
 from .serial_gnss import SerialGNSSReader
+from .tle_epoch import parse_tle_epoch
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "ROLES",
@@ -1623,6 +1627,7 @@ class DeviceGateway:
             try:
                 data = self._panorama_provider()
             except Exception as exc:  # noqa: BLE001 - 失败要可见
+                logger.warning("/panorama 数据提供者失败（返回 500）: %s", exc)
                 return 500, self._json({
                     "ok": False, "error": "panorama_failed",
                     "reason": f"{type(exc).__name__}: {exc}",
@@ -1645,6 +1650,7 @@ class DeviceGateway:
             try:
                 data = self._sky_provider()
             except Exception as exc:  # noqa: BLE001 - 失败要可见
+                logger.warning("/sky 数据提供者失败（返回 500）: %s", exc)
                 return 500, self._json({
                     "ok": False, "error": "sky_failed",
                     "reason": f"{type(exc).__name__}: {exc}",
@@ -1718,6 +1724,7 @@ class DeviceGateway:
             try:
                 data = self._passes_provider()
             except Exception as exc:  # noqa: BLE001 - 失败要可见
+                logger.warning("/passes 数据提供者失败（返回 500）: %s", exc)
                 return 500, self._json({
                     "ok": False, "error": "passes_failed",
                     "reason": f"{type(exc).__name__}: {exc}",
@@ -1740,6 +1747,7 @@ class DeviceGateway:
             try:
                 data = self._status_provider()
             except Exception as exc:  # noqa: BLE001 - 失败要可见
+                logger.warning("/status 数据提供者失败（返回 500）: %s", exc)
                 return 500, self._json({
                     "ok": False, "error": "status_failed",
                     "reason": f"{type(exc).__name__}: {exc}",
@@ -1774,6 +1782,7 @@ class DeviceGateway:
             try:
                 data = self._spectrum_provider()
             except Exception as exc:  # noqa: BLE001 - 失败要可见
+                logger.warning("/spectrum 数据提供者失败（返回 500）: %s", exc)
                 return 500, self._json({
                     "ok": False, "error": "spectrum_failed",
                     "reason": f"{type(exc).__name__}: {exc}",
@@ -1850,6 +1859,7 @@ class DeviceGateway:
                     try:
                         desktop_busy = bool(self._desktop_sdr_busy())
                     except Exception as exc:  # noqa: BLE001 - 状态未知就不授权
+                        logger.warning("无法确认桌面是否占用 SDR（不授权）: %s", exc)
                         return 503, self._json({
                             "ok": False, "error": "sdr_busy_unknown",
                             "reason": f"无法确认桌面是否占用 SDR：{type(exc).__name__}: {exc}",
@@ -1922,6 +1932,7 @@ class DeviceGateway:
                     try:
                         desktop_busy = bool(self._desktop_sdr_busy())
                     except Exception as exc:  # noqa: BLE001 - 状态未知就不授权
+                        logger.warning("无法确认桌面是否占用 SDR（v1 接口不授权）: %s", exc)
                         return 503, self._json({
                             "ok": False, "error": "sdr_busy_unknown",
                             "reason": f"无法确认桌面是否占用 SDR：{type(exc).__name__}: {exc}",
@@ -1945,7 +1956,8 @@ class DeviceGateway:
             return None
         try:
             host, port = self._rtl_tcp_provider()
-        except Exception:  # noqa: BLE001 - 配置失败按「未配置」处理
+        except Exception as e:  # noqa: BLE001 - 配置失败按「未配置」处理
+            logger.debug("rtl_tcp 地址提供者失败（按未配置处理）: %s", e)
             return None
         host_s = str(host or "").strip()
         try:
@@ -2073,8 +2085,19 @@ class DeviceGateway:
         return True
 
 
+#: `site.source_kind` 的合法三态；与观测包 `site.source` 同一口径。
+SITE_SOURCE_KINDS = ("gnss", "manual", "none")
+
+
+def _normalize_site_source_kind(kind: Optional[str]) -> str:
+    """把任意来源标签收敛成 gnss/manual/none，未知一律 none（不冒充 GNSS）。"""
+    value = (kind or "").strip().lower()
+    return value if value in SITE_SOURCE_KINDS else "none"
+
+
 def _panorama_now(lat: float, lon: float, alt_m: Optional[float],
-                  allow_live: bool, *, site_note: str) -> Dict[str, Any]:
+                  allow_live: bool, *, site_note: str,
+                  site_source: str = "none") -> Dict[str, Any]:
     """按给定站址构造一次全景（时钟/时基在这里统一处理）。"""
     from datetime import datetime, timezone
 
@@ -2086,7 +2109,9 @@ def _panorama_now(lat: float, lon: float, alt_m: Optional[float],
         engine.tick()
         jd = float(engine.now_jd())
         time_source = "time_engine"
-    except Exception:
+    except Exception as e:
+        # 时基不可用时按墙钟算（全景仍要能出），但必须留痕：墙钟=未校时口径。
+        logger.debug("时基引擎不可用，全景按墙钟时间计算: %s", e)
         jd = utc_to_jd(datetime.now(timezone.utc))
         time_source = "wall_clock"
     data = build_panorama(
@@ -2097,7 +2122,10 @@ def _panorama_now(lat: float, lon: float, alt_m: Optional[float],
     # `/panorama` 的设备客户端仍读 source/旧缺测名/visible；保留这些兼容
     # 字段，同时不退回旧实现（天气/空间天气/月光仍以 build_panorama 为准）。
     site = data.setdefault("site", {})
+    # source 保持旧语义（说明文字，兼容老客户端）；source_kind 是新客户端的
+    # 严格三态，HUD 只认这一个，不会把「桌面权威端」这类说明当成 GNSS。
     site["source"] = site_note
+    site["source_kind"] = _normalize_site_source_kind(site_source)
     missing = data.setdefault("missing", [])
     for legacy_key, modern_prefix in (
             ("cloud_cover", "weather.cloud_cover_pct"),
@@ -2168,16 +2196,34 @@ def build_serial_gnss_runtime(port: str, baudrate: int = 9600) -> Dict[str, Any]
     }
 
 
+def _resolve_site_source(source: Union[str, Callable[[], str]]) -> str:
+    """把「常量或现读提供者」收敛成严格三态。
+
+    提供者抛错一律按 ``none``：读不到来源时宁可让客户端写「来源未知」，
+    也不能把没证明的来源说成 GNSS。
+    """
+    if callable(source):
+        try:
+            return _normalize_site_source_kind(source())
+        except Exception as e:  # noqa: BLE001 - 来源读取失败必须可见但不得冒充
+            logger.debug("站址来源读取失败（按 none 上报）: %s", e)
+            return "none"
+    return _normalize_site_source_kind(source)
+
+
 def build_station_panorama_provider(
         station_provider: Callable[[], Tuple[Optional[float], Optional[float],
                                              Optional[float]]],
         *, allow_live: bool = False,
-        site_note: str = "设备网关（权威端）"
+        site_note: str = "设备网关（权威端）",
+        site_source: Union[str, Callable[[], str]] = "none",
 ) -> Callable[[], Dict[str, Any]]:
     """每次调用都重新取站址：桌面换站/GNSS fix 后立刻反映到 `/panorama`。
 
     ``station_provider`` 返回 ``(lat, lon, alt_m)``；缺经纬度即抛错（500 带原因），
-    不拿示例站或上一次的坐标顶替。
+    不拿示例站或上一次的坐标顶替。``site_source`` 是严格三态
+    （gnss/manual/none），可以是常量，也可以是**每次现读的提供者**——桌面
+    运行中换站址来源（GNSS/手填）时，来源标签不能停在网关启动那一刻。
     """
 
     def provider() -> Dict[str, Any]:
@@ -2185,14 +2231,18 @@ def build_station_panorama_provider(
         if la is None or lo is None:
             raise RuntimeError(
                 "权威端未配置站址：先设置观测位置（GNSS/手填）后再取全景")
-        return _panorama_now(la, lo, alt, allow_live, site_note=site_note)
+        return _panorama_now(
+            la, lo, alt, allow_live, site_note=site_note,
+            site_source=_resolve_site_source(site_source))
 
     return provider
 
 
 def build_default_panorama_provider(
         *, lat: Optional[float] = None, lon: Optional[float] = None,
-        allow_live: bool = False) -> Callable[[], Dict[str, Any]]:
+        allow_live: bool = False,
+        site_source: str = "none",
+) -> Callable[[], Dict[str, Any]]:
     """构造 `/panorama` 的默认 provider：复用 `build_panorama` 单一实现。
 
     站址优先用显式参数；没有则读 ``~/.mbdsdr/config.json`` 的地面站坐标。
@@ -2208,7 +2258,8 @@ def build_default_panorama_provider(
             la, lo = sw.default_station()
         return la, lo, None
 
-    return build_station_panorama_provider(station, allow_live=allow_live)
+    return build_station_panorama_provider(
+        station, allow_live=allow_live, site_source=site_source)
 
 
 def parse_tle_groups(text: str) -> List[List[str]]:
@@ -2240,23 +2291,76 @@ def parse_tle_groups(text: str) -> List[List[str]]:
     return groups
 
 
+def _link_line(link: Dict[str, Any]) -> str:
+    """一条下行链路的一行摘要（模式 + 频点）；频点缺测就只写模式。"""
+    mode = str(link.get("mode") or "").strip() or "?"
+    freq = link.get("freq_hz")
+    if isinstance(freq, (int, float)) and math.isfinite(float(freq)):
+        return f"{mode} {float(freq) / 1e6:.3f} MHz"
+    return mode
+
+
 def _pass_downlink(name: str) -> Dict[str, Any]:
-    """按卫星名查公开下行频点；查不到就三项 null，不猜最近频点。"""
+    """按卫星名查公开下行频点；**多下行不替用户选**。
+
+    `find_tuning_for` 是给老调用方的「取第一条」兼容壳；对多链路卫星
+    （ISS 话音/分组/SSTV、QO-100 窄带/宽带）它会把其中一条当成唯一答案，
+    下游据此预填频点、算多普勒，等于替用户拍板一条可能不对的链路。这里改用
+    `find_tuning_options`：
+
+    - 恰好 1 条 → 照旧给 `downlink_hz`/`downlink_mode`，`downlink_count=1`；
+    - 查不到或 0 条 → 三项 null、`downlink_count=0`，不猜最近频点；
+    - 多条 → 频点与模式都给 null、`downlink_count=N`，`downlink_note` 里列出
+      候选，让调用方去桌面显式选 `link_mode` 后再收听。
+
+    频点缺失/越界时同样是 null（不编一个能调的数字）。
+
+    另给 `downlink_options`：每条下行一项 `{mode, freq_hz}`（频点缺测为 null）。
+    单链路时只有一项，查不到时为空表。客户端要在没有唯一频点时把候选列出来，
+    光有 `downlink_count` 只能说「有几条」，说不出「是哪几条」。
+    """
+    count = 0
     try:
-        from .sat_links import find_tuning_for
-        found = find_tuning_for(name) or {}
-        link = found.get("downlink") or {}
-        freq = link.get("freq_hz")
-        if isinstance(freq, (int, float)) and math.isfinite(float(freq)) \
-                and 1e5 <= float(freq) <= 1e11:
+        from .sat_links import find_tuning_options
+        found = find_tuning_options(name) or {}
+        links = [l for l in (found.get("downlinks") or []) if isinstance(l, dict)]
+        count = len(links)
+
+        def _option(link: Dict[str, Any]) -> Dict[str, Any]:
+            freq = link.get("freq_hz")
+            usable = isinstance(freq, (int, float)) and math.isfinite(float(freq)) \
+                and 1e5 <= float(freq) <= 1e11
             return {
-                "downlink_hz": float(freq),
+                "mode": link.get("mode"),
+                "freq_hz": float(freq) if usable else None,
+            }
+
+        options = [_option(link) for link in links]
+        if count == 1:
+            link = links[0]
+            return {
+                "downlink_hz": options[0]["freq_hz"],
                 "downlink_mode": link.get("mode"),
                 "downlink_note": link.get("note"),
+                "downlink_count": 1,
+                "downlink_options": options,
+            }
+        if count > 1:
+            candidates = " / ".join(_link_line(link) for link in links)
+            return {
+                "downlink_hz": None,
+                "downlink_mode": None,
+                "downlink_note": (
+                    f"该星有 {count} 条公开下行（{candidates}），没有替你选定链路；"
+                    "请先在桌面明确 link_mode 再收听"),
+                "downlink_count": count,
+                "downlink_options": options,
             }
     except (ImportError, OSError, ValueError, TypeError, KeyError):
-        pass
-    return {"downlink_hz": None, "downlink_mode": None, "downlink_note": None}
+        count = 0
+    return {"downlink_hz": None, "downlink_mode": None,
+            "downlink_note": None, "downlink_count": count,
+            "downlink_options": []}
 
 
 def _pass_to_dict(p) -> Dict[str, Any]:
@@ -2308,11 +2412,20 @@ def _compute_passes_payload(
         groups, station, hours=hours_v, min_alt=min_alt_v,
         max_sats=max_sats)
     entries.sort(key=lambda item: item["pass"].rise_time.tt)
+    # count 报「窗口内一共有多少次过境」，returned 才是这次真正带回来的条数。
+    # 二者必须在截断**之前**分开算：拿截断后的长度当 count 会让
+    # 「过境 3 条」把后面那些过境吞掉（客户端据此以为今晚只有 3 次）。
+    total_count = len(entries)
     if max_items is not None and max_items > 0:
         entries = entries[:int(max_items)]
     passes = []
     for item in entries:
         row = _pass_to_dict(item["pass"])
+        # TLE 历元（来自这份 TLE 自己的第 1 行）：过境精度随历元变旧而下降，
+        # 头显要能说「这份 TLE 有多旧」。解析不出就写 null，绝不猜一个历元。
+        line1 = next((ln for ln in item["tle_lines"] if ln.startswith("1 ")), "")
+        epoch = parse_tle_epoch(line1)
+        row["tle_epoch_utc"] = epoch.isoformat() if epoch is not None else None
         # 连续指向的采样轨：与过境预报同一条 SGP4/站心变换；失败给空表，
         # 头显退回「只对 AOS」，不补点、不外推。
         # 按角步长自适应采样（而非固定 24 点）：过顶自动加密，低仰角稀疏；
@@ -2322,13 +2435,33 @@ def _compute_passes_payload(
                 item["tle_lines"], station, item["pass"],
                 max_step_deg=PASS_TRACK_MAX_STEP_DEG,
                 freq_hz=row.get("downlink_hz"), max_points=max_track_points)
-        except Exception:
+        except Exception as e:
+            # 单条过境取不到轨迹就留空数组（其余过境照常返回），但留痕区分
+            # 「没有轨迹」与「轨迹算炸了」。
+            logger.debug("过境轨迹采样失败（该条 track 置空）: %s", e)
             row["track"] = []
         passes.append(row)
     passes.sort(key=lambda item: item["rise_unix"])
-    total_count = len(passes)
     if max_items is not None and max_items > 0:
         passes = passes[:int(max_items)]
+    # 返回的这几条过境里**最旧**的历元（不是平均值）：只要有一条 TLE 很旧，
+    # 预报精度就按最旧那条算。全部解析不出就两个字段都给 null，不拿「现在」冒充。
+    known_epochs: List[datetime] = []
+    for row in passes:
+        raw_epoch = row.get("tle_epoch_utc")
+        if not raw_epoch:
+            continue
+        try:
+            known_epochs.append(datetime.fromisoformat(str(raw_epoch)))
+        except ValueError:
+            continue
+    oldest_epoch = min(known_epochs) if known_epochs else None
+    tle_age_hours: Optional[float] = None
+    if oldest_epoch is not None:
+        # 历元在未来（负龄）也原样给出：那是本机/网关时钟可疑的证据，不夹成 0。
+        tle_age_hours = round(
+            (datetime.now(timezone.utc) - oldest_epoch).total_seconds() / 3600.0,
+            3)
     return {
         "schema": PASSES_SCHEMA,
         "source": "sgp4",
@@ -2338,6 +2471,9 @@ def _compute_passes_payload(
         "min_alt_deg": min_alt_v,
         "station": {"lat_deg": float(lat), "lon_deg": float(lon),
                     "alt_m": float(alt_m)},
+        "tle_epoch_oldest_utc": (
+            oldest_epoch.isoformat() if oldest_epoch is not None else None),
+        "tle_age_hours": tle_age_hours,
         "passes": passes,
     }
 
@@ -2404,6 +2540,7 @@ def build_desktop_status_provider(
                                              Optional[float]]],
         *, sdr_status_provider: Optional[Callable[[], Dict[str, Any]]] = None,
         runtime_sources_provider: Optional[Callable[[], Dict[str, Any]]] = None,
+        site_source: Union[str, Callable[[], str]] = "none",
 ) -> Callable[[], Dict[str, Any]]:
     """`/status`：站址 + SDR/GNSS 实时状态 + 缺项。
 
@@ -2411,6 +2548,10 @@ def build_desktop_status_provider(
     提供桌面当前真实硬件快照。两者都有时实时字段覆盖配置字段，且不再返回
     ``dongle_probed``——``connected`` 才是连接事实。GNSS 只投影端口、定位、
     卫星/HDOP、天线与更新时间，绝不把经纬度/海拔带进状态信封。
+
+    ``site_source`` 与 ``/panorama`` 同一严格三态（gnss/manual/none），
+    写进 ``station.source_kind``；可传常量或每次现读的提供者——桌面运行中
+    换来源时，手机端不能还在看启动那一刻的标签。
     """
 
     def provider() -> Dict[str, Any]:
@@ -2421,6 +2562,8 @@ def build_desktop_status_provider(
         except Exception as exc:  # noqa: BLE001 - 状态失败要可见
             lat = lon = alt = None
             missing.append(f"station: {type(exc).__name__}: {exc}")
+            # 原因已进 missing（客户端可见）；服务端再留一条便于按时间对齐排障。
+            logger.debug("/status 站址读取失败: %s", exc)
         if lat is None or lon is None:
             if not missing:
                 missing.append("station")
@@ -2429,6 +2572,7 @@ def build_desktop_status_provider(
                 "lat_deg": float(lat),
                 "lon_deg": float(lon),
                 "alt_m": None if alt is None else float(alt),
+                "source_kind": _resolve_site_source(site_source),
             }
 
         configured_sdr = None
@@ -2436,6 +2580,8 @@ def build_desktop_status_provider(
             try:
                 raw = sdr_status_provider()
             except Exception as exc:  # noqa: BLE001
+                # 配置态 SDR 取不到：missing 里已有「sdr: 异常」证据行，日志补同一份
+                logger.debug("device_gateway 配置态 SDR 状态读取失败: %s", exc)
                 missing.append(f"sdr: {type(exc).__name__}: {exc}")
             else:
                 if raw is None:
@@ -2453,6 +2599,8 @@ def build_desktop_status_provider(
             try:
                 snapshot = runtime_sources_provider()
             except Exception as exc:  # noqa: BLE001
+                # 运行时快照整体取不到 → sdr.live 与 gnss 同时记缺失（不许猜成「没插」）
+                logger.debug("device_gateway 运行时快照读取失败（sdr.live/gnss 记缺失）: %s", exc)
                 missing.extend([
                     f"sdr.live: {type(exc).__name__}: {exc}",
                     f"gnss: {type(exc).__name__}: {exc}",
@@ -2471,7 +2619,7 @@ def build_desktop_status_provider(
                             for key in (
                                 "connected", "device", "stalled",
                                 "last_read_reason", "last_update_utc",
-                                "reconnect", "reason",
+                                "data_age_s", "reconnect", "reason",
                             )
                             if key in raw_sdr
                         }
@@ -2496,8 +2644,12 @@ def build_desktop_status_provider(
                             for key in (
                                 "connected", "port", "fix", "satellites",
                                 "hdop", "antenna", "last_update_utc",
+                                "fix_age_s",
                                 "time_source", "precision", "site_source",
                                 "reason",
+                                # 串口/重连原因：客户端据此把「未连接」细分成
+                                # 「口开着但没数据」。缺省不写（不猜）。
+                                "port_error",
                             )
                             if key in raw_gnss
                         }
@@ -2659,11 +2811,17 @@ def _main(argv: Optional[List[str]] = None) -> int:
         station_provider = gnss_runtime["station"]
         provider = build_station_panorama_provider(
             station_provider, allow_live=args.allow_live,
-            site_note=f"GNSS {args.gnss_port}")
+            site_note=f"GNSS {args.gnss_port}", site_source="gnss")
+        status_site_source = "gnss"
     else:
         station_provider = None
+        # 显式给了经纬度就是手填；只读配置文件时无法证明来源，保持 none。
+        status_site_source = (
+            "manual" if (args.lat is not None and args.lon is not None)
+            else "none")
         provider = build_default_panorama_provider(
-            lat=args.lat, lon=args.lon, allow_live=args.allow_live)
+            lat=args.lat, lon=args.lon, allow_live=args.allow_live,
+            site_source=status_site_source)
     passes_provider = None
     if args.tle_file:
         if station_provider is not None:
@@ -2724,6 +2882,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
         runtime_sources_provider=(
             None if gnss_runtime is None
             else gnss_runtime["runtime_sources_provider"]),
+        site_source=status_site_source,
     )
     try:
         gw = DeviceGateway(host=args.host, port=args.port,

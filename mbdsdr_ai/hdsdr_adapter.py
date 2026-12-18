@@ -16,9 +16,12 @@ HDSDR UI 上对应 "RF" 与 "IF" 两个增益滑块 + LNA/Mixer 档位。
 """
 from __future__ import annotations
 
+import logging
 from typing import Dict, List, Optional
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -113,6 +116,8 @@ def register_hdsdr_tools(registry) -> None:
             data = hdsdr_total_gain(lna, mixer, vga)
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「RF 增益计算失败: 原因」（success=False），日志补同一份
+            logger.debug("hdsdr_adapter RF 增益计算失败: %s", e)
             return ToolResult(False, f"RF 增益计算失败: {e}")
 
     def _bandwidth_preset(args):
@@ -122,6 +127,8 @@ def register_hdsdr_tools(registry) -> None:
             data["available_modes"] = list(HDSDR_MODES)
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「带宽预设失败: 原因」（success=False），日志补同一份
+            logger.debug("hdsdr_adapter 带宽预设失败: %s", e)
             return ToolResult(False, f"带宽预设失败: {e}")
 
     def _gain_table(args):
@@ -136,6 +143,8 @@ def register_hdsdr_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(data, ensure_ascii=False), data=data)
         except Exception as e:
+            # 结论已带「增益表失败: 原因」（success=False），日志补同一份
+            logger.debug("hdsdr_adapter 增益表失败: %s", e)
             return ToolResult(False, f"增益表失败: {e}")
 
     registry.register(

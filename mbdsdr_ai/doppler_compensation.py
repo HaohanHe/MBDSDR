@@ -432,7 +432,9 @@ def _source_state(src: Any) -> Dict[str, Any]:
     if hasattr(src, "reading"):
         try:
             return dict(src.reading() or {})
-        except Exception:
+        except Exception as exc:
+            # 读不出来 → 空表（等于「没有读数」），但必须留痕，别让空表被读成「没信号」
+            logger.debug("doppler_compensation 读取源读数失败（按空表处理）: %s", exc)
             return {}
     return _reading_from_state(getattr(src, "state", None))
 

@@ -14,13 +14,17 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import logging
 import os
 import pathlib
 import re
+import sys
 import threading
 import time
 
 import common
+
+logger = logging.getLogger(__name__)
 
 # 观测站是**参数**不是测量值。默认用中性示例站，不写任何真实或近似的
 # 站址：这个脚本会被拷到别人机器上跑，坐标必须是中性的。
@@ -344,6 +348,8 @@ def verify_evidence(path) -> list[str]:
         payload = json.loads((path / "passes.json").read_text(encoding="utf-8"))
         tle_txt = (path / "tle.txt").read_text(encoding="utf-8")
     except Exception as e:  # noqa: BLE001 - 坏快照如实报红
+        # 坏快照已作为 problems 返回（环判红），日志补原始异常便于定位是哪个文件坏了
+        logger.debug("R5 证据快照不可解析（%s）: %s: %s", path, type(e).__name__, e)
         return [f"快照不可解析：{type(e).__name__}: {e}"]
 
     iso = r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$"
@@ -546,7 +552,9 @@ def run(lat: float, lon: float, alt_m: float) -> dict:
                           ctx["findings"], ctx["checks"], res["status"])
     res["artifacts"] = list(res.get("artifacts") or []) + [str(path)]
     res.setdefault("metrics", {})["evidence_dir"] = str(path)
-    print(f"[R5] 证据快照：{path}")
+    # 证据目录写在 stderr：run_all 用 json.loads(stdout) 解析每环结果，
+    # stdout 多一行人类文案就会把整环判成「脚本未输出合法 JSON」（2026-12-14 实测）。
+    print(f"[R5] 证据快照：{path}", file=sys.stderr)
     return res
 
 
@@ -560,6 +568,10 @@ if __name__ == "__main__":
     if args.out:
         import os
         os.environ["MBDSDR_HW_ACCEPTANCE_DIR"] = args.out
+        # 证据快照默认钉进仓库 docs/hw-acceptance/evidence/<UTC>/（真机跑一次留档）；
+        # 但被 run_all --out 调用时产物根在 D 盘，证据也应跟着走，否则每跑一次
+        # 验收就在工作区堆一个未跟踪目录，把 claim/审计口径弄脏。
+        os.environ["MBDSDR_HW_EVIDENCE_DIR"] = args.out
     out = common.artifact_dir("r5_satellite_passes")
     res = common.guarded("R5", "卫星追踪与过境",
                          lambda: run(args.lat, args.lon, args.alt), device_required=False)

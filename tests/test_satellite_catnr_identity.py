@@ -221,14 +221,27 @@ class TestLiveCache:
                     "2 43010  99.0307 274.1912 0002437  56.2336 303.9071 14.19764186463312"),
         }
         monkeypatch.setattr(_orbit, "fetch_tle", lambda c: fake[c])
-        # 链路目录替身（find_tuning_for 在加载器函数内按模块名查找）
+
+        # 链路目录替身：加载器现在走 tuning_advice（多链路不取第一条），
+        # 再补 find_tuning_for 只是兼容壳。替身必须**可判别**——给一个
+        # 目录里绝不存在的特征频点，加载器若绕过 advisory 直接读内置表，
+        # 就会拿到 137.9 而不是这个值。
         import mbdsdr_ai.sat_links as _sl
         monkeypatch.setattr(_sl, "find_tuning_for", lambda _n: None)
+        monkeypatch.setattr(
+            _sl, "tuning_advice",
+            lambda _n, _mode=None: {
+                "found": True, "ambiguous": False, "unknown_link_mode": False,
+                "downlink": {"mode": "nfm", "freq_hz": 155_500_000},
+                "downlink_count": 1, "downlink_options": [], "note": ""})
+
         from rf_sky_view import _load_celestrak_tle_catalog
         cat = _load_celestrak_tle_catalog()
         by_name = {e["name"]: e for e in cat}
         assert by_name["METEOR M2"]["line1"].startswith("1 40069")
         assert by_name["FENGYUN 3D"]["line1"].startswith("1 43010")
+        # 替身生效的证据：展示频点走的是 advisory 的特征值。
+        assert by_name["METEOR M2"]["freq_mhz"] == pytest.approx(155.5)
 
 
 # ---------------------------------------------------------------------------

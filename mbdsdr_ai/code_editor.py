@@ -27,10 +27,13 @@ import time
 import shutil
 import subprocess
 import importlib
+import logging
 from functools import lru_cache
 from dataclasses import dataclass, field
 from typing import Dict, List, Any, Optional, Tuple
 from enum import Enum
+
+logger = logging.getLogger(__name__)
 
 
 class EditStatus(str, Enum):
@@ -90,7 +93,8 @@ def _git_version_available() -> bool:
             capture_output=True, text=True, timeout=5
         )
         return result.returncode == 0
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - git 不可用属环境事实
+        logger.debug("git --version 执行失败，按不可用处理: %s", e)
         return False
 
 
@@ -322,6 +326,7 @@ class CodeEditor:
                             results["failed"] += 1
                             results["success"] = False
                     except Exception as e:
+                        logger.debug("py_compile 执行失败(%s): %s", test_file, e)
                         results["tests"].append({
                             "file": test_file,
                             "type": "py_compile",
@@ -359,6 +364,7 @@ class CodeEditor:
                     results["failed"] += 1
                     results["success"] = False
             except Exception as e:
+                logger.debug("测试命令执行失败(%s): %s", test_command, e)
                 results["tests"].append({
                     "command": test_command,
                     "type": "custom",
@@ -388,6 +394,7 @@ class CodeEditor:
                 importlib.import_module(module_name)
                 return True, f"模块 {module_name} 已导入"
         except Exception as e:
+            logger.debug("热加载失败(%s): %s", module_name, e)
             return False, f"热加载失败: {type(e).__name__}: {str(e)}"
 
     def git_commit(
@@ -410,11 +417,22 @@ class CodeEditor:
             # git add
             if files:
                 add_files = [self._resolve_path(f) for f in files]
-                subprocess.run(["git", "add"] + add_files, cwd=self.project_root,
-                               capture_output=True, text=True, timeout=30)
+                add_result = subprocess.run(
+                    ["git", "add"] + add_files, cwd=self.project_root,
+                    capture_output=True, text=True, timeout=30)
             else:
-                subprocess.run(["git", "add", "-A"], cwd=self.project_root,
-                               capture_output=True, text=True, timeout=30)
+                add_result = subprocess.run(
+                    ["git", "add", "-A"], cwd=self.project_root,
+                    capture_output=True, text=True, timeout=30)
+
+            # add 失败（路径不存在/索引被锁/被忽略）时必须在这里停手：否则下面的
+            # `git commit` 会提交索引里**别处**已有的暂存并返回 0，于是点名要提交
+            # 的文件没进去，回执却写「已提交」——失败被当成了成功。
+            if add_result.returncode != 0:
+                detail = (add_result.stderr or add_result.stdout or "").strip()[:500]
+                logger.debug("git add 失败(rc=%s): %s", add_result.returncode, detail)
+                return False, (f"添加失败（git add 返回 {add_result.returncode}）: "
+                               f"{detail}")
 
             # git commit
             result = subprocess.run(
@@ -440,6 +458,7 @@ class CodeEditor:
                 return False, f"提交失败: {result.stderr[:500]}"
 
         except Exception as e:
+            logger.debug("Git 提交操作异常: %s", e)
             return False, f"Git 操作失败: {type(e).__name__}: {str(e)}"
 
     def git_status(self) -> Dict[str, Any]:
@@ -452,6 +471,13 @@ class CodeEditor:
                 ["git", "status", "--short"],
                 cwd=self.project_root, capture_output=True, text=True, timeout=10
             )
+            # 命令失败（非仓库/索引坏）时 stdout 是空的：再按空串往下拼，就会把
+            # 「读不到」说成「工作树干净」。读不到就报读不到。
+            if result.returncode != 0:
+                detail = (result.stderr or "").strip()[:500]
+                logger.debug("git status 失败(rc=%s): %s", result.returncode, detail)
+                return {"available": True,
+                        "error": f"git status 返回 {result.returncode}: {detail}"}
             files = [line.strip() for line in result.stdout.strip().split('\n') if line.strip()]
 
             # 获取当前分支
@@ -475,6 +501,7 @@ class CodeEditor:
                 "recent_commits": recent_commits,
             }
         except Exception as e:
+            logger.debug("读取 git 状态失败: %s", e)
             return {"available": True, "error": str(e)}
 
     def rollback(self, edit_id: str) -> Tuple[bool, str]:
@@ -496,6 +523,7 @@ class CodeEditor:
             record.status = EditStatus.ROLLED_BACK
             return True, f"已回滚到修改前: {record.file_path}"
         except Exception as e:
+            logger.debug("回滚失败(edit_id=%s): %s", edit_id, e)
             return False, f"回滚失败: {type(e).__name__}: {str(e)}"
 
     def list_edits(self, limit: int = 20) -> List[Dict[str, Any]]:

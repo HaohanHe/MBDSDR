@@ -23,10 +23,13 @@ MBDSDR - 天空动作执行总线（模型 → 界面，小范围真做）
 """
 from __future__ import annotations
 
+import logging
 import math
 import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 SKY_ACTIONS = ("tune", "track", "gimbal_follow", "receive", "look_at")
 
@@ -142,6 +145,9 @@ class SkyActionBus:
                 try:
                     res = self.executor(action) or {}
                 except Exception as e:  # noqa: BLE001 —— 执行失败诚实回执
+                    # 回执已带原因（对前端可见），debug 再补动作类型
+                    logger.debug("天空动作执行失败（%s）: %s",
+                                 action.get("action") or action.get("name"), e)
                     res = {"ok": False, "status": "ERROR",
                            "reason": f"{type(e).__name__}: {e}"}
             result = {"action": dict(action), **res}

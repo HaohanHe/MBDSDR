@@ -195,7 +195,10 @@ class MultiDeviceManager:
             hw = getattr(s.backend, "get_hw_time", None)
             try:
                 ts = float(hw()) if callable(hw) else time.time()
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                # 硬件时间戳读不到 → 退回墙钟（会损失同步精度，必须留痕）
+                logger.debug("device #%s 硬件时间戳不可用，退回墙钟: %s",
+                             s.index, exc)
                 ts = time.time()
             ts += s.time_offset_s
             out.append((iq, ts))

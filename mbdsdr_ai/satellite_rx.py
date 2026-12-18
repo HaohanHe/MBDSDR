@@ -16,9 +16,13 @@ import os
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+import logging
+
 import numpy as np
 
 from .tool_registry import ToolResult
+
+logger = logging.getLogger(__name__)
 
 C_LIGHT_KM_S = 299792.458
 
@@ -873,7 +877,10 @@ def _active_backend(manager: Any):
         return None
     try:
         backend = manager.get_active()
-    except Exception:  # noqa: BLE001 - 管理器未初始化时按无硬件处理
+    except Exception as e:  # noqa: BLE001 - 管理器未初始化时按无硬件处理
+        # 按「无硬件」处理是对的（不炸调用方），但要让日志能区分
+        # 「真的没插设备」与「管理器自己坏了」。
+        logger.debug("取活动 SDR 后端失败，按无硬件处理: %s", e)
         return None
     if backend is None or not getattr(getattr(backend, "status", None), "connected", False):
         return None
@@ -940,6 +947,8 @@ def _capture(backend: Any, plan: Dict[str, Any], duration_s: float,
             "recording": rec_paths, "warnings": warnings, "error": None,
         }
     except Exception as exc:  # noqa: BLE001 - 硬件边界错误如实返回
+        logger.warning("卫星接收采集失败（异常已进错误信封）: %s: %s",
+                       type(exc).__name__, exc)
         return {"iq": np.empty(0, dtype=np.complex64), "sample_rate_hz": None,
                 "tuning_hz": float(plan["tuning_hz"]), "recording": {},
                 "warnings": warnings, "error": f"{type(exc).__name__}: {exc}"}
@@ -947,8 +956,8 @@ def _capture(backend: Any, plan: Dict[str, Any], duration_s: float,
         if recorder is not None:
             try:
                 recorder.close()
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as e:  # noqa: BLE001
+                logger.debug("采集收尾关闭录制器失败: %s", e)
         for setter, value in (("set_frequency", old_freq),
                               ("set_sample_rate", old_sr)):
             if value is None:
@@ -1010,6 +1019,8 @@ def perform_reception(backend: Any, plan: Dict[str, Any], duration_s: float,
                     decode_res = {"apt_present": False,
                                   "reason": apt.get("reason", "no_apt")}
         except Exception as exc:  # noqa: BLE001 - 音频/解码是附加产物
+            logger.debug("卫星音频/解码附加产物失败（IQ 已采到）: %s: %s",
+                         type(exc).__name__, exc)
             decode_res = {"success": False, "error": f"{type(exc).__name__}: {exc}"}
 
     if decode and mode == "lrpt":
@@ -1029,6 +1040,8 @@ def perform_reception(backend: Any, plan: Dict[str, Any], duration_s: float,
                           else {"success": bool(tr.success), "message": tr.content})
             decode_res.setdefault("success", bool(tr.success))
         except Exception as exc:  # noqa: BLE001
+            logger.debug("LRPT 解码链失败（IQ 文件已保留）: %s: %s",
+                         type(exc).__name__, exc)
             decode_res = {"success": False, "error": f"{type(exc).__name__}: {exc}"}
 
     out["audio_path"] = audio_path
@@ -1398,6 +1411,8 @@ def register_satellite_rx_tools(registry: Any, manager: Any = None) -> None:
                                           content=f"指向失败: {point_note}",
                                           data={"plan": plan, "gimbal": r})
                 except Exception as exc:  # noqa: BLE001 - 云台是可选硬件
+                    logger.debug("云台指向失败（可选硬件）: %s: %s",
+                                 type(exc).__name__, exc)
                     point_note = f"云台不可用: {type(exc).__name__}: {exc}"
                     if action == "point":
                         return ToolResult(success=False, content=point_note,

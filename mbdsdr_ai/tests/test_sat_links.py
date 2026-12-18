@@ -282,6 +282,167 @@ def test_find_tuning_for_alias_and_spelling():
     assert SL.find_tuning_for("ISS(ZARYA)") is not None
 
 
+def test_tuning_advice_never_picks_the_first_of_many():
+    """点星即听：多链路必须显式 link_mode，未指定就返回候选 + ambiguous。"""
+    single = SL.tuning_advice("NOAA 19")
+    assert single["found"] is True and single["ambiguous"] is False
+    assert single["downlink"]["mode"] == "apt"
+    assert single["downlink_count"] == 1
+
+    iss = SL.tuning_advice("ISS (ZARYA)")
+    assert iss["found"] is False and iss["ambiguous"] is True
+    assert iss["downlink"] is None
+    assert iss["downlink_count"] == 3
+    assert "nfm" in iss["note"] and "sstv" in iss["note"]
+
+    chosen = SL.tuning_advice("ISS (ZARYA)", link_mode="sstv")
+    assert chosen["found"] is True and chosen["ambiguous"] is False
+    assert chosen["downlink"]["mode"] == "sstv"
+
+    bad_mode = SL.tuning_advice("NOAA 19", link_mode="sstv")
+    assert bad_mode["found"] is False and bad_mode["unknown_link_mode"] is True
+    assert "apt" in bad_mode["note"]
+
+    missing = SL.tuning_advice("NO SUCH SAT")
+    assert missing["found"] is False and missing["downlink_count"] == 0
+    assert missing["downlink_options"] == []
+
+
+def test_carrier_offset_only_from_declared_link():
+    """BFO 只认链路显式声明：没声明/非法值一律 None，绝不拿 0 顶上。"""
+    assert SL.carrier_offset_hz(
+        {"mode": "sstv", "demod": "usb", "carrier_offset_hz": -1234.5}
+    ) == -1234.5
+    # 0 是合法值（载波正好在中心）
+    assert SL.carrier_offset_hz({"carrier_offset_hz": 0}) == 0.0
+    assert SL.carrier_offset_hz({"mode": "sstv", "demod": "fm"}) is None
+    for bad in (float("nan"), float("inf"), True, "abc", [], {}):
+        assert SL.carrier_offset_hz({"carrier_offset_hz": bad}) is None, bad
+    assert SL.carrier_offset_hz(None) is None  # type: ignore[arg-type]
+
+
+def _scan_find_tuning_for_callers(root, bases=("mbdsdr_ai", "desktop")):
+    """扫 root 下 bases 目录，返回「业务代码调用 find_tuning_for」的命中清单。
+
+    允许两处：`mbdsdr_ai/sat_links.py` 里的 `def` 本身、`mbdsdr_ai/tests/`。
+    抽成函数是为了让护栏自己能被打反证（见下面 synthetic 用例）——
+    只扫真树、扫出空集也算绿，是无效护栏。
+    """
+    import pathlib
+    import re
+
+    root = pathlib.Path(root)
+    pattern = re.compile(r"find_tuning_for\s*\(")
+    violations = []
+    for base in bases:
+        for path in (root / base).rglob("*.py"):
+            rel = path.relative_to(root).as_posix()
+            if rel.startswith("mbdsdr_ai/tests/"):
+                continue
+            for lineno, line in enumerate(
+                    path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                code = line.split("#", 1)[0]
+                if not pattern.search(code):
+                    continue
+                if rel == "mbdsdr_ai/sat_links.py" and code.lstrip().startswith("def "):
+                    continue
+                violations.append(f"{rel}:{lineno}: {line.strip()}")
+    return violations
+
+
+def test_find_tuning_for_has_no_production_callers():
+    """架构护栏：业务代码不许再调 `find_tuning_for`（它是「取第一条」兼容壳）。
+
+    多链路的正确入口是 `tuning_advice`（未指定 link_mode 就返回候选 +
+    ambiguous）。新代码若又用 `find_tuning_for` 给用户/模型「该拧到哪」，
+    等于把「替人拍板」这条老病请回来——这里直接钉死。
+
+    允许：`sat_links.py` 里的定义本身；注释/文档行（不含调用括号）。
+    """
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[2]
+    violations = _scan_find_tuning_for_callers(root)
+    assert violations == [], (
+        "业务代码又在调 find_tuning_for（多链路会取第一条）：\n"
+        + "\n".join(violations))
+
+
+def test_guard_scanner_actually_catches_a_regression(tmp_path):
+    """护栏的反证：往合成树里放一处调用，扫描器必须咬到；定义行必须放行。"""
+    pkg = tmp_path / "mbdsdr_ai"
+    pkg.mkdir()
+    (pkg / "sat_links.py").write_text(
+        "def find_tuning_for(name):\n    return None\n", encoding="utf-8")
+    (pkg / "some_tool.py").write_text(
+        "from .sat_links import find_tuning_for\n"
+        "def tune(n):\n"
+        "    return find_tuning_for(n)  # 老毛病回来了\n",
+        encoding="utf-8")
+    (pkg / "tests").mkdir()
+    (pkg / "tests" / "test_x.py").write_text(
+        "find_tuning_for('ISS (ZARYA)')\n", encoding="utf-8")
+
+    hits = _scan_find_tuning_for_callers(tmp_path)
+    assert len(hits) == 1, hits
+    assert hits[0].startswith("mbdsdr_ai/some_tool.py:3:")
+
+
+def _scan_first_downlink_picks(root, bases=("mbdsdr_ai", "desktop")):
+    """扫「绕开 tuning_advice、直接取候选 [0]」的命中清单。
+
+    同一纪律的下层形态：不调 `find_tuning_for`，但拿
+    `find_tuning_options(...)["downlinks"][0]` 也一样是替人拍板。
+    只允许 `mbdsdr_ai/sat_links.py`（兼容壳内部那一处）。
+    """
+    import pathlib
+    import re
+
+    root = pathlib.Path(root)
+    pattern = re.compile(r"""(?:downlinks["']\s*[\]\)])\s*\[\s*0\s*\]""")
+    violations = []
+    for base in bases:
+        for path in (root / base).rglob("*.py"):
+            rel = path.relative_to(root).as_posix()
+            if rel.startswith("mbdsdr_ai/tests/") or rel == "mbdsdr_ai/sat_links.py":
+                continue
+            for lineno, line in enumerate(
+                    path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                if pattern.search(line.split("#", 1)[0]):
+                    violations.append(f"{rel}:{lineno}: {line.strip()}")
+    return violations
+
+
+def test_no_first_downlink_pick_outside_compat_shell():
+    """业务代码不许直接取 `downlinks[0]`：多链路的候选必须交给人/模型选。"""
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[2]
+    violations = _scan_first_downlink_picks(root)
+    assert violations == [], (
+        "业务代码在直接取第一条下行（多链路会替人拍板；改用 tuning_advice）：\n"
+        + "\n".join(violations))
+
+
+def test_first_downlink_guard_catches_both_spellings(tmp_path):
+    """反证：索引式与 get(...) 式两种写法都要被咬到；兼容壳文件放行。"""
+    pkg = tmp_path / "mbdsdr_ai"
+    pkg.mkdir()
+    (pkg / "sat_links.py").write_text(
+        'return found["downlinks"][0]\n', encoding="utf-8")
+    (pkg / "some_tool.py").write_text(
+        'a = found["downlinks"][0]\n'
+        'b = found.get("downlinks")[0]\n'
+        'c = "只写注释不算"\n',
+        encoding="utf-8")
+
+    hits = _scan_first_downlink_picks(tmp_path)
+    assert len(hits) == 2, hits
+    assert hits[0].startswith("mbdsdr_ai/some_tool.py:1:")
+    assert hits[1].startswith("mbdsdr_ai/some_tool.py:2:")
+
+
+
 def test_decoders_freq_table_derives_from_catalog():
     """decoders.SATELLITE_FREQUENCIES 皮进自目录：同值、键经 tle_aliases 桥接。"""
     from mbdsdr_ai.decoders import SATELLITE_FREQUENCIES
@@ -359,3 +520,67 @@ def test_tool_registry_smoke():
     assert tune.data["found"]
     no_tune = reg.call("sat_link_tuning", {"norad_name": "XYZ"})
     assert no_tune.data["found"] is False
+
+
+# ---------------------------------------------------------------------------
+# 诚实边界：BFO（SSB-SSTV 的载波偏移）宁缺勿猜
+# ---------------------------------------------------------------------------
+#: 目录里目前**没有任何一条链路**声明真实 BFO（spec §7「诚实边界」段）。
+#: 新增真实 BFO 时必须成对更新：①链路补 `bfo_source`（实测或公开的转发器
+#: 参数出处）②改 spec §7 那句「没有任何一条链路声明真实 BFO」③把这个常数
+#: 改成新的条数。漏改任一处，本文件与文档就会互相掰腕子。
+_EXPECTED_BFO_LINKS = 0
+
+
+def _catalog() -> dict:
+    data = json.loads((DATA_DIR / "sat_links.json").read_text("utf-8"))
+    return {k: v for k, v in data.items() if not k.startswith("_")}
+
+
+def test_every_satellite_and_downlink_declares_provenance():
+    """频点与方向必须可追溯：卫星级 source 非空、链路只含 downlink。"""
+    sats = _catalog()
+    assert len(sats) >= 5, f"目录只剩 {len(sats)} 颗星，疑似被误删"
+    bad_source, bad_links = [], []
+    for sid, sat in sats.items():
+        if not str(sat.get("source") or "").strip():
+            bad_source.append(sid)
+        links = sat.get("links") or []
+        if not links:
+            bad_links.append(f"{sid}（links 为空）")
+            continue
+        for i, ln in enumerate(links):
+            if not isinstance(ln, dict):
+                bad_links.append(f"{sid}[{i}] 不是对象")
+                continue
+            if ln.get("direction") != "downlink":
+                bad_links.append(f"{sid}[{i}] direction={ln.get('direction')!r}")
+            hz = ln.get("freq_hz")
+            if (not isinstance(hz, (int, float)) or isinstance(hz, bool)
+                    or hz < 1e7):
+                bad_links.append(f"{sid}[{i}] freq_hz={hz!r}")
+            if not str(ln.get("mode") or "").strip():
+                bad_links.append(f"{sid}[{i}] mode 为空")
+    assert not bad_source, "缺少 source 的卫星：" + ", ".join(bad_source)
+    assert not bad_links, ("链路不满足下行/频点/模式契约：\n  "
+                           + "\n  ".join(bad_links))
+
+
+def test_bfo_links_are_cited_and_count_is_documented():
+    """BFO 只许「有出处才填」；条数与 `_EXPECTED_BFO_LINKS` 成对更新。"""
+    sats = _catalog()
+    declared = [(sid, ln) for sid, sat in sats.items()
+                for ln in (sat.get("links") or [])
+                if isinstance(ln, dict) and "carrier_offset_hz" in ln]
+    uncited = [f"{sid}: carrier_offset_hz={ln['carrier_offset_hz']!r}"
+               for sid, ln in declared
+               if not str(ln.get("bfo_source") or "").strip()]
+    assert not uncited, (
+        "以下链路声明了 carrier_offset_hz 却没给 bfo_source，属于「猜 BFO」：\n  "
+        + "\n  ".join(uncited)
+        + "\n判据：SSB 图像不含载波，BFO 必须来自实测或公开的转发器参数；"
+          "没有出处就留空，让接收链如实降级为「仅录制」。")
+    assert len(declared) == _EXPECTED_BFO_LINKS, (
+        f"目录里声明 BFO 的链路数 {len(declared)} != 登记的 "
+        f"{_EXPECTED_BFO_LINKS}；新增真实 BFO 时请同时改 spec §7 那句"
+        "「没有任何一条链路声明真实 BFO」与这个常数。")

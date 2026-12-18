@@ -12,9 +12,12 @@ boatadio/op25 (https://github.com/boat-rt/op25) 仅作技术参考与致谢，�
 from __future__ import annotations
 
 import json
+import logging
 from typing import Dict, List, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -215,6 +218,8 @@ def register_op25_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(out, ensure_ascii=False), data=out)
         except Exception as e:
+            # 结论已带「NID 解码失败: 原因」（success=False），日志补同一份
+            logger.debug("op25_adapter NID 解码失败: %s", e)
             return ToolResult(False, f"NID 解码失败: {e}")
 
     def _nid_roundtrip(args):
@@ -233,6 +238,8 @@ def register_op25_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(out, ensure_ascii=False), data=out)
         except Exception as e:
+            # 结论已带「NID 往返失败: 原因」（success=False），日志补同一份
+            logger.debug("op25_adapter NID 往返失败: %s", e)
             return ToolResult(False, f"NID 往返失败: {e}")
 
     def _imbe_parse(args):
@@ -252,6 +259,8 @@ def register_op25_tools(registry) -> None:
             }
             return ToolResult(True, json.dumps(out, ensure_ascii=False), data=out)
         except Exception as e:
+            # 结论已带「IMBE 解析失败: 原因」（success=False），日志补同一份
+            logger.debug("op25_adapter IMBE 解析失败: %s", e)
             return ToolResult(False, f"IMBE 解析失败: {e}")
 
     def _phase2_info(args):
@@ -261,6 +270,8 @@ def register_op25_tools(registry) -> None:
             info["source"] = "P25 (TIA-102 public spec)"
             return ToolResult(True, json.dumps(info, ensure_ascii=False), data=info)
         except Exception as e:
+            # 结论已带「Phase2 信息失败: 原因」（success=False），日志补同一份
+            logger.debug("op25_adapter Phase2 信息失败: %s", e)
             return ToolResult(False, f"Phase2 信息失败: {e}")
 
     registry.register(

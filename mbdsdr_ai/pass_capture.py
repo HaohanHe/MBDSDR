@@ -12,6 +12,7 @@ QO-100 is geostationary and intentionally has no LEO pass session.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
@@ -21,10 +22,12 @@ from typing import Any, Callable, Dict, Optional
 
 import numpy as np
 
+logger = logging.getLogger(__name__)
+
 from . import orbit
 from .doppler_link import C_LIGHT_MPS
 from .recorder import AudioRecorder, IQRecorder
-from .sat_links import find_tuning_for
+from .sat_links import find_tuning_options
 
 PLANNED = "planned"
 PREPARING = "preparing"
@@ -130,16 +133,56 @@ def artifact_paths(satellite: str, output_dir: str, aos_unix: float,
             "image": stem + ".png", "report": stem + ".json"}
 
 
+def _link_label(index: int, link: Dict[str, Any]) -> str:
+    """候选链路的一行摘要：``[1] packet 145.825 MHz``。"""
+    mode = str(link.get("mode") or "").strip() or "?"
+    freq = link.get("freq_hz")
+    if isinstance(freq, (int, float)) and math.isfinite(float(freq)):
+        return f"[{index}] {mode} {float(freq) / 1e6:.3f} MHz"
+    return f"[{index}] {mode}"
+
+
+#: 捕获模式允许的目录链路模式。``raw`` 不做解调，任何链路都能录；
+#: apt/sstv/lrpt 是「这段信号就是这种业务」的断言，链路模式对不上就是名不符实
+#: （例如拿 AO-91 的 fm 话音链路去解 APT）；nfm 允许 fm（都是调频话音）。
+_LINK_MODES_FOR_CAPTURE = {
+    "apt": {"apt"},
+    "sstv": {"sstv"},
+    "lrpt": {"lrpt"},
+    "nfm": {"nfm", "fm"},
+    "raw": None,  # None = 不限
+}
+
+
+def _check_mode_link(mode: str, link: Dict[str, Any]) -> None:
+    """捕获模式与该链路声明模式必须相容，否则就是「录 A 解 B」。"""
+    allowed = _LINK_MODES_FOR_CAPTURE.get(str(mode).lower())
+    if allowed is None:
+        return
+    link_mode = str(link.get("mode") or "").strip().lower()
+    if not link_mode or link_mode in allowed:
+        return
+    raise CaptureError(
+        "mode_link_mismatch",
+        f"捕获模式 {mode} 需要链路模式 {'/'.join(sorted(allowed))}，"
+        f"但这条下行声明的是 {link_mode}；请换链路或改 mode",
+    )
+
+
 def plan_pass_capture(satellite: str, aos_unix: float, los_unix: float,
                       output_dir: str, mode: str = "apt",
                       sample_rate_hz: float = 2_400_000.0,
                       prepare_s: float = 30.0, post_s: float = 5.0,
                       gain_db: Optional[float] = None,
-                      link_index: int = 0) -> Dict[str, Any]:
+                      link_index: Optional[int] = None) -> Dict[str, Any]:
     """Build a pure capture plan; explicit AOS/LOS are required (no guessing).
 
     ``downlink_hz`` is looked up in sat_links.  LEO Doppler correction is
     applied by the executor; QO-100 is rejected because it is geostationary.
+
+    ``link_index`` 对**多下行卫星**是必填：目录里只有一条时默认用它，多条
+    （ISS 话音/分组/SSTV、QO-100 窄带/宽带）且没指定时抛 ``multiple_links``
+    并列出候选——整段录制都按这条频点走，默默取第一条等于替人赌一次。
     """
     mode = str(mode).lower()
     window = capture_window(aos_unix, los_unix, prepare_s, post_s)
@@ -148,18 +191,28 @@ def plan_pass_capture(satellite: str, aos_unix: float, los_unix: float,
         raise ValueError("采样率必须为正")
     if gain_db is not None:
         gain_db = _finite(gain_db, "gain_db")
-    found = find_tuning_for(str(satellite))
+    found = find_tuning_options(str(satellite))
     if found is None:
         raise CaptureError("unknown_satellite", f"链路目录没有 {satellite} 的下行")
-    links = [item for item in found["entry"]["links"]
-             if item.get("direction") == "downlink"]
+    links = list(found["downlinks"])
+    # GEO 是分类性拒绝：无论选哪条下行都没有 LEO 过境会话，先于链路选择说清楚。
+    if found["entry"]["_link_name"] == "qo_100":
+        raise CaptureError("geostationary_no_pass",
+                           "QO-100 是 GEO 常驻转发器，不使用 LEO AOS/LOS 多普勒会话；请用链路书签接收")
+    if link_index is None:
+        if len(links) != 1:
+            listing = " / ".join(
+                _link_label(i, item) for i, item in enumerate(links))
+            raise CaptureError(
+                "multiple_links",
+                f"该星有 {len(links)} 条公开下行（{listing}）；"
+                "请用 link_index 显式选择要收的那一条")
+        link_index = 0
     try:
         link = links[int(link_index)]
     except (IndexError, ValueError, TypeError) as exc:
         raise CaptureError("unknown_link", "所选下行链路不存在") from exc
-    if found["entry"]["_link_name"] == "qo_100":
-        raise CaptureError("geostationary_no_pass",
-                           "QO-100 是 GEO 常驻转发器，不使用 LEO AOS/LOS 多普勒会话；请用链路书签接收")
+    _check_mode_link(mode, link)
     artifacts = artifact_paths(str(satellite), output_dir, window["aos_unix"], mode)
     plan = dict(window, satellite=str(satellite), mode=mode,
                 sample_rate_hz=sample_rate, gain_db=gain_db,
@@ -168,6 +221,7 @@ def plan_pass_capture(satellite: str, aos_unix: float, los_unix: float,
                 doppler_hz=None, tuning_hz=float(link["freq_hz"]),
                 decode_status="pending", decode_reason="", errors=[])
     _validate_plan(plan)
+    _check_artifact_paths(plan)
     return plan
 
 
@@ -191,6 +245,45 @@ def _validate_plan(plan: Dict[str, Any]) -> None:
         path = plan.get("artifacts", {}).get(key)
         if not isinstance(path, str) or not os.path.isabs(path):
             raise CaptureError("invalid_plan", f"产物 {key} 必须为绝对路径")
+
+
+#: 产物后缀：与 `artifact_paths` 同源，手改 plan 也要落回这个名字。
+_ARTIFACT_SUFFIX = {
+    "iq_data": ".sigmf-data",
+    "iq_meta": ".sigmf-meta",
+    "audio": ".wav",
+    "image": ".png",
+    "report": ".json",
+}
+
+
+def _check_artifact_paths(plan: Dict[str, Any]) -> None:
+    """产物文件名必须与「卫星_时刻_模式」自洽，且都在 root 目录里。
+
+    plan 是 JSON，产物路径可以被人改：把两个 plan 的 `iq_data` 指到同一份文件，
+    后一个解码会借用前一个的录制并覆盖它的图；把 stem 改成别的星名，产物与
+    报告就对不上。这里按 `artifact_paths` 的同一规则重算，不一致就拒绝。
+    """
+    artifacts = plan.get("artifacts") or {}
+    root = artifacts.get("root")
+    if not isinstance(root, str) or not os.path.isabs(root):
+        raise CaptureError("invalid_plan", "产物 root 必须为绝对路径")
+    expected = artifact_paths(
+        str(plan.get("satellite") or ""), root,
+        float(plan["aos_unix"]), str(plan.get("mode") or ""))
+    stem = artifacts.get("stem")
+    if not isinstance(stem, str) or os.path.abspath(stem) != expected["stem"]:
+        raise CaptureError(
+            "artifact_path_mismatch",
+            f"产物的 stem 与「卫星_时刻_模式」不一致："
+            f"期望 {expected['stem']}，实际 {stem}")
+    for key, suffix in _ARTIFACT_SUFFIX.items():
+        actual = artifacts.get(key)
+        want = expected["stem"] + suffix
+        if not isinstance(actual, str) or os.path.abspath(actual) != want:
+            raise CaptureError(
+                "artifact_path_mismatch",
+                f"产物 {key} 必须落在本次会话目录（期望 {want}，实际 {actual}）")
 
 
 def _doppler_at(plan: Dict[str, Any], when: float, station: Dict[str, float],
@@ -235,24 +328,44 @@ def decode_capture(plan: Dict[str, Any], audio_path: Optional[str] = None
     APT currently needs the missing ``noaa_apt_demod`` stage to turn IQ into
     audio.  Supplying real audio uses the existing APT decoder; supplying none
     does not manufacture a cloud image.  SSTV reads a real WAV file.
+
+    解码结果一律带上 ``audio_source``：
+    - ``plan``：用的就是这份 plan 自己录的音频（最可信）；
+    - ``external``：外部指定了另一份音频（显式调用，但不属于本次录制）；
+    - ``none``：没给音频（跳过/降级）。
+    外部音频并不禁止（离线复算要用），但必须写出来，别让结果看起来像
+    「本次录制解出来的」。文件不存在时给 ``audio_missing`` 明确失败，
+    不抛异常、也不落到「没有同步」这种误导性原因上。
     """
     mode = plan["mode"]
     image = plan["artifacts"]["image"]
+    own_audio = plan["artifacts"].get("audio")
+    audio_source = "none"
+    if audio_path:
+        if not os.path.isfile(audio_path):
+            return {"decode_status": "failed",
+                    "decode_reason": f"audio_missing: {audio_path}",
+                    "image": None, "audio_source": "external"}
+        same = isinstance(own_audio, str) and \
+            os.path.abspath(own_audio) == os.path.abspath(audio_path)
+        audio_source = "plan" if same else "external"
     if mode == "sstv":
         from .sstv_decoder import decode_sstv
         if not audio_path:
-            return {"decode_status": "skipped", "decode_reason": "audio_required"}
+            return {"decode_status": "skipped", "decode_reason": "audio_required",
+                    "audio_source": audio_source}
         decoded = decode_sstv(audio_path, image)
         ok = bool(decoded.get("success"))
         return {"decode_status": "complete" if ok else "failed",
                 "decode_reason": "" if ok else str(decoded.get("error", "sstv_decode_failed")),
-                "decode": decoded, "image": image if ok else None}
+                "decode": decoded, "image": image if ok else None,
+                "audio_source": audio_source}
     if mode == "apt":
         from .noaa_apt_lite import decode_apt, save_apt_png
         if not audio_path:
             return {"decode_status": "skipped",
                     "decode_reason": "noaa_apt_demod_unavailable: 需要真实 APT 音频；IQ→FM 音频阶段尚未实现",
-                    "image": None}
+                    "image": None, "audio_source": audio_source}
         from scipy.io import wavfile
         rate, audio = wavfile.read(audio_path)
         if audio.ndim > 1:
@@ -267,9 +380,54 @@ def decode_capture(plan: Dict[str, Any], audio_path: Optional[str] = None
                 "decode_reason": "" if ok else str(decoded.get("reason", "no_apt_sync")),
                 "decode": {k: v for k, v in decoded.items()
                            if k not in ("image_a", "image_b")},
-                "image": paths.get("combo") if ok else None, "images": paths}
+                "image": paths.get("combo") if ok else None, "images": paths,
+                "audio_source": audio_source}
     return {"decode_status": "skipped",
-            "decode_reason": f"mode_{mode}_decoder_not_in_capture_slice", "image": None}
+            "decode_reason": f"mode_{mode}_decoder_not_in_capture_slice",
+            "image": None, "audio_source": audio_source}
+
+
+def _verify_plan_link(plan: Dict[str, Any]) -> None:
+    """手工 plan（``action=run`` 直接吃 JSON）也必须指到目录里真实存在的下行。
+
+    plan 带着卫星名与 ``downlink_hz``，执行器据此调谐并跑多普勒。plan 是
+    JSON，人手/模型都能改：频点若不在该星目录里（或改成了别的星的下行），
+    录下来的东西与报告里的名字对不上。这里按目录重查，宁可拒绝执行，
+    也不录一段「名字是 A、频点是 B」的数据。
+
+    容差 1 kHz：目录里是精确值，允许手工按 MHz 四位小数回填。
+    """
+    name = str(plan.get("satellite") or "")
+    found = find_tuning_options(name)
+    if found is None:
+        raise CaptureError("unknown_satellite", f"链路目录没有 {name} 的下行")
+    if found["entry"]["_link_name"] == "qo_100":
+        raise CaptureError("geostationary_no_pass",
+                           "QO-100 是 GEO 常驻转发器，不使用 LEO AOS/LOS 多普勒会话；请用链路书签接收")
+    links = list(found["downlinks"])
+    hz = float(plan.get("downlink_hz") or 0.0)
+    # 同一频点可能有多条链路（ISS 的 145.800 既是 nfm 也是 sstv）：频点对上
+    # 只是第一步，还要有一条与捕获模式相容——按模式挑，不按目录顺序挑。
+    matching = []
+    for item in links:
+        freq = item.get("freq_hz")
+        if isinstance(freq, (int, float)) and math.isfinite(float(freq)) \
+                and abs(float(freq) - hz) <= 1_000.0:
+            matching.append(item)
+    if matching:
+        last: Optional[CaptureError] = None
+        for item in matching:
+            try:
+                _check_mode_link(str(plan.get("mode") or ""), item)
+                return
+            except CaptureError as exc:
+                last = exc
+        raise last or CaptureError("mode_link_mismatch", "捕获模式与链路模式不相容")
+    listing = " / ".join(_link_label(i, item) for i, item in enumerate(links))
+    raise CaptureError(
+        "link_not_in_catalog",
+        f"计划频点 {hz / 1e6:.3f} MHz 不在 {name} 的目录下行里（{listing}）；"
+        "手工 plan 必须用目录里的频点")
 
 
 def run_pass_capture(plan: Dict[str, Any], manager: Any,
@@ -287,6 +445,10 @@ def run_pass_capture(plan: Dict[str, Any], manager: Any,
     The executor never auto-connects hardware and never emits fake IQ.
     """
     _validate_plan(plan)
+    # 身份（卫星/频点/模式）先判，产物路径最后判：手改 plan 时更可能导致
+    # 「卫星名不对」而不是「路径不对」，别让后者把前者的原因盖掉。
+    _verify_plan_link(plan)
+    _check_artifact_paths(plan)
     now = now or time.time
     sleep = sleep or time.sleep
     station = None if station is None else dict(station)
@@ -297,6 +459,15 @@ def run_pass_capture(plan: Dict[str, Any], manager: Any,
         "samples": 0, "recording_path": None, "audio_path": None,
         "image": None, "decode_status": "pending", "decode_reason": "",
         "errors": [],
+        # 复盘只读 report 就能重建「这次到底收了什么」：链路模式、计划频点、
+        # 采样率/增益、plan 的产物 stem，以及解码用的是哪份音频。
+        "schema": "mbdsdr.pass-capture/1",
+        "link_mode": (plan.get("link") or {}).get("mode"),
+        "link_freq_hz": plan["downlink_hz"],
+        "sample_rate_hz": plan.get("sample_rate_hz"),
+        "gain_db": plan.get("gain_db"),
+        "plan_stem": (plan.get("artifacts") or {}).get("stem"),
+        "audio_source": "none",
     }
 
     def fail(code: str, message: str) -> Dict[str, Any]:
@@ -422,6 +593,8 @@ def run_pass_capture(plan: Dict[str, Any], manager: Any,
     except CaptureError as exc:
         return fail(exc.code, str(exc))
     except Exception as exc:  # device/runtime failure: close real files below
+        # 失败已进 result["errors"]（面板可见），日志补同一份
+        logger.debug("pass_capture 采集中异常: %s", exc)
         result["errors"].append({"code": "capture_exception",
                                  "message": f"{type(exc).__name__}: {exc}"})
         result["success"] = False
@@ -430,6 +603,8 @@ def run_pass_capture(plan: Dict[str, Any], manager: Any,
             try:
                 meta = recorder.close()
             except Exception as exc:  # noqa: BLE001
+                # 录制器收尾失败不丢弃已录内容，但必须留痕（句柄没关会被算泄漏）
+                logger.debug("pass_capture 录制器 close 失败: %s", exc)
                 result["errors"].append({"code": "recorder_close_failed", "message": str(exc)})
                 meta = None
             result["iq_meta"] = meta
@@ -447,6 +622,8 @@ def run_pass_capture(plan: Dict[str, Any], manager: Any,
             backend.set_sample_rate(old["sample_rate_hz"])
             backend.set_frequency(old["frequency_hz"])
         except Exception as exc:  # noqa: BLE001
+            # 恢复调谐失败不许抹掉本次采集，但「下次打开报占用」的根因要留痕
+            logger.debug("pass_capture 恢复调谐失败: %s", exc)
             result["errors"].append({"code": "restore_failed", "message": str(exc)})
 
     if result["state"] == CANCELLED:

@@ -603,7 +603,8 @@ def _resolve_default_gain(gain_db: float, tuner_name: str) -> float:
     try:
         from ..rtlsdr_params import get_gain_table
         table = sorted(float(g) for g in get_gain_table(str(tuner_name or "")))
-    except Exception:  # noqa: BLE001 - 无表/未知调谐器就保持原值
+    except Exception as e:  # noqa: BLE001 - 无表/未知调谐器就保持原值
+        logger.debug("读取调谐器增益表失败，保持原值 %s: %s", value, e)
         return value
     if not table or any(abs(g) < 1e-9 for g in table):
         return value
@@ -907,8 +908,9 @@ class SDRController:
             if connection_generation != self._connection_generation:
                 try:
                     self._close_backend_tracked(opened, "迟到 SDR 句柄关闭失败")
-                except Exception:
-                    pass
+                except Exception as e:
+                    # 迟到句柄已由 tracked 入口保留；关闭再失败只留痕，不覆盖主流程结果。
+                    logger.debug("迟到 SDR 句柄关闭失败（已由 tracked 入口保留）: %s", e)
                 return False
         # 0 dB 是「未指定」：按调谐器离散表取中档（FC0012 → 7.1 dB），
         # 避免默认 -4 dB 把噪声底抬高十几 dB。
@@ -941,9 +943,9 @@ class SDRController:
         if failures:
             try:
                 self._close_backend_tracked(opened, "回滚关闭设备失败")
-            except Exception:
+            except Exception as e:
                 # 已由 tracked 入口保留唯一句柄，后续 connect 前重试。
-                pass
+                logger.debug("参数未生效后的回滚关闭失败（句柄留待重试）: %s", e)
             raise SDRUserError(
                 "设备已打开但初始参数未能生效：" + "；".join(failures),
                 suggestion=(
@@ -957,8 +959,8 @@ class SDRController:
                 # 不能重新安装为当前 backend，也不能触发自动重连。
                 try:
                     self._close_backend_tracked(opened, "迟到 SDR 句柄关闭失败")
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("迟到 SDR 句柄关闭失败（安装前代次已变）: %s", e)
                 return False
             self._backend = opened
             self._device_name = target.name
@@ -1087,7 +1089,8 @@ class SDRController:
                     continue
             try:
                 self._close_backend_tracked(backend, "重试关闭后端失败")
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 关不掉就继续留在待关闭表
+                logger.debug("重试关闭后端失败，仍记为未关闭: %s", e)
                 all_closed = False
         return all_closed
 
@@ -1509,9 +1512,11 @@ class SDRController:
             except TypeError:
                 try:
                     ok = bool(bstart())
-                except Exception:
+                except Exception as e:  # noqa: BLE001 - 后端启动失败退回本地泵
+                    logger.debug("后端 start_audio()（无参签名）失败: %s", e)
                     ok = False
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 换无参签名再试
+                logger.debug("后端 start_audio(mode) 失败，改试无参签名: %s", e)
                 ok = False
             if ok:
                 self._audio_running = True
@@ -1656,7 +1661,8 @@ class SDRController:
                 audio = np.real(iq.astype(np.complex128))
                 peak = float(np.max(np.abs(audio))) + 1e-9
                 audio = audio / peak * 0.5
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 单块解调失败不抛给音频泵
+            logger.debug("极简鉴频解调失败，本块返回空: %s", e)
             return np.empty(0, dtype=np.float32)
         # 抽稀到音频率
         ratio = max(1, int(round(fs / AUDIO_FS)))
@@ -1681,9 +1687,11 @@ class SDRController:
             except TypeError:
                 try:
                     a = bread(int(n))
-                except Exception:
+                except Exception as e:  # noqa: BLE001 - 退回极简鉴频
+                    logger.debug("后端 read_audio(n) 失败，回退极简鉴频: %s", e)
                     a = None
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - 换单参签名再试
+                logger.debug("后端 read_audio(n, mode) 失败，改试单参签名: %s", e)
                 a = None
             if a is not None and getattr(a, "size", 0):
                 return np.asarray(a, dtype=np.float32)
@@ -1718,6 +1726,7 @@ class SDRController:
                 "suggestions": list(res.suggestions),
             }
         except Exception as e:
+            logger.debug("调制识别不可用: %s", e)
             return {"error": "not_available", "technical_detail": str(e)}
 
     # ==================================================================
@@ -2042,7 +2051,8 @@ class SDRController:
                 from ..rds_lite import decode_rds  # type: ignore
 
                 return decode_rds
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 可选解码模块缺失按不可用上报
+            logger.debug("解码器模块导入失败(%s): %s", dt, e)
             return None
         return None
 
@@ -2359,6 +2369,7 @@ class SDRController:
                     out["accuracy_note"] = (f"{prior}；{extra}" if prior else extra)
                     out["time_precision_s"] = max(60, int(out.get("time_precision_s", 60)))
             except Exception as e:  # pragma: no cover
+                logger.debug("TLE 来源分析失败，按 unverified 上报: %s", e)
                 out["tle_provenance"] = {"trust": "unverified", "note": str(e)}
             # P11：同一 AOS 时刻三路径 az/el 对拍（过境/天空视图/多普勒），
             # 不一致必须报出，不许各算各的。
@@ -2373,6 +2384,7 @@ class SDRController:
                 if cons.get("checked") and not cons.get("consistent"):
                     out["consistency_warning"] = cons.get("warning", "")
             except Exception as e:  # pragma: no cover - 守卫失败要留痕
+                logger.debug("过境一致性对拍失败，按未检查上报: %s", e)
                 out["consistency"] = {"checked": False, "reason": str(e)}
             # P11：系统时钟跳变（NTP/用户改时间）告警，随过境结果一并返回
             try:
@@ -2382,10 +2394,12 @@ class SDRController:
                     st = get_clock_guard().status()
                     out["clock"] = st
                     out["clock_warning"] = st.get("warning", "")
-            except Exception:  # pragma: no cover
-                pass
+            except Exception as e:  # pragma: no cover
+                # 时钟守卫自身失败不影响过境计划本身；留痕后照常返回。
+                logger.debug("时钟守卫观测失败（过境计划不含 clock 段）: %s", e)
             return out
         except Exception as e:
+            logger.debug("卫星过境预测不可用: %s", e)
             return {"error": "not_available", "technical_detail": str(e)}
 
     def tune_satellite(self, norad: int) -> dict:
@@ -2441,6 +2455,7 @@ class SDRController:
                 "elevation_deg": float(res.get("elevation_deg", 0.0)),
             }
         except Exception as e:
+            logger.debug("卫星调谐不可用: %s", e)
             return {"error": "not_available", "technical_detail": str(e)}
 
     # ==================================================================
@@ -2608,7 +2623,8 @@ class SDRController:
                         "suggestion": rec.last_error
                         or f"无法打开 {path} 写入。",
                         "error_code": rec.error_code}
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - 录制器构造/打开失败如实上报
+            logger.debug("打开录制器失败: %s", e)
             return {"error": "not_available", "technical_detail": str(e)}
 
         fanout = _DecoderFanOutRing(DECODER_FANOUT_RING_SAMPLES)
@@ -2642,7 +2658,8 @@ class SDRController:
             try:
                 from ..runtime_sources import get_runtime_sources
                 self._recording_snapshot = get_runtime_sources().snapshot()
-            except Exception:  # noqa: BLE001 - 快照失败不阻止录制
+            except Exception as e:  # noqa: BLE001 - 快照失败不阻止录制
+                logger.debug("运行时快照失败，录制快照留空: %s", e)
                 self._recording_snapshot = None
             # 时间轴起点：频率/采样率/增益取「开始录制那一刻」的值，之后改了也不回写。
             # 统一用 make_event 生成 utc（微秒精度 + +00:00），与后续事件同格式——
@@ -2655,7 +2672,8 @@ class SDRController:
                 })
                 # 起点就是文件第 0 个样本；显式写出来，annotations 才有确定的锚点。
                 self._recording_start_event["samples"] = 0
-            except Exception:  # noqa: BLE001 - 时间轴是附带信息
+            except Exception as e:  # noqa: BLE001 - 时间轴是附带信息
+                logger.debug("录制起点事件生成失败，时间轴无起点: %s", e)
                 self._recording_start_event = None
             if self._recording_start_event is not None:
                 with self._recording_events_lock:
@@ -2796,7 +2814,8 @@ class SDRController:
                 logger.warning("写入 SigMF annotations 失败", exc_info=True)
             try:
                 meta = rec.close()
-            except Exception:  # pragma: no cover
+            except Exception as e:  # pragma: no cover - 收尾关闭失败仍要出读数
+                logger.debug("关闭录制器失败，meta 置空继续收尾: %s", e)
                 meta = None
         n = getattr(rec, "n_samples", 0) if rec is not None else 0
         # 墙钟对账：读成功但吞吐不足时没有 read_gap 事件，必须在这里发现。
@@ -2828,8 +2847,8 @@ class SDRController:
                 stop_event = make_event("record_stop", {"samples": int(n)})
                 stop_event["samples"] = int(n)
                 timeline.append(stop_event)
-            except Exception:  # noqa: BLE001 - 时间轴是附带信息
-                pass
+            except Exception as e:  # noqa: BLE001 - 时间轴是附带信息
+                logger.debug("录制时间轴补事件失败（不影响录音结果）: %s", e)
         result: Dict[str, Any] = {
             "recording": False, "samples": int(n), "meta_path": meta}
         if recording_error:
@@ -3012,6 +3031,7 @@ class SDRController:
             self._rc = RemoteControl(backend=_RCShim(self), port=int(port))
             self._rc.start()
         except Exception as e:
+            logger.debug("启动远程控制服务失败: %s", e)
             return {"error": "not_available", "technical_detail": str(e)}
         return {"running": True, "host": self._rc.host, "port": self._rc.port}
 
@@ -3034,6 +3054,7 @@ class SDRController:
             self._web = WebServer(port=int(port), backend=self)
             self._web.start()
         except Exception as e:
+            logger.debug("启动 Web 服务失败: %s", e)
             return {"error": "not_available", "technical_detail": str(e)}
         return {"running": True, "host": self._web.host, "port": self._web.port}
 
@@ -3092,6 +3113,7 @@ class SDRController:
             self._get_anr().learn_noise(np.asarray(audio, dtype=np.float64))
             return {"learned": True, "samples": int(audio.size)}
         except Exception as e:
+            logger.debug("ANR 噪声底学习失败: %s", e)
             return {"error": "not_available", "technical_detail": str(e),
                     "suggestion": "检查 ANR 模块依赖是否可用（numpy），"
                                   "或先确认音频正在输出。"}

@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -28,12 +29,15 @@ from mbdsdr_ai.time_basis import (  # noqa: E402
     validate_pass_window,
 )
 
+_log = logging.getLogger(__name__)
+
 UTC = timezone.utc
 BASE_L1 = "1 25544U 98067A   26250.50000000  .00000050  00000-0  10000-3 0  9996"
 
 try:
     NY = ZoneInfo("America/New_York")
-except Exception:  # 缺 tzdata 的环境跳过 DST 用例
+except Exception as exc:  # 缺 tzdata 的环境跳过 DST 用例
+    _log.debug("缺 tzdata 的 America/New_York，DST 用例按跳过处理: %s", exc)
     NY = None
 
 

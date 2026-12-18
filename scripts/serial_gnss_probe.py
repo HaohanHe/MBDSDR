@@ -26,6 +26,9 @@ import os
 import sys
 import time
 import argparse
+import logging
+
+logger = logging.getLogger(__name__)
 
 # 允许从仓库根直接运行。
 # 旧写法 __file__.rsplit("/", 2)[0] 在 Windows（反斜杠路径）上切不出来，
@@ -109,8 +112,9 @@ def cmd_baudscan(port: str, read_window: float = 1.5) -> int:
             if ser is not None:
                 try:
                     ser.close()
-                except Exception:
-                    pass
+                except Exception as e:
+                    # 串口没关掉会让下一个波特率/下一轮扫描拿不到口，必须留痕
+                    logger.debug("serial_gnss_probe 关闭 %s@%d 失败: %s", port, baud, e)
     if found:
         print(f"[完成] 可用波特率: {found}")
     else:

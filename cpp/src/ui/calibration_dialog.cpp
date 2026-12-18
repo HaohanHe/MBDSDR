@@ -119,7 +119,7 @@ protected:
             if (i == 0) path.moveTo(x, y);
             else path.lineTo(x, y);
         }
-        QPen tracePen(tokens::rgbaA(0.55, 236, 234, 230));
+        QPen tracePen{tokens::rgbaA(0.55, 236, 234, 230)};
         tracePen.setWidthF(1.1);
         p.setPen(tracePen);
         p.drawPath(path);
@@ -127,7 +127,7 @@ protected:
         // Locked peak marker in kAccent (instrument blue = signal semantics).
         if (preview_.peakFractionalBin >= -n / 2.0) {
             const double px = xOf(preview_.peakFractionalBin, n);
-            QPen peakPen(QColor(QString::fromUtf8(tokens::kAccent)));
+            QPen peakPen{QColor(QString::fromUtf8(tokens::kAccent))};
             peakPen.setWidthF(1.4);
             peakPen.setStyle(Qt::DashLine);
             p.setPen(peakPen);

@@ -1396,7 +1396,8 @@ class SettingsPanel(QWidget):
         try:
             from themes import font_scale_note
             note = font_scale_note()
-        except Exception:
+        except Exception as exc:
+            logger.debug("字号提示助手不可用，提示按空处理: %s", exc)
             note = ""
         label.setText(note)
         # 外观组惰性构建前，标签虽以面板为 parent，但还没进表单布局；此时

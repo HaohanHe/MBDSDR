@@ -110,18 +110,21 @@ def list_audio_outputs(sd_module: Any = None) -> List[str]:
         try:
             import sounddevice as sd  # type: ignore
             sd_module = sd
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 可选依赖缺失按无输出处理
+            logger.debug("sounddevice 不可用，按无音频输出处理: %s", e)
             return []
     try:
         devices = sd_module.query_devices()
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 探测失败按无输出处理
+        logger.debug("枚举音频设备失败，按无输出处理: %s", e)
         return []
     out: List[str] = []
     try:
         for i, d in enumerate(devices):
             if int(getattr(d, "max_output_channels", 0) or 0) > 0:
                 out.append(f"[{i}] {getattr(d, 'name', f'device {i}')}")
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - 条目形态异常按无输出处理
+        logger.debug("解析音频设备条目失败，按无输出处理: %s", e)
         return []
     return out
 
@@ -194,6 +197,7 @@ class StartupSequence:
         try:
             from .windows_setup import setup_rtlsdr_windows
         except Exception as exc:  # pragma: no cover - 包内一定有，兜底
+            logger.debug("windows_setup 导入失败，按驱动不可用返回: %s", exc)
             return {"ok": False, "message": f"windows_setup 导入失败: {exc}"}
         return setup_rtlsdr_windows()
 
@@ -297,8 +301,9 @@ class StartupSequence:
             status_err = ""
             try:
                 status_err = str(getattr(getattr(backend, "status", None), "error", ""))
-            except Exception:
-                pass
+            except Exception as e:
+                # 读 status.error 失败不影响归因（classify 仍会用 exc），留痕即可。
+                logger.debug("连接失败后读取 backend.status.error 失败: %s", e)
             err = classify_connect_failure(exc, status_err)
             step.fail(err, detail=status_err)
             raise err
@@ -395,7 +400,8 @@ class StartupSequence:
         step.status = "running"
         try:
             outputs = list(self._list_audio() or [])
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 枚举失败即按无输出报错
+            logger.debug("启动音频前枚举输出设备异常，按无输出报错: %s", e)
             outputs = []
         if not outputs:
             err = NoAudioOutputError()
@@ -505,6 +511,7 @@ class StartupSequence:
                 if not res.get("ok"):
                     missing.append(f"SDR 驱动: {res.get('message', 'rtlsdr.dll 缺失')}")
             except Exception as exc:
+                logger.debug("SDR 驱动探测异常，记入 missing: %s", exc)
                 missing.append(f"SDR 驱动探测异常: {exc}")
         else:
             warnings.append(f"非 Windows 平台（{sys.platform}）：跳过 DLL 注册检查")
@@ -521,7 +528,8 @@ class StartupSequence:
         # 3) 音频输出
         try:
             outputs = list(self._list_audio() or [])
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - 枚举失败按无输出记入 missing
+            logger.debug("体检枚举音频输出异常，按无输出记入 missing: %s", e)
             outputs = []
         if not outputs:
             missing.append("音频输出: 未找到音频输出设备，请检查声卡")
@@ -540,13 +548,15 @@ class StartupSequence:
         if self.player is not None:
             try:
                 self.player.stop()
-            except Exception:
-                pass
+            except Exception as e:
+                # shutdown 绝不抛异常，但「音频没停住」要留痕。
+                logger.debug("shutdown：停止音频播放器失败: %s", e)
         if self.backend is not None:
             try:
                 self.backend.disconnect()
-            except Exception:
-                pass
+            except Exception as e:
+                # 断开失败意味着设备可能仍被占着：这条必须 warning，不能只吞。
+                logger.warning("shutdown：SDR 断开失败（设备可能仍被占用）: %s", e)
 
     # ------------------------------------------------------------------
     @staticmethod
@@ -555,8 +565,9 @@ class StartupSequence:
         if fr is not None and len(fr) >= 2:
             try:
                 return float(fr[0]), float(fr[1])
-            except Exception:
-                pass
+            except Exception as e:
+                # 频段声明不可解析 → 回落 RTL 默认域（调用方口径），留痕便于查设备字典漂移。
+                logger.debug("设备频段声明不可解析（回落 RTL 默认域）: %s", e)
         return RTL_DEFAULT_MIN_FREQ_HZ, RTL_DEFAULT_MAX_FREQ_HZ
 
 

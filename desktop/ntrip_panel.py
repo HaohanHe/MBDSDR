@@ -19,6 +19,7 @@ NtripConfigDialog(QDialog) —— 非模态对话框，运行主窗口时可保�
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import threading
@@ -41,6 +42,9 @@ if _REPO_ROOT not in sys.path:
 from mbdsdr_ai.rtklib_adapter import NTRIPManager, NTRIP_DEFAULT_PORT  # noqa: E402
 from mbdsdr_ai.tool_registry import clean_exc as _clean_exc  # noqa: E402
 from tokens import tokens
+
+#: 口令绝不进日志：debug 只写异常类型/状态，不写配置值。
+logger = logging.getLogger(__name__)
 
 # 指示灯颜色固定取全局 COLORS（深色一套），模块导入时求值一次：
 # **切主题不会更新**，浅色主题下这三个值也不达标注（见 a11y 清单 A 类）。
@@ -163,7 +167,8 @@ def _connect_worker(mgr, token) -> None:
     ok = False
     try:
         ok = bool(mgr.start())
-    except Exception:
+    except Exception as exc:
+        logger.debug("NTRIP 连接线程失败（不记口令）: %s", exc)
         ok = False
     try:
         _bridge().connect_finished.emit(token, ok)
@@ -417,8 +422,8 @@ class NtripConfigDialog(QDialog):
         }
         try:
             self._manager.load_config(mgr_cfg)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("NTRIP 配置下发失败（不记口令）: %s", exc)
 
         self._set_state("busy")
         self.connect_btn.setEnabled(False)
@@ -448,8 +453,8 @@ class NtripConfigDialog(QDialog):
     def _on_disconnect_clicked(self):
         try:
             self._manager.stop()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("NTRIP 停止失败，界面仍按未连接呈现: %s", exc)
         self._set_state("idle")
 
     # ------------------------------------------------------------------
@@ -485,7 +490,8 @@ class NtripConfigDialog(QDialog):
         base = self._state_label.text().split(" (字节数")[0]
         try:
             stats = self._manager.stats()
-        except Exception:
+        except Exception as exc:
+            logger.debug("NTRIP 字节数读取失败，按 0 显示: %s", exc)
             stats = {}
         if base == "已连接":
             n = int(stats.get("bytes_received", 0) or 0)
@@ -498,7 +504,8 @@ class NtripConfigDialog(QDialog):
         try:
             stats = self._manager.stats()
             connected = bool(stats.get("connected", False))
-        except Exception:
+        except Exception as exc:
+            logger.debug("NTRIP 轮询状态读取失败，回落未连接: %s", exc)
             connected = False
         cur = self._state_label.text()
         if connected:
@@ -517,6 +524,6 @@ class NtripConfigDialog(QDialog):
     def closeEvent(self, event):
         try:
             self._poll_timer.stop()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("NTRIP 轮询定时器停止失败，随对话框析构回收: %s", exc)
         super().closeEvent(event)

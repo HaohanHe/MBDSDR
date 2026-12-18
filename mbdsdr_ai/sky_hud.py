@@ -24,9 +24,12 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Iterable, Mapping
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+logger = logging.getLogger(__name__)
 
 from .celestial_geometry import AzimuthalEquidistantProjection
 from .sky_interaction import (
@@ -551,6 +554,9 @@ def build_hud(pose: Any,
         from .sky_narration import narrate_pose
         narrative = narrate_pose(pose, target_list, level=level_eff)
     except Exception:  # noqa: BLE001 - HUD 不因口语文本失败而失败
+        # 口语层失败留空串（不编一句假话），debug 记录以便区分「没翻译」与
+        # 「翻译器坏了」
+        logger.debug("HUD 口语文本生成失败，narrative 留空（level=%s）", level_eff)
         narrative = ""
 
     hud = {

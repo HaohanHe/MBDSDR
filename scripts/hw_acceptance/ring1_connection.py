@@ -11,9 +11,12 @@
 """
 from __future__ import annotations
 
+import logging
 import time
 
 import common
+
+logger = logging.getLogger(__name__)
 
 #: 反复开关时 USB 句柄释放有延迟：重枚举可能瞬时看不到设备/被占用。
 #: 只对这类瞬时错误重试，次数记进 metrics，不隐藏。
@@ -96,6 +99,8 @@ def run() -> dict:
         s.close()
         checks.append(common.check("tuner_identified", bool(tuner), f"tuner={tuner}"))
     except Exception as e:
+        # tuner 打不开已作为 FAIL 检查项记账，日志补原始异常
+        logger.debug("ring1 tuner 识别失败: %s", e)
         checks.append(common.check("tuner_identified", False, f"pyrtlsdr 打不开：{e}"))
 
     # -- 单次连接（含 USB 释放后的短暂重试） --
@@ -103,6 +108,8 @@ def run() -> dict:
         ctrl = common.open_controller(device_id)
     except Exception as e:
         msg = str(e)
+        # 连接失败已按错误类型分流成 NEEDS_OPERATOR / FAIL 检查项
+        logger.debug("ring1 连接失败（%s）: %s", device_id, e)
         checks.append(common.check("connect", False, msg))
         if common.access_denied(e):
             return common.skip_result(
@@ -140,6 +147,8 @@ def run() -> dict:
         _open_raw_with_retry()
         released = True
     except Exception as e:
+        # 末检失败已作为 FAIL 检查项记账，日志补原始异常
+        logger.debug("ring1 循环后末检打开失败: %s", e)
         checks.append(common.check("device_released", False, f"末检打不开：{e}"))
     if released:
         checks.append(common.check("device_released", True, "循环后新句柄可开，设备未被占死"))

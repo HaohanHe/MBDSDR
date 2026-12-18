@@ -8,6 +8,7 @@ tests/test_audio_route_anr.py
   2. 未设置偏好时不传 device（走系统默认）;
   3. 主解调路接入 audio_tap（ANR 后处理缝存在且主窗口已接线）。
 """
+import logging
 import os
 import sys
 import types
@@ -22,6 +23,8 @@ import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 
 import mbdsdr_ai.audio_out as ao  # noqa: E402
+
+_log = logging.getLogger(__name__)
 
 
 class _FakeStream:
@@ -76,7 +79,10 @@ def mw_window(isolated_profile):
     yield w
     try:
         w._disconnect()
-    except Exception:  # noqa: BLE001 - 收尾失败不拖垮用例
+    except Exception as exc:  # noqa: BLE001 - 收尾失败不拖垮用例
+        _log.debug(
+            "模块级夹具收尾时 MainWindow._disconnect() 失败（用例结论不依赖它）: %s",
+            exc)
         pass
     w.close()
 

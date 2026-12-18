@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -25,6 +26,8 @@ sys.path.insert(0, REPO_ROOT)
 sys.path.insert(0, HERE)
 
 import common  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 RINGS = [
     ("r1", "R1 连接与识别", "ring1_connection.py", 120),
@@ -55,7 +58,9 @@ def run_one(key: str, name: str, script: str, timeout: int, out_root: str) -> di
     text = (proc.stdout or "").strip()
     try:
         res = json.loads(text)
-    except Exception:
+    except Exception as e:
+        # 子进程输出不是 JSON 已作为 FAIL 检查项记账，日志补异常与尾部原文
+        logger.debug("run_all 解析 %s 输出失败: %s", key, e)
         return common.result(
             key.upper(), name, common.FAIL,
             {"exit_code": proc.returncode, "elapsed_s": elapsed,
