@@ -1368,9 +1368,8 @@ class _ChatPageState extends State<ChatPage> {
                 horizontal: AppTokens.spacingM,
                 vertical: AppTokens.spacingS,
               ),
-              // 重试按钮紧凑高度：气泡内辅助操作，不占满 touchMin。
-              minimumSize: const Size(0, 28),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              // 触控目标至少 AppTokens.touchMin（44dp）：气泡内也可能在行进中误点。
+              minimumSize: const Size(0, AppTokens.touchMin),
             ),
             child: Text(l10n.chatRetry),
           ),

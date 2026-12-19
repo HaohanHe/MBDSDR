@@ -6060,6 +6060,10 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/main_window.py` | 冲刺线/6fc90c2d（主窗失败文案去异常类名/原文：MCP错误/枚举/硬件写/时间流速/音频输出/采样率） | 2026-12-20 00:01 | 本笔 |
 | `tests/test_desktop_clean_error_copy.py` | 冲刺线/6fc90c2d（主窗失败文案去异常类名/原文：MCP错误/枚举/硬件写/时间流速/音频输出/采样率） | 2026-12-20 00:01 | 本笔 |
 | `tests/test_audio_stream_health.py` | 冲刺线/6fc90c2d（测试：锁定音频输出设备热切换失败不再静默、给状态栏重要提示） | 2026-12-20 00:16 | 本笔 |
+| `mobile/lib/widgets/sky_dome.dart` | 冲刺线/6fc90c2d（移动端触控目标与读屏语义：天空信息关闭 44dp / 星图雷达切换 44dp+Semantics / 聊天重试 44dp） | 2026-12-20 00:23 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（移动端触控目标与读屏语义：天空信息关闭 44dp / 星图雷达切换 44dp+Semantics / 聊天重试 44dp） | 2026-12-20 00:23 | 本笔 |
+| `mobile/lib/pages/chat_page.dart` | 冲刺线/6fc90c2d（移动端触控目标与读屏语义：天空信息关闭 44dp / 星图雷达切换 44dp+Semantics / 聊天重试 44dp） | 2026-12-20 00:23 | 本笔 |
+| `mobile/test/touch_target_a11y_test.dart` | 冲刺线/6fc90c2d（移动端触控目标与读屏语义：天空信息关闭 44dp / 星图雷达切换 44dp+Semantics / 聊天重试 44dp） | 2026-12-20 00:23 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -1937,7 +1937,10 @@ class _SkyInfoCard extends StatelessWidget {
             key: const Key('sky-dome-info-close'),
             tooltip: l10n?.skyDomeInfoClose ?? '关闭',
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            constraints: const BoxConstraints(
+              minWidth: AppTokens.touchMin,
+              minHeight: AppTokens.touchMin,
+            ),
             iconSize: 14,
             icon: const Icon(Icons.close, color: Color(0xFF9FB8D8)),
             onPressed: onClose,

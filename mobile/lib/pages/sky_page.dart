@@ -1434,44 +1434,53 @@ class _SkyModeToggle extends StatelessWidget {
       required String label,
     }) {
       final bool selected = mode == value;
-      return Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: key,
-          borderRadius: BorderRadius.circular(AppTokens.radiusPill),
-          onTap: () => onChanged(value),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppTokens.spacingM,
-              vertical: 5,
-            ),
-            decoration: BoxDecoration(
-              color: selected ? AppTokens.selectedFill : Colors.transparent,
+      return Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        child: SizedBox(
+          height: AppTokens.touchMin,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: key,
               borderRadius: BorderRadius.circular(AppTokens.radiusPill),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Icon(
-                  icon,
-                  size: 13,
-                  color: selected
-                      ? AppTokens.selectedText
-                      : AppTokens.textSecondary,
+              onTap: () => onChanged(value),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppTokens.spacingM,
+                  vertical: 5,
                 ),
-                const SizedBox(width: AppTokens.spacingS),
-                Text(
-                  label,
-                  style: AppTokens.auxiliary.copyWith(
-                    fontSize: AppTokens.annotationFontSize,
-                    color: selected
-                        ? AppTokens.selectedText
-                        : AppTokens.textSecondary,
-                  ),
+                decoration: BoxDecoration(
+                  color: selected ? AppTokens.selectedFill : Colors.transparent,
+                  borderRadius: BorderRadius.circular(AppTokens.radiusPill),
                 ),
-              ],
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(
+                      icon,
+                      size: 13,
+                      color: selected
+                          ? AppTokens.selectedText
+                          : AppTokens.textSecondary,
+                    ),
+                    const SizedBox(width: AppTokens.spacingS),
+                    Text(
+                      label,
+                      style: AppTokens.auxiliary.copyWith(
+                        fontSize: AppTokens.annotationFontSize,
+                        color: selected
+                            ? AppTokens.selectedText
+                            : AppTokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
