@@ -84,8 +84,11 @@ class FakeClient:
 
 @pytest.fixture(autouse=True)
 def _reset():
+    from desktop import rigctl_dialog as rd
     FakeClient.instances.clear()
+    rd._LAST_ENDPOINT.update(host="127.0.0.1", port=4532)
     yield
+    rd._LAST_ENDPOINT.update(host="127.0.0.1", port=4532)
 
 
 def _dialog() -> RigCtlDialog:
@@ -196,6 +199,17 @@ def test_errors_and_close_release_ptt():
     dlg.close()
     assert ("set_ptt", False) in c.calls
     assert c.closed is True
+
+
+def test_host_and_port_remembered_between_dialogs():
+    dlg = _dialog()
+    dlg.host_edit.setText("10.0.0.5")
+    dlg.port_spin.setValue(4539)
+    dlg.close()
+    dlg2 = _dialog()
+    assert dlg2.host_edit.text() == "10.0.0.5"
+    assert dlg2.port_spin.value() == 4539
+    dlg2.close()
 
 
 def test_open_helper_attaches_to_parent():

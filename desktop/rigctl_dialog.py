@@ -26,6 +26,9 @@ __all__ = ["RigCtlDialog", "open_rigctl_dialog"]
 
 _MODES = ("USB", "LSB", "CW", "CWR", "AM", "FM", "RTTY", "DIGU", "DIGL")
 
+#: 本次运行内记住上次使用的 rigctld 主机/端口，重开对话框无需重填。
+_LAST_ENDPOINT = {"host": DEFAULT_RIGCTLD_HOST, "port": DEFAULT_RIGCTLD_PORT}
+
 
 class RigCtlDialog(QDialog):
     """rigctld 控制：连接、读/设频率、设模式、PTT 收发。"""
@@ -57,12 +60,12 @@ class RigCtlDialog(QDialog):
         form = QFormLayout()
         form.setSpacing(8)
         host_row = QHBoxLayout()
-        self.host_edit = QLineEdit(DEFAULT_RIGCTLD_HOST, self)
+        self.host_edit = QLineEdit(_LAST_ENDPOINT["host"], self)
         self.host_edit.setPlaceholderText("127.0.0.1 或 rigctld 主机地址")
         host_row.addWidget(self.host_edit, 2)
         self.port_spin = QSpinBox(self)
         self.port_spin.setRange(1, 65535)
-        self.port_spin.setValue(DEFAULT_RIGCTLD_PORT)
+        self.port_spin.setValue(int(_LAST_ENDPOINT["port"]))
         host_row.addWidget(self.port_spin, 1)
         form.addRow("rigctld 主机 / 端口", host_row)
         root.addLayout(form)
@@ -152,6 +155,8 @@ class RigCtlDialog(QDialog):
             return
         host = self.host_edit.text().strip() or DEFAULT_RIGCTLD_HOST
         port = int(self.port_spin.value())
+        _LAST_ENDPOINT["host"] = host
+        _LAST_ENDPOINT["port"] = port
         try:
             client = self._factory(host=host, port=port)
         except Exception as exc:  # noqa: BLE001
@@ -281,6 +286,9 @@ class RigCtlDialog(QDialog):
 
     # ------------------------------------------------------------ lifecycle
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
+        host = self.host_edit.text().strip() or DEFAULT_RIGCTLD_HOST
+        _LAST_ENDPOINT["host"] = host
+        _LAST_ENDPOINT["port"] = int(self.port_spin.value())
         if self._client is not None:
             self._disconnect()
         super().closeEvent(event)
