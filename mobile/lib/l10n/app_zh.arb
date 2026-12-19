@@ -750,6 +750,12 @@
     }
   },
   "gatewayPairFailedGeneric": "配对失败，请稍后重试或检查网关状态",
+  "gatewayErrorNetworkUnreachable": "连不上桌面网关。下一步：确认电脑端 MBDSDR 已启动、手机与电脑在同一网络，并检查地址端口后重试。",
+  "gatewayErrorInvalidRole": "设备角色无效。下一步：在设置里重新选择角色后再配对。",
+  "gatewayErrorRoleReadOnly": "该角色只读，不能上报位姿。下一步：在设置里改用可上报的角色后重试。",
+  "gatewayErrorBadResponse": "桌面网关返回了无法识别的响应。下一步：确认电脑端版本匹配后重试。",
+  "gatewayErrorReceiptInvalid": "配对回执不完整，未保存任何凭据。下一步：确认设备名非空并重新配对。",
+  "gatewayErrorRoleMismatch": "桌面确认的角色与请求不一致，未保存任何凭据。下一步：在设置里重新选择角色后重试。",
   "toastGatewayUnpaired": "已解除配对",
   "settingsSectionDeviceInfo": "设备信息",
   "settingsSectionTiming": "时间与授时",

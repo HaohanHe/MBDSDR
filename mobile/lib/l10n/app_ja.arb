@@ -657,6 +657,12 @@
     }
   },
   "gatewayPairFailedGeneric": "ペアリングに失敗しました。後でもう一度試すか、ゲートウェイの状態を確認してください",
+  "gatewayErrorNetworkUnreachable": "デスクトップゲートウェイに接続できません。次の手順：PC 側の MBDSDR が起動していること、スマホと PC が同じネットワークにあること、アドレスとポートが正しいことを確認して再試行してください。",
+  "gatewayErrorInvalidRole": "デバイスの役割が無効です。次の手順：設定で役割を選び直してからペアリングしてください。",
+  "gatewayErrorRoleReadOnly": "この役割は読み取り専用で、姿勢を送信できません。次の手順：設定で送信可能な役割に切り替えて再試行してください。",
+  "gatewayErrorBadResponse": "デスクトップゲートウェイから認識できない応答が返りました。次の手順：PC 側アプリのバージョンを確認して再試行してください。",
+  "gatewayErrorReceiptInvalid": "ペアリング応答が不完全なため、認証情報は保存されていません。次の手順：デバイス名が空でないことを確認し、もう一度ペアリングしてください。",
+  "gatewayErrorRoleMismatch": "PC 側が確認した役割が要求と一致しないため、認証情報は保存されていません。次の手順：設定で役割を選び直してペアリングしてください。",
   "toastGatewayUnpaired": "ペアリングを解除しました",
   "settingsSectionDeviceInfo": "デバイス情報",
   "settingsSectionTiming": "時刻と同期",

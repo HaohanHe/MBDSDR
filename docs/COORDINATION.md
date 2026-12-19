@@ -6009,6 +6009,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/single_instance.py` | 冲刺线/6fc90c2d（桌面单实例保护：登录自启与手动启动不双开抢占 SDR/GNSS 设备） | 2026-12-19 22:27 | 本笔 |
 | `desktop/main.py` | 冲刺线/6fc90c2d（桌面单实例保护：登录自启与手动启动不双开抢占 SDR/GNSS 设备） | 2026-12-19 22:27 | 本笔 |
 | `tests/test_single_instance.py` | 冲刺线/6fc90c2d（桌面单实例保护：登录自启与手动启动不双开抢占 SDR/GNSS 设备） | 2026-12-19 22:27 | 本笔 |
+| `mobile/lib/services/device_gateway_client.dart` | 冲刺线/6fc90c2d（桌面网关异常三语化：DeviceGatewayException 结构化 kind + 设置/远程天空页本地化提示） | 2026-12-19 22:32 | 本笔 |
+| `mobile/lib/services/device_gateway_copy.dart` | 冲刺线/6fc90c2d（桌面网关异常三语化：DeviceGatewayException 结构化 kind + 设置/远程天空页本地化提示） | 2026-12-19 22:32 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 冲刺线/6fc90c2d（桌面网关异常三语化：DeviceGatewayException 结构化 kind + 设置/远程天空页本地化提示） | 2026-12-19 22:32 | 本笔 |
+| `mobile/lib/pages/remote_sky_page.dart` | 冲刺线/6fc90c2d（桌面网关异常三语化：DeviceGatewayException 结构化 kind + 设置/远程天空页本地化提示） | 2026-12-19 22:32 | 本笔 |
+| `mobile/test/device_gateway_copy_test.dart` | 冲刺线/6fc90c2d（桌面网关异常三语化：DeviceGatewayException 结构化 kind + 设置/远程天空页本地化提示） | 2026-12-19 22:32 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（桌面网关异常三语化：DeviceGatewayException 结构化 kind + 设置/远程天空页本地化提示） | 2026-12-19 22:32 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（桌面网关异常三语化：DeviceGatewayException 结构化 kind + 设置/远程天空页本地化提示） | 2026-12-19 22:32 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（桌面网关异常三语化：DeviceGatewayException 结构化 kind + 设置/远程天空页本地化提示） | 2026-12-19 22:32 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

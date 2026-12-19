@@ -657,6 +657,12 @@
     }
   },
   "gatewayPairFailedGeneric": "Pairing failed. Please try again later or check the gateway status",
+  "gatewayErrorNetworkUnreachable": "Cannot reach the desktop gateway. Next: make sure MBDSDR is running on the desktop, the phone and PC are on the same network, and the address/port are correct, then retry.",
+  "gatewayErrorInvalidRole": "Invalid device role. Next: pick a role again in Settings, then pair.",
+  "gatewayErrorRoleReadOnly": "This role is read-only and cannot report poses. Next: switch to a reporting role in Settings and retry.",
+  "gatewayErrorBadResponse": "The desktop gateway returned an unrecognized response. Next: check the desktop app version and retry.",
+  "gatewayErrorReceiptInvalid": "Incomplete pairing receipt; no credentials were saved. Next: confirm the device name is not empty and pair again.",
+  "gatewayErrorRoleMismatch": "The desktop confirmed a different role than requested; no credentials were saved. Next: pick a role again in Settings and pair.",
   "toastGatewayUnpaired": "Unpaired",
   "settingsSectionDeviceInfo": "Device info",
   "settingsSectionTiming": "Time & timing",

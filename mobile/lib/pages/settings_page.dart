@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../app/tokens.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../services/device_gateway_client.dart';
+import '../services/device_gateway_copy.dart';
 import '../services/device_gateway_status_controller.dart';
 import '../services/lan_discovery.dart';
 import '../services/nfc_connect.dart';
@@ -739,7 +740,7 @@ class _SettingsPageState extends State<SettingsPage> {
       unawaited(AppHaptics.success());
     } on DeviceGatewayException catch (e) {
       if (!pairRequestCurrent()) return;
-      _toast(l10n.toastGatewayPairFailed(e.message), error: true);
+      _toast(l10n.toastGatewayPairFailed(deviceGatewayErrorMessage(e, l10n)), error: true);
     } catch (_) {
       if (!pairRequestCurrent()) return;
       _toast(l10n.gatewayPairFailedGeneric, error: true);
@@ -802,7 +803,7 @@ class _SettingsPageState extends State<SettingsPage> {
       },
       commit: (String text) => setState(() => _gwRosterText = text),
       errorText: (DeviceGatewayException e) =>
-          l10n.toastGatewayPairFailed(e.message),
+          l10n.toastGatewayPairFailed(deviceGatewayErrorMessage(e, l10n)),
     );
   }
 
@@ -890,7 +891,7 @@ class _SettingsPageState extends State<SettingsPage> {
       },
       commit: (String summary) => setState(() => _gwPanoramaText = summary),
       errorText: (DeviceGatewayException e) =>
-          l10n.toastGatewayPairFailed(e.message),
+          l10n.toastGatewayPairFailed(deviceGatewayErrorMessage(e, l10n)),
     );
   }
 
@@ -1044,7 +1045,7 @@ class _SettingsPageState extends State<SettingsPage> {
       },
       commit: (String text) => setState(() => _gwPassesText = text),
       errorText: (DeviceGatewayException e) =>
-          l10n.toastGatewayPassesFailed(e.message),
+          l10n.toastGatewayPassesFailed(deviceGatewayErrorMessage(e, l10n)),
     );
   }
 
@@ -1104,7 +1105,7 @@ class _SettingsPageState extends State<SettingsPage> {
       },
       commit: (String summary) => setState(() => _gwSpectrumText = summary),
       errorText: (DeviceGatewayException e) =>
-          l10n.toastGatewaySpectrumFailed(e.message),
+          l10n.toastGatewaySpectrumFailed(deviceGatewayErrorMessage(e, l10n)),
     );
   }
 
@@ -1145,7 +1146,7 @@ class _SettingsPageState extends State<SettingsPage> {
       },
       commit: (String text) => setState(() => _gwFuseText = text),
       errorText: (DeviceGatewayException e) =>
-          l10n.toastGatewayFuseFailed(e.message),
+          l10n.toastGatewayFuseFailed(deviceGatewayErrorMessage(e, l10n)),
     );
   }
 
@@ -1199,7 +1200,7 @@ class _SettingsPageState extends State<SettingsPage> {
       },
       commit: (String text) => setState(() => _gwPosesText = text),
       errorText: (DeviceGatewayException e) =>
-          l10n.toastGatewayPosesFailed(e.message),
+          l10n.toastGatewayPosesFailed(deviceGatewayErrorMessage(e, l10n)),
     );
   }
 

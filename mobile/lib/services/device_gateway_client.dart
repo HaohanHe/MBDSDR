@@ -42,10 +42,25 @@ typedef GatewayTransport =
       String? body,
     );
 
+/// 桌面网关异常的结构化类别（供界面按当前语言渲染；服务端返回的
+/// reason 文案 kind 为 null，界面原样展示）。
+enum DeviceGatewayErrorKind {
+  networkUnreachable,
+  invalidRole,
+  roleReadOnly,
+  nonJsonResponse,
+  receiptMissingToken,
+  receiptMissingDeviceId,
+  receiptUnsupportedRole,
+  receiptRoleMismatch,
+  statusEnvelopeInvalid,
+}
+
 class DeviceGatewayException implements Exception {
   final String message;
   final int? status;
-  const DeviceGatewayException(this.message, {this.status});
+  final DeviceGatewayErrorKind? kind;
+  const DeviceGatewayException(this.message, {this.status, this.kind});
 
   @override
   String toString() => 'DeviceGatewayException($status): $message';
@@ -68,23 +83,27 @@ DeviceGatewayPairReceipt validateDeviceGatewayPairReceipt(
 }) {
   final Object? token = data['token'];
   if (token is! String || token.trim().isEmpty) {
-    throw const DeviceGatewayException('配对回执缺少 token，未保存任何凭据');
+    throw const DeviceGatewayException('配对回执缺少 token，未保存任何凭据',
+        kind: DeviceGatewayErrorKind.receiptMissingToken);
   }
   final Object? device = data['device'];
   final Object? deviceId = device is Map<String, dynamic> ? device['id'] : null;
   if (deviceId is! String || deviceId.trim().isEmpty) {
-    throw const DeviceGatewayException('配对回执缺少有效的设备 id，未保存任何凭据', status: 200);
+    throw const DeviceGatewayException('配对回执缺少有效的设备 id，未保存任何凭据',
+        status: 200, kind: DeviceGatewayErrorKind.receiptMissingDeviceId);
   }
   final Object? serverRole = device is Map<String, dynamic>
       ? device['role']
       : null;
   if (serverRole is! String || !kDeviceRoles.contains(serverRole)) {
-    throw const DeviceGatewayException('配对回执缺少支持的设备角色，未保存任何凭据', status: 200);
+    throw const DeviceGatewayException('配对回执缺少支持的设备角色，未保存任何凭据',
+        status: 200, kind: DeviceGatewayErrorKind.receiptUnsupportedRole);
   }
   if (serverRole != requestedRole) {
     throw DeviceGatewayException(
       '服务端确认角色 $serverRole 与请求角色 $requestedRole 不一致，未保存任何凭据',
       status: 200,
+      kind: DeviceGatewayErrorKind.receiptRoleMismatch,
     );
   }
   final Object? rawName = (device as Map<String, dynamic>)['name'];
@@ -142,7 +161,8 @@ class DeviceGatewayClient {
     required String role,
   }) async {
     if (!kDeviceRoles.contains(role)) {
-      throw DeviceGatewayException('角色必须是 ${kDeviceRoles.join('/')} 之一');
+      throw DeviceGatewayException('角色必须是 ${kDeviceRoles.join('/')} 之一',
+          kind: DeviceGatewayErrorKind.invalidRole);
     }
     final Map<String, dynamic> data = await _post('/pair', <String, dynamic>{
       'code': code,
@@ -185,6 +205,7 @@ class DeviceGatewayClient {
       throw const DeviceGatewayException(
         '桌面状态回执缺 schema/at_utc/authority/station/sdr/gnss/missing 字段',
         status: 200,
+        kind: DeviceGatewayErrorKind.statusEnvelopeInvalid,
       );
     }
     return data;
@@ -221,7 +242,8 @@ class DeviceGatewayClient {
     Map<String, dynamic>? capture,
   }) async {
     if (!kPoseRoles.contains(role)) {
-      throw DeviceGatewayException('角色 $role 只读，不能上报位姿');
+      throw DeviceGatewayException('角色 $role 只读，不能上报位姿',
+          kind: DeviceGatewayErrorKind.roleReadOnly);
     }
     return _post('/pose', <String, dynamic>{
       'schema': 'sky-pose/1',
@@ -278,7 +300,8 @@ class DeviceGatewayClient {
     } on DeviceGatewayException {
       rethrow;
     } catch (e) {
-      throw DeviceGatewayException('连不上桌面网关 $baseUrl：$e');
+      throw DeviceGatewayException('连不上桌面网关 $baseUrl：$e',
+          kind: DeviceGatewayErrorKind.networkUnreachable);
     }
   }
 
@@ -292,7 +315,8 @@ class DeviceGatewayClient {
     }
     if (r.status >= 200 && r.status < 300) {
       if (data == null) {
-        throw DeviceGatewayException('网关返回不是 JSON 对象', status: r.status);
+        throw DeviceGatewayException('网关返回不是 JSON 对象',
+            status: r.status, kind: DeviceGatewayErrorKind.nonJsonResponse);
       }
       return data;
     }

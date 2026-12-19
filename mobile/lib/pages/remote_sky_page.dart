@@ -7,6 +7,7 @@ import 'package:mbdsdr_mobile/app/tokens.dart';
 import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/models/remote_sky.dart';
 import 'package:mbdsdr_mobile/services/device_gateway_client.dart';
+import 'package:mbdsdr_mobile/services/device_gateway_copy.dart';
 import 'package:mbdsdr_mobile/services/device_gateway_status_controller.dart';
 import 'package:mbdsdr_mobile/services/pass_alert_notifier.dart';
 import 'package:mbdsdr_mobile/services/settings_service.dart';
@@ -599,7 +600,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   /// 用户可见的失败原因：网关异常取其业务 message；其他异常不暴露类名/堆栈。
   String _errorReason(Object error, AppLocalizations l10n) {
     if (error is DeviceGatewayException) {
-      final String message = error.message.trim();
+      final String message = deviceGatewayErrorMessage(error, l10n).trim();
       if (message.isNotEmpty) return message;
     }
     return l10n.remoteSkyErrorHint;
