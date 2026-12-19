@@ -68,7 +68,8 @@ def export_spatial_bundle(record_path: str, out_dir: str, *,
             rc = _cli_module().main(argv)
     except Exception as exc:  # noqa: BLE001 - 原文交给界面显示
         _log.debug("导出 CLI 抛异常，按失败把原文交给界面: %s", exc)
-        return False, f"导出异常：{type(exc).__name__}: {exc}"
+        return False, ("导出失败：导出程序内部异常（原始信息已写入日志）。"
+                       "下一步：确认输出目录可写、磁盘有剩余空间后重试。")
 
     if rc != 0:
         detail = (err_buf.getvalue() or out_buf.getvalue()).strip()

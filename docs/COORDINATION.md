@@ -5906,6 +5906,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/recordings_page_test.dart` | 冲刺线/6fc90c2d（新增回放错误条关闭用例（recordings + home_shell_nav 30 passed）） | 2026-12-19 12:20 | 本笔 |
 | `desktop/settings_panel.py` | 冲刺线/6fc90c2d（远程控制/Web 启动失败 EACCES/EPERM 原因改中文人话（无权限绑定端口）） | 2026-12-19 12:26 | 本笔 |
 | `tests/test_desktop_next_step_copy.py` | 冲刺线/6fc90c2d（新增服务启动权限错误中文断言（5 passed）） | 2026-12-19 12:28 | 本笔 |
+| `desktop/spatial_export.py` | 冲刺线/6fc90c2d（导出异常改固定人话+下一步（不再附异常类名原文）） | 2026-12-19 12:31 | 本笔 |
+| `desktop/station_sync.py` | 冲刺线/6fc90c2d（站址镜像备份/写入失败改中文原因+路径+下一步（不再附异常类名原文）） | 2026-12-19 12:31 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

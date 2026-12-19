@@ -172,7 +172,7 @@ def write_config_site(lat: float, lon: float, alt_m: Optional[float] = 0.0,
                 # 更坏——用户出事时会去找一个不存在的文件。此时继续写会覆盖
                 # 旧站址这唯一证据，所以必须留痕并放弃本次写入。
                 _set_error(
-                    f"站址镜像备份失败（{type(exc).__name__}: {exc}）："
+                    f"站址镜像备份失败（磁盘空间不足或无写入权限）："
                     f"{target} → {backup}；本次未写入，避免覆盖唯一证据")
                 return False
         data[CFG_LAT_KEY] = new_lat
@@ -188,7 +188,8 @@ def write_config_site(lat: float, lon: float, alt_m: Optional[float] = 0.0,
         ok = ConfigStore(target).update(_mirror)
     except OSError as exc:
         _set_error(
-            f"站址镜像写入失败（{type(exc).__name__}: {exc}）：{target}")
+            f"站址镜像写入失败（磁盘空间不足或无写入权限）：{target}；"
+            "下一步：检查该文件所在目录的权限与剩余空间后重试。")
         return False
     if ok:
         _set_error(None)
