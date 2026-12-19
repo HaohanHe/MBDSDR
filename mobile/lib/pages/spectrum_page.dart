@@ -117,6 +117,8 @@ class SpectrumStrings {
     required this.placeCursorB,
     required this.placeCursorNeedsConnection,
     required this.clearCursors,
+    required this.plotSemanticsLabel,
+    required this.plotSemanticsHint,
     AppLocalizations? l10n,
   }) : _l10n = l10n;
 
@@ -189,6 +191,8 @@ class SpectrumStrings {
   final String placeCursorB;
   final String placeCursorNeedsConnection;
   final String clearCursors;
+  final String plotSemanticsLabel;
+  final String plotSemanticsHint;
 
   /// 非 null 时，带插值的方法直接委托给生成的 l10n 方法。
   final AppLocalizations? _l10n;
@@ -263,6 +267,8 @@ class SpectrumStrings {
     placeCursorB: '在视窗中心放游标 B',
     placeCursorNeedsConnection: '需连接后才能放置游标',
     clearCursors: '清除游标 A/B',
+    plotSemanticsLabel: '频谱图',
+    plotSemanticsHint: '点击或拖动放置游标与标记',
   );
 
   factory SpectrumStrings.of(AppLocalizations l10n) => SpectrumStrings(
@@ -335,6 +341,8 @@ class SpectrumStrings {
     placeCursorB: l10n.spectrumPlaceCursorB,
     placeCursorNeedsConnection: l10n.spectrumPlaceCursorNeedsConnection,
     clearCursors: l10n.spectrumClearCursors,
+    plotSemanticsLabel: l10n.spectrumPlotSemanticsLabel,
+    plotSemanticsHint: l10n.spectrumPlotSemanticsHint,
     l10n: l10n,
   );
 
@@ -734,6 +742,10 @@ class _ConnectedBodyState extends State<_ConnectedBody> {
   @override
   Widget build(BuildContext context) {
     final lvl = _frame == null ? null : spectrumLevelFromFrame(_frame!);
+    final AppLocalizations? l10n = AppLocalizations.of(context);
+    final SpectrumStrings t = l10n == null
+        ? SpectrumStrings.zh
+        : SpectrumStrings.of(l10n);
     return Column(
       children: [
         _StatusBar(controller: widget.controller, frame: _frame),
@@ -769,6 +781,8 @@ class _ConnectedBodyState extends State<_ConnectedBody> {
                   onDeleteMark: widget.onRemoveFixedMark,
                   cursorAHz: widget.cursorAHz,
                   cursorBHz: widget.cursorBHz,
+                  semanticLabel: t.plotSemanticsLabel,
+                  semanticHint: t.plotSemanticsHint,
                 ),
         ),
       ],

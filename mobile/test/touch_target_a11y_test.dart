@@ -23,4 +23,15 @@ void main() {
     expect(chat.contains('minimumSize: const Size(0, 28)'), isFalse);
     expect(chat.contains('tapTargetSize: MaterialTapTargetSize.shrinkWrap'), isFalse);
   });
+
+  test('spectrum plot canvas has semantic label/hint wired from l10n', () {
+    final display = File('lib/widgets/spectrum_display.dart').readAsStringSync();
+    expect(display.contains('Semantics('), isTrue);
+    expect(display.contains('widget.semanticLabel'), isTrue);
+    expect(display.contains('widget.semanticHint'), isTrue);
+    final page = File('lib/pages/spectrum_page.dart').readAsStringSync();
+    expect(page.contains('l10n.spectrumPlotSemanticsLabel'), isTrue);
+    expect(page.contains('l10n.spectrumPlotSemanticsHint'), isTrue);
+    expect(page.contains('semanticLabel: t.plotSemanticsLabel'), isTrue);
+  });
 }

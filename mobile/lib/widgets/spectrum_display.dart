@@ -58,6 +58,10 @@ class SpectrumDisplay extends StatefulWidget {
   /// 只读测频差游标 B（Hz）。与 [cursorAHz] 同时存在时画 Δf 读数。
   final double? cursorBHz;
 
+  /// 读屏语义：画布用途与操作方式（页面按当前语言注入）。
+  final String? semanticLabel;
+  final String? semanticHint;
+
   const SpectrumDisplay({
     super.key,
     required this.frame,
@@ -70,6 +74,8 @@ class SpectrumDisplay extends StatefulWidget {
     this.onDeleteMark,
     this.cursorAHz,
     this.cursorBHz,
+    this.semanticLabel,
+    this.semanticHint,
   });
 
   @override
@@ -291,25 +297,30 @@ class _SpectrumDisplayState extends State<SpectrumDisplay> {
                     return KeyboardListener(
                       focusNode: _plotFocus,
                       onKeyEvent: (e) => _handleKey(e, plotSize, frame),
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTapUp: (d) => _onPlotTapUp(d, plotSize, frame),
-                        onHorizontalDragStart: (d) =>
-                            _onDragStart(d, plotSize, frame),
-                        onHorizontalDragUpdate: (d) =>
-                            _onDragUpdate(d, plotSize, frame),
-                        onHorizontalDragEnd: (d) => _draggingMark = false,
-                        child: CustomPaint(
-                          size: plotSize,
-                          painter: _SpectrumPainter(
-                            frame: frame,
-                            channelBandwidthHz: widget.channelBandwidthHz,
-                            history: _history,
-                            persistence: widget.persistence,
-                            fixedMarksHz: widget.fixedMarksHz,
-                            selectedMarkHz: _selectedMarkHz,
-                            cursorAHz: widget.cursorAHz,
-                            cursorBHz: widget.cursorBHz,
+                      child: Semantics(
+                        container: true,
+                        label: widget.semanticLabel ?? '频谱图',
+                        hint: widget.semanticHint ?? '点击或拖动放置游标与标记',
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTapUp: (d) => _onPlotTapUp(d, plotSize, frame),
+                          onHorizontalDragStart: (d) =>
+                              _onDragStart(d, plotSize, frame),
+                          onHorizontalDragUpdate: (d) =>
+                              _onDragUpdate(d, plotSize, frame),
+                          onHorizontalDragEnd: (d) => _draggingMark = false,
+                          child: CustomPaint(
+                            size: plotSize,
+                            painter: _SpectrumPainter(
+                              frame: frame,
+                              channelBandwidthHz: widget.channelBandwidthHz,
+                              history: _history,
+                              persistence: widget.persistence,
+                              fixedMarksHz: widget.fixedMarksHz,
+                              selectedMarkHz: _selectedMarkHz,
+                              cursorAHz: widget.cursorAHz,
+                              cursorBHz: widget.cursorBHz,
+                            ),
                           ),
                         ),
                       ),

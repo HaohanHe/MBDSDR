@@ -1349,6 +1349,8 @@
   "spectrumPlaceCursorB": "在视窗中心放游标 B",
   "spectrumPlaceCursorNeedsConnection": "需连接后才能放置游标",
   "spectrumClearCursors": "清除游标 A/B",
+  "spectrumPlotSemanticsLabel": "频谱图",
+  "spectrumPlotSemanticsHint": "点击或拖动放置游标与标记",
   "skyTitle": "天空过境",
   "skySetupGuideTooltip": "架设指导",
   "skyPointingTooltip": "指天视图",

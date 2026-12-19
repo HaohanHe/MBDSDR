@@ -1090,6 +1090,8 @@
   "spectrumPlaceCursorB": "Place cursor B at viewport center",
   "spectrumPlaceCursorNeedsConnection": "Connect first to place cursors",
   "spectrumClearCursors": "Clear cursors A/B",
+  "spectrumPlotSemanticsLabel": "Spectrum plot",
+  "spectrumPlotSemanticsHint": "Tap or drag to place cursors and markers",
   "skyTitle": "Sky & passes",
   "skySetupGuideTooltip": "Setup guide",
   "skyPointingTooltip": "Pointing view",

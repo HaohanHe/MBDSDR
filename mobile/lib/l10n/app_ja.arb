@@ -1090,6 +1090,8 @@
   "spectrumPlaceCursorB": "ビューポート中央にカーソル B を配置",
   "spectrumPlaceCursorNeedsConnection": "カーソル配置には接続が必要です",
   "spectrumClearCursors": "カーソル A/B をクリア",
+  "spectrumPlotSemanticsLabel": "スペクトラム図",
+  "spectrumPlotSemanticsHint": "タップまたはドラッグでカーソルとマーカーを配置",
   "skyTitle": "空とパス",
   "skySetupGuideTooltip": "設置ガイド",
   "skyPointingTooltip": "ポインティングビュー",
