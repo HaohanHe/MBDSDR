@@ -142,9 +142,15 @@ class _FakeAlerts implements PassAlertNotifier {
   final List<Map<String, Object?>> shown = <Map<String, Object?>>[];
   final List<Map<String, Object?>> scheduled = <Map<String, Object?>>[];
   final List<int> cancelled = <int>[];
+  int resumedCalls = 0;
 
   /// 模拟系统通知被拒/插件不可用：预约与即时提醒都返回 false。
   bool available = true;
+
+  @override
+  Future<void> onAppResumed() async {
+    resumedCalls += 1;
+  }
 
   @override
   Future<bool> showNextPass({
@@ -892,6 +898,110 @@ void main() {
     await tester.tap(find.byIcon(Icons.refresh));
     await tester.pumpAndSettle();
     expect(alerts.scheduled.length, 1);
+    expect(find.textContaining('过境提醒已预约'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('过境提醒权限恢复：回前台复检后重新预约，不再显示不可用', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final double nowSec =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final _FakeClient client = _FakeClient(
+      _sky,
+      passesPayload: <String, dynamic>{
+        'schema': 'mbdsdr.sat-passes/1',
+        'count': 1,
+        'passes': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'name': 'ISS',
+            'rise_unix': nowSec + 3600,
+            'set_unix': nowSec + 3900,
+            'max_alt_deg': 43.0,
+          },
+        ],
+      },
+    );
+    final _FakeAlerts alerts = _FakeAlerts()..available = false;
+    await tester.pumpWidget(
+      _wrap(
+        RemoteSkyPage(client: client, passAlerts: alerts),
+        settings,
+        client,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(alerts.scheduled.length, 1);
+    expect(find.text('系统提醒不可用 · 仅应用内倒计时'), findsOneWidget);
+
+    // 用户按帮助去系统设置打开通知后回到应用：复检后应重新预约成功。
+    alerts.available = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(alerts.resumedCalls, 1);
+    expect(alerts.scheduled.length, 2);
+    expect(find.textContaining('过境提醒已预约'), findsOneWidget);
+    expect(find.text('系统提醒不可用 · 仅应用内倒计时'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('过境提醒开关关闭：不预约并取消旧预约，页面如实说明', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final double nowSec =
+        DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    final _FakeClient client = _FakeClient(
+      _sky,
+      passesPayload: <String, dynamic>{
+        'schema': 'mbdsdr.sat-passes/1',
+        'count': 1,
+        'passes': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'name': 'ISS',
+            'rise_unix': nowSec + 3600,
+            'set_unix': nowSec + 3900,
+            'max_alt_deg': 43.0,
+          },
+        ],
+      },
+    );
+    final _FakeAlerts alerts = _FakeAlerts();
+    await tester.pumpWidget(
+      _wrap(
+        RemoteSkyPage(client: client, passAlerts: alerts),
+        settings,
+        client,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(alerts.scheduled.length, 1);
+
+    settings.proactivePassReminders = false;
+    await tester.pumpAndSettle();
+    expect(alerts.cancelled, isNotEmpty);
+    expect(find.textContaining('过境系统提醒已关闭'), findsOneWidget);
+    final int afterOff = alerts.scheduled.length;
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pumpAndSettle();
+    expect(alerts.scheduled.length, afterOff);
+
+    settings.proactivePassReminders = true;
+    await tester.pumpAndSettle();
+    expect(alerts.scheduled.length, afterOff + 1);
     expect(find.textContaining('过境提醒已预约'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });

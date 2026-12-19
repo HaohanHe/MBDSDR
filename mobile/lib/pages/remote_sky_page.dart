@@ -128,6 +128,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     unawaited(_refreshConditions());
     unawaited(_refreshPasses());
     unawaited(_refreshProactive());
+    unawaited(_syncPassAlert());
   }
 
   void _configureClient() {
@@ -397,12 +398,40 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
   /// 下一过境进入 30 分钟窗口时发一条系统提醒；同一过境只发一次。
   /// 窗口还没到时预约系统闹钟（应用关闭也能触发）；过境中/空窗口/数据不可用
   /// 时清除旧提醒与预约。系统通知不可用不影响页面。
+  bool _passAlertSyncing = false;
+  bool _passAlertQueued = false;
+
   Future<void> _syncPassAlert() async {
+    if (!mounted) return;
+    if (_passAlertSyncing) {
+      _passAlertQueued = true;
+      return;
+    }
+    _passAlertSyncing = true;
+    try {
+      do {
+        _passAlertQueued = false;
+        await _syncPassAlertOnce();
+      } while (_passAlertQueued && mounted);
+    } finally {
+      _passAlertSyncing = false;
+    }
+  }
+
+  Future<void> _syncPassAlertOnce() async {
     if (!mounted) return;
     final AppLocalizations l10n = AppLocalizations.of(context)!;
     final PassAlertNotifier? alerter = _passAlerts;
     final _NextPass? pass = _parseNextPass();
     final double now = DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
+    if (!_settings.proactivePassReminders) {
+      _alertedRiseUnix = null;
+      _scheduledRiseUnix = null;
+      _setAlertUnavailable(false);
+      if (alerter != null) await alerter.cancel(_passAlertId);
+      if (mounted) setState(() {});
+      return;
+    }
     if (pass == null || pass.riseUnix <= now) {
       _alertedRiseUnix = null;
       _scheduledRiseUnix = null;
@@ -479,6 +508,9 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
     if (pass == null) return null;
     final double now = DateTime.now().toUtc().millisecondsSinceEpoch / 1000.0;
     if (pass.riseUnix <= now) return null;
+    if (!_settings.proactivePassReminders) {
+      return l10n.remoteSkyPassAlertDisabled;
+    }
     if (_scheduledRiseUnix == pass.riseUnix.round()) {
       final DateTime at = DateTime.fromMillisecondsSinceEpoch(
         ((pass.riseUnix - _passAlertWindow.inSeconds) * 1000).round(),
@@ -575,6 +607,12 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
       unawaited(_refreshConditions());
       unawaited(_refreshPasses());
       unawaited(_refreshProactive());
+      final PassAlertNotifier? alerter = _passAlerts;
+      if (alerter != null) {
+        unawaited(alerter.onAppResumed().then((_) {
+          if (mounted) unawaited(_syncPassAlert());
+        }));
+      }
     }
   }
 

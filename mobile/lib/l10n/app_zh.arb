@@ -62,6 +62,7 @@
     }
   },
   "remoteSkyPassAlertUnavailable": "系统提醒不可用 · 仅应用内倒计时",
+  "remoteSkyPassAlertDisabled": "过境系统提醒已关闭 · 可在主动 Agent 设置中开启",
   "@remoteSkyPassDownlink": {
     "placeholders": {
       "mhz": {

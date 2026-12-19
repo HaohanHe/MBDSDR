@@ -20,6 +20,9 @@ abstract class ProactiveNotifier {
 
   /// 应用回到前台：重新查询系统通知权限（不重复弹系统授权框）。
   Future<void> onAppResumed();
+
+  /// 撤销一条已显示/排队的主动值守通知（建议消失或关闭系统通知时）。
+  Future<void> cancel(int id);
 }
 
 /// 可选能力：查询系统通知总开关是否开启（不触发授权弹框）。
@@ -42,6 +45,7 @@ abstract class ProactiveNotificationHost {
     required String body,
     required NotificationDetails details,
   });
+  Future<void> cancel({required int id});
 }
 
 class _PluginHost
@@ -82,6 +86,11 @@ class _PluginHost
     } catch (_) {
       return null;
     }
+  }
+
+  @override
+  Future<void> cancel({required int id}) async {
+    await _plugin.cancel(id: id);
   }
 
   @override
@@ -193,6 +202,16 @@ class LocalProactiveNotifier implements ProactiveNotifier {
 
   /// 应用启动时调用一次：若本次是从主动值守通知点击冷启动，触发 [onTap]。
   /// 不在此处请求通知权限（避免启动即弹权限框）。
+  @override
+  Future<void> cancel(int id) async {
+    if (!_pluginReady) return;
+    try {
+      await _host.cancel(id: id);
+    } catch (_) {
+      // 撤销失败不影响后续状态；同一 id 下次显示会覆盖。
+    }
+  }
+
   @override
   Future<void> handleLaunchTap() async {
     if (!await _ensurePlugin()) return;

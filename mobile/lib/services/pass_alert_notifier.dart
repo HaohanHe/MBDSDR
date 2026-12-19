@@ -25,6 +25,10 @@ abstract class PassAlertNotifier {
 
   /// 清除指定 id 的提醒与尚未触发的预约（过境已开始/数据不可用/离开窗口）。
   Future<void> cancel(int id);
+
+  /// 应用回到前台：只查询系统通知开关（不再次弹授权框）；查到已开启时
+  /// 解除首次被拒留下的不可用缓存，让下一次预约可以成功。
+  Future<void> onAppResumed();
 }
 
 /// 真机实现：flutter_local_notifications 23.x。
@@ -32,8 +36,11 @@ abstract class PassAlertNotifier {
 /// 初始化与 Android 13+ 通知权限都延迟到第一次真正要提醒时，避免进页面
 /// 就弹权限；失败后不再重试，按「系统通知不可用」处理。
 class LocalPassAlertNotifier implements PassAlertNotifier {
-  LocalPassAlertNotifier({FlutterLocalNotificationsPlugin? plugin})
-      : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
+  LocalPassAlertNotifier({
+    FlutterLocalNotificationsPlugin? plugin,
+    Future<bool?> Function()? notificationsEnabled,
+  }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
+       _notificationsEnabled = notificationsEnabled;
 
   static const String channelId = 'mbdsdr-passes';
   static const NotificationDetails _details = NotificationDetails(
@@ -48,9 +55,26 @@ class LocalPassAlertNotifier implements PassAlertNotifier {
   );
 
   final FlutterLocalNotificationsPlugin _plugin;
+  final Future<bool?> Function()? _notificationsEnabled;
   bool _initialized = false;
   bool _available = false;
   static bool _timezoneReady = false;
+
+  @override
+  Future<void> onAppResumed() async {
+    if (!_initialized || _available) return;
+    try {
+      final bool? enabled = _notificationsEnabled != null
+          ? await _notificationsEnabled()
+          : await _plugin
+                .resolvePlatformSpecificImplementation<
+                    AndroidFlutterLocalNotificationsPlugin>()
+                ?.areNotificationsEnabled();
+      if (enabled != null) _available = enabled;
+    } catch (_) {
+      // 查询失败保持不可用，不假装提醒会响。
+    }
+  }
 
   Future<bool> _ensureReady() async {
     if (_initialized) return _available;

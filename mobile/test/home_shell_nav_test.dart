@@ -139,6 +139,7 @@ class _AutoConnectFakeClient extends RtlTcpClient {
 class _FakeProactiveNotifier implements ProactiveNotifier {
   final List<({int id, String title, String body})> shown =
       <({int id, String title, String body})>[];
+  final List<int> cancelled = <int>[];
   int resumedCalls = 0;
   bool allowShow = true;
   @override
@@ -146,6 +147,11 @@ class _FakeProactiveNotifier implements ProactiveNotifier {
   @override
   Future<void> onAppResumed() async {
     resumedCalls += 1;
+  }
+
+  @override
+  Future<void> cancel(int id) async {
+    cancelled.add(id);
   }
 
   @override
@@ -975,6 +981,45 @@ void main() {
     expect(notifier.shown.length, 2);
     expect(notifier.shown.last.body, contains('192.168.1.50:1234'));
 
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('主动值守建议消失或关闭通知时撤销旧系统通知', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.firstRunGuideSeen = true;
+    settings.stationLat = 10.0;
+    settings.stationLon = 20.0;
+    settings.stationAlt = 0.0;
+    settings.proactiveNotifications = true;
+    final radio = RadioController();
+    final notifier = _FakeProactiveNotifier();
+
+    await tester.pumpWidget(
+      _wrap(settings, radio, proactiveNotifier: notifier),
+    );
+    await tester.pump();
+    settings.rtlHost = '192.168.1.50';
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(notifier.shown.length, 1);
+    final int firstId = notifier.shown.single.id;
+
+    // 条件消失（清空主机）→ 旧通知必须撤销。
+    settings.rtlHost = '';
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(notifier.cancelled, contains(firstId));
+
+    // 再次出现建议 → 关闭「系统通知」开关后同样撤销。
+    settings.rtlHost = '192.168.1.51';
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(notifier.shown.length, 2);
+    final int secondId = notifier.shown.last.id;
+    settings.proactiveNotifications = false;
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(notifier.cancelled, contains(secondId));
     await tester.pumpWidget(const SizedBox.shrink());
   });
   testWidgets('关闭「系统通知」开关后不发系统通知；重新开启恢复', (tester) async {

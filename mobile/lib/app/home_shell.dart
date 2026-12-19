@@ -157,7 +157,7 @@ class _HomeShellState extends State<HomeShell>
 
   /// 系统通知（主动值守）：新出现的建议用系统通知提醒一次。
   ProactiveNotifier? _proactiveNotifier;
-  final Set<String> _notifiedSignatures = <String>{};
+  final Map<String, int> _notifiedIds = <String, int>{};
   AppLocalizations? _l10n;
   Timer? _notifyDebounce;
 
@@ -174,7 +174,11 @@ class _HomeShellState extends State<HomeShell>
     final ProactiveAgentController? agent = _proactiveAgent;
     final ProactiveNotifier? notifier = _proactiveNotifier;
     if (!(_maybeRead<SettingsService>()?.proactiveNotifications ?? false)) {
-      _notifiedSignatures.clear();
+      final List<int> staleIds = _notifiedIds.values.toList(growable: false);
+      _notifiedIds.clear();
+      for (final int id in staleIds) {
+        if (notifier != null) unawaited(notifier.cancel(id));
+      }
       return;
     }
     final AppLocalizations? l10n = _l10n;
@@ -189,18 +193,26 @@ class _HomeShellState extends State<HomeShell>
       final (String title, String body) = _notificationText(l10n, s);
       final String sig = '$title|$body';
       currentSignatures.add(sig);
-      if (!_notifiedSignatures.add(sig)) continue;
+      if (_notifiedIds.containsKey(sig)) continue;
+      final int id = sig.hashCode & 0x7fffffff;
+      _notifiedIds[sig] = id;
       unawaited(
-        notifier
-            .show(id: sig.hashCode & 0x7fffffff, title: title, body: body)
-            .then((bool ok) {
-              if (!ok) _notifiedSignatures.remove(sig);
-            }),
+        notifier.show(id: id, title: title, body: body).then((bool ok) {
+          if (!ok) {
+            _notifiedIds.remove(sig);
+          } else if (!_notifiedIds.containsKey(sig)) {
+            unawaited(notifier.cancel(id));
+          }
+        }),
       );
     }
-    _notifiedSignatures.removeWhere(
-      (String sig) => !currentSignatures.contains(sig),
-    );
+    final List<String> gone = _notifiedIds.keys
+        .where((String sig) => !currentSignatures.contains(sig))
+        .toList(growable: false);
+    for (final String sig in gone) {
+      final int? id = _notifiedIds.remove(sig);
+      if (id != null) unawaited(notifier.cancel(id));
+    }
   }
 
   /// 点主动值守系统通知 → 切到 AI 值守页（底栏「AI」，索引 2）。

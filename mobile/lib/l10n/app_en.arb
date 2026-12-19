@@ -28,6 +28,7 @@
   "remoteSkyPassAlertBody": "{name} passes in {minutes} min",
   "remoteSkyPassAlertScheduled": "Pass reminder scheduled for {time}",
   "remoteSkyPassAlertUnavailable": "System reminders unavailable · in-app countdown only",
+  "remoteSkyPassAlertDisabled": "Pass system reminders are off · enable them in Proactive Agent settings",
   "remoteSkyNoObjects": "No above-horizon RF targets in the current snapshot",
   "remoteSkyViewMeta": "Desktop view",
   "remoteSkyConditions": "Conditions",

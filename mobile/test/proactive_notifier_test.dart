@@ -14,6 +14,7 @@ class _FakeHost
   bool permissionGranted = true;
   bool? notificationsEnabledValue = true;
   final List<String> shownTitles = <String>[];
+  final List<int> cancelledIds = <int>[];
 
   @override
   Future<bool?> initialize({
@@ -51,6 +52,11 @@ class _FakeHost
     required NotificationDetails details,
   }) async {
     shownTitles.add(title);
+  }
+
+  @override
+  Future<void> cancel({required int id}) async {
+    cancelledIds.add(id);
   }
 }
 
