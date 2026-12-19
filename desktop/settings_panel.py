@@ -501,7 +501,7 @@ class ServiceSettingsPanel(QWidget):
         if isinstance(exc, OSError) and exc.errno == errno.EADDRINUSE:
             return (f"状态：{service}启动失败——端口 {port} 被占用；"
                     f"改端口后重新勾选启用，或先关闭占用该端口的程序")
-        reason = getattr(exc, "strerror", None) or str(exc) or type(exc).__name__
+        reason = ("无权限绑定该端口（权限不足或端口受限）" if isinstance(exc, OSError) and exc.errno in (errno.EACCES, errno.EPERM) else (getattr(exc, "strerror", None) or str(exc) or type(exc).__name__))
         return (f"状态：{service}启动失败（{reason}）；"
                 f"检查端口 {port} 是否被占用、是否有权限，改端口后重新启用")
 
