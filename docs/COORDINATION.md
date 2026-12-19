@@ -5798,6 +5798,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/core/tool_surface_map.py` | 冲刺线/6fc90c2d（REGISTRY_ONLY_WHITELIST 加 audio_input_list/audio_record） | 2026-12-19 08:30 | 本笔 |
 | `docs/tool-availability.md` | 冲刺线/6fc90c2d（工具台账加 2 行并更新总数 563→565 / 一类 430→432） | 2026-12-19 08:30 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加声卡输入录音批协调行） | 2026-12-19 08:30 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（sdr_tools 行漂移：站址提醒锚点 5600→5639） | 2026-12-19 08:31 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 sdr_tools 锚点重定位协调行） | 2026-12-19 08:31 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
