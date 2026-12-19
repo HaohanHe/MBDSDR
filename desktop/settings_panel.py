@@ -335,7 +335,7 @@ class ServiceSettingsPanel(QWidget):
             self.rc_port.setEnabled(rc_on)
             self.rc_port.setValue(int(self._settings.get("rc_port", DEFAULT_RC_PORT)))
         except (TypeError, ValueError) as exc:
-            self._notify(f"远程控制设置回填失败（按默认显示）：{exc}")
+            self._notify("远程控制设置回填失败（按默认显示）。下一步：在「远程控制」里重新填写端口并保存；仍失败请检查配置文件是否被改坏。")
         try:
             web_on = bool(self._settings.get("web_enabled", False))
             self.web_check.blockSignals(True)
@@ -344,7 +344,7 @@ class ServiceSettingsPanel(QWidget):
             self.web_port.setEnabled(web_on)
             self.web_port.setValue(int(self._settings.get("web_port", DEFAULT_WEB_PORT)))
         except (TypeError, ValueError) as exc:
-            self._notify(f"Web 服务设置回填失败（按默认显示）：{exc}")
+            self._notify("Web 服务设置回填失败（按默认显示）。下一步：在「Web 服务」里重新填写端口并保存；仍失败请检查配置文件是否被改坏。")
 
     def _persist(self, key: str, value) -> None:
         """写一项设置；失败必须显示出来（否则用户以为保存了、重启却丢了）。"""
@@ -354,7 +354,7 @@ class ServiceSettingsPanel(QWidget):
         try:
             self._settings.set(key, value)
         except (TypeError, ValueError) as exc:
-            self._notify(f"{key} 保存失败：{exc}（改动可能重启后丢失）")
+            self._notify(f"{key} 保存失败（改动可能重启后丢失）。下一步：确认取值有效且配置文件可写后重试。")
 
     def restore_enabled_services(self):
         """按持久化的上次状态恢复服务：仅当用户上次显式启用过才重新监听。
@@ -898,7 +898,7 @@ class SettingsPanel(QWidget):
                 sq_sig.connect(self._on_squelch_from_control)
             self._host_signals_wired = True
         except (RuntimeError, TypeError) as exc:
-            self._notify(f"与控制面板同步失败（改动只在本会话生效）：{exc}")
+            self._notify("与控制面板同步失败（改动只在本会话生效）。下一步：重启应用让设置重新绑定；仍失败请查看诊断日志。")
 
     def _on_step_from_control(self, hz):
         if self._settings is not None:
@@ -944,7 +944,7 @@ class SettingsPanel(QWidget):
             try:
                 self._apply(item, self._current_value(item))
             except (AttributeError, TypeError, ValueError) as exc:
-                self._notify(f"启动时同步 {item.label} 失败：{exc}")
+                self._notify(f"启动时同步 {item.label} 失败。下一步：打开「设置」检查该项取值后重新应用。")
 
     # ------------------------------------------------------------ 取/存
     @staticmethod
@@ -1835,7 +1835,7 @@ class SettingsPanel(QWidget):
                 return getattr(getattr(h, "ai_panel", None), "agent", None) is not None
         except (AttributeError, KeyError, RuntimeError, TypeError, ValueError) as e:
             # 单点生效失败不许拖垮面板，但必须让用户看到"已保存、未生效"
-            self._notify(f"应用失败（已保存配置）：{e}")
+            self._notify("应用失败（已保存配置）。下一步：重启应用使该项配置生效；仍失败请查看诊断日志。")
             return False
         return False
 
@@ -1905,7 +1905,7 @@ class SettingsPanel(QWidget):
         try:
             sp._redraw()
         except (AttributeError, RuntimeError, TypeError) as exc:
-            self._notify(f"频谱重绘失败（参数已生效）：{exc}")
+            self._notify("频谱重绘失败（参数已生效）。下一步：切换一次瀑布/频谱显示或重启应用恢复绘制。")
         return True
 
     @staticmethod
@@ -2034,7 +2034,7 @@ class SettingsPanel(QWidget):
             with open(path, "r", encoding="utf-8") as f:
                 payload = json.load(f)
         except (OSError, ValueError) as e:
-            return ImportResult(error=f"读取失败：{e}")
+            return ImportResult(error="读取失败：文件不存在或无法读取。下一步：确认路径正确、文件未被占用且有读取权限后重试。")
         current = {item.key: self._current_value(item) for item in ALL_ITEMS}
         return parse_import(payload, current=current)
 

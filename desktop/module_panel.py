@@ -633,7 +633,7 @@ class ModulePanel(QWidget):
                 # 枚举失败 ≠ 没插设备：错误信息不得被空态文案覆盖
                 # （旧实现先 setText(异常) 再被"未发现SDR设备"盖掉，失败被吞）
                 self.device_info.setText(
-                    f"设备枚举失败: {enum_err}\n（这不等于没插设备）")
+                    f"设备枚举失败: {enum_err}\n（这不等于没插设备）。下一步：点「刷新」重试；仍失败请检查驱动与 SDR 运行库是否完整安装。")
             else:
                 self.device_info.setText(
                     "未检测到 SDR 设备\n插上 RTL-SDR/HackRF 后点刷新。")
@@ -661,7 +661,7 @@ class ModulePanel(QWidget):
             from mbdsdr_ai.device_capabilities import summarize_device
             summary = summarize_device(d)
         except Exception as e:
-            summary = f"能力未知（能力表不可用：{e}）"
+            summary = "能力未知（能力表不可用）。下一步：重新安装完整依赖后重启面板。"
             logger.warning("设备能力摘要生成失败：%s", e)
         self.device_info.setText(f"{d.get('driver', '?')}\n{summary}")
 

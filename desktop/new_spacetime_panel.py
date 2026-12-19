@@ -763,7 +763,7 @@ class NewSpacetimePanel(QWidget):
     def _on_refresh_result(self, result: dict) -> None:
         try:
             if result.get("error"):
-                self.passes_hint.setText(f"刷新失败：{result['error']}")
+                self.passes_hint.setText(f"刷新失败：{result['error']}\n下一步：点「刷新」重试；反复失败请检查网络并在诊断面板查看日志。")
                 self.passes_hint.setVisible(True)
                 self._populate_passes([])
                 self.chart.set_data([])

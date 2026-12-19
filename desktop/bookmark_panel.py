@@ -160,7 +160,7 @@ class BookmarkPanel(QWidget):
     # ------------------------------------------------------------ 初始化
     def _init_manager(self):
         if not _KERNEL_AVAILABLE:
-            self.status_label.setText(f"书签内核不可用: {_KERNEL_IMPORT_ERR}")
+            self.status_label.setText("书签内核不可用：书签存储模块未能加载。下一步：重新安装完整依赖后重开「书签」面板；已有书签文件未改动。"); logger.debug("书签内核导入失败: %s", _KERNEL_IMPORT_ERR)
             self._set_ops_enabled(False)
             return
         try:

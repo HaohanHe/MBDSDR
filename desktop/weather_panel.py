@@ -945,7 +945,7 @@ class WeatherPanel(QWidget):
         self._set_placeholder("解码失败")
         self._record_failure("错误", text.splitlines()[0], text)
         self._update_status()
-        QMessageBox.critical(self, "解码错误", text)
+        QMessageBox.critical(self, "解码错误", f"{text}\n\n下一步：确认录音来源与所选解码模式匹配，或查看失败记录中的原因后重试。")
 
     def _on_result(self, res: dict):
         # 12.1：先转发原始终态（成功/失败都发），质量行由接收方决定怎么用。

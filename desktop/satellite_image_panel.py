@@ -92,7 +92,7 @@ class _AptIQDecodeWorker(QObject):
                 sample_rate=self._sample_rate_hz)
         except Exception as exc:  # noqa: BLE001 - worker boundary
             logger.debug("APT 解码线程失败（%s）: %s", self._path, exc)
-            result = {"error": f"{type(exc).__name__}: {_clean_exc(exc)}"}
+            result = {"error": _clean_exc(exc)}
         self.finished.emit(result)
 
 
@@ -118,7 +118,7 @@ class _SstvIQDecodeWorker(QObject):
                 offset_hz=self._offset_hz)
         except Exception as exc:  # noqa: BLE001 - worker boundary
             logger.debug("SSTV 解码线程失败（%s）: %s", self._path, exc)
-            result = {"error": f"{type(exc).__name__}: {_clean_exc(exc)}"}
+            result = {"error": _clean_exc(exc)}
         self.finished.emit(result)
 
 
@@ -367,7 +367,7 @@ class SatelliteImagePanel(QWidget):
         except Exception as exc:
             logger.debug("LRPT 解码器导入失败，本次解码不启动: %s", exc)
             self.stats_label.setText(
-                f"LRPT 解码器不可用: {type(exc).__name__}: {_clean_exc(exc)}")
+                f"LRPT 解码器不可用（{_clean_exc(exc)}）。下一步：重新安装完整解码依赖后重试。")
             return False
 
         params = {
@@ -437,7 +437,7 @@ class SatelliteImagePanel(QWidget):
         error = str(result.get("error") or "")
         if error:
             self.image_label.setText(SAT_FAILED_TEXT)
-            self.stats_label.setText(f"APT 解码失败: {error[:220]}")
+            self.stats_label.setText(f"APT 解码失败: {error[:220]}。下一步：确认 IQ 录音来自 NOAA APT 且采样率匹配后重试。")
             self.progress.setValue(0)
             return
         outputs = list(result.get("outputs") or [])
@@ -526,7 +526,7 @@ class SatelliteImagePanel(QWidget):
         error = str(result.get("error") or "")
         if error:
             self.image_label.setText(SAT_FAILED_TEXT)
-            self.stats_label.setText(f"SSTV 解码失败: {error[:220]}")
+            self.stats_label.setText(f"SSTV 解码失败: {error[:220]}。下一步：确认 IQ 录音为 SSTV 且解调方式匹配后重试。")
             self.progress.setValue(0)
             return
         png = result.get("output_path")
@@ -652,7 +652,7 @@ class SatelliteImagePanel(QWidget):
             result = _apt.decode_apt(audio, self._audio_sr)
         except Exception as e:
             logger.debug("APT 内存解码失败: %s", e)
-            self.stats_label.setText(f"解码失败: {_clean_exc(e)}")
+            self.stats_label.setText(f"解码失败: {_clean_exc(e)}。下一步：确认录音来自 NOAA APT 且采样率匹配后重试。")
             self.image_label.setText(SAT_FAILED_TEXT)
             return
         if not result.get("apt_present"):
@@ -673,7 +673,7 @@ class SatelliteImagePanel(QWidget):
             paths = _apt.save_apt_png(result, prefix)
         except Exception as e:
             logger.debug("APT 出图保存失败（%s）: %s", prefix, e)
-            self.stats_label.setText(f"保存 PNG 失败: {_clean_exc(e)}")
+            self.stats_label.setText(f"保存 PNG 失败: {_clean_exc(e)}。下一步：检查输出目录可写与磁盘空间后重试。")
             return
         combo = paths.get("combo")
         self._current_png = combo

@@ -5804,6 +5804,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_write_tool_grading.py` | 冲刺线/6fc90c2d（写工具总数 108→109；新增 audio_record confirm 分级门测试） | 2026-12-19 08:35 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 audio_record 写分级协调行） | 2026-12-19 08:35 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（锚点维护：COORDINATION 引用 tool_registry.py MODEL_HARD_GATE_PATTERNS 557→559（audio_record 分级提交后行号漂移）） | 2026-12-19 08:37 | 本笔 |
+| `desktop/bookmark_panel.py` | 冲刺线/6fc90c2d（书签内核不可用改人话+下一步（原始错误进 debug 日志）） | 2026-12-19 08:43 | 本笔 |
+| `desktop/module_panel.py` | 冲刺线/6fc90c2d（设备枚举失败/能力摘要失败补下一步并去异常原文） | 2026-12-19 08:43 | 本笔 |
+| `desktop/new_spacetime_panel.py` | 冲刺线/6fc90c2d（过境刷新失败提示补下一步） | 2026-12-19 08:43 | 本笔 |
+| `desktop/settings_panel.py` | 冲刺线/6fc90c2d（7 处设置保存/回填/应用/重绘/导入失败改固定人话+下一步） | 2026-12-19 08:43 | 本笔 |
+| `desktop/satellite_image_panel.py` | 冲刺线/6fc90c2d（APT/SSTV/LRPT 解码失败提示补下一步并去异常类名） | 2026-12-19 08:43 | 本笔 |
+| `desktop/weather_panel.py` | 冲刺线/6fc90c2d（解码错误弹窗补下一步） | 2026-12-19 08:43 | 本笔 |
+| `tests/test_desktop_next_step_copy.py` | 冲刺线/6fc90c2d（新增 4 项去裸异常回归测试） | 2026-12-19 08:43 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
