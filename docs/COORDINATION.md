@@ -6094,6 +6094,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/proactive_notifier_test.dart` | 冲刺线/6fc90c2d（主动值守通知权限回前台复检与失败重试） | 2026-12-20 01:15 | 本笔 |
 | `mobile/test/home_shell_nav_test.dart` | 冲刺线/6fc90c2d（主动值守通知权限回前台复检与失败重试） | 2026-12-20 01:15 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（重定位 proactive_notifier 文档行号锚点） | 2026-12-20 01:18 | 本笔 |
+| `docs/always-on-20261216.md` | 冲刺线/6fc90c2d（always-on 文档追加本轮修复） | 2026-12-20 01:20 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
