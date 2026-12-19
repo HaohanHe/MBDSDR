@@ -3,12 +3,17 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/services/proactive_notifier.dart';
 
-class _FakeHost implements ProactiveNotificationHost {
+class _FakeHost
+    implements ProactiveNotificationHost, ProactiveNotificationPermissionProbe {
   DidReceiveNotificationResponseCallback? onResponse;
   bool launchFromNotification = false;
   int initCalls = 0;
   int launchDetailCalls = 0;
   int permissionCalls = 0;
+  int enabledCalls = 0;
+  bool permissionGranted = true;
+  bool? notificationsEnabledValue = true;
+  final List<String> shownTitles = <String>[];
 
   @override
   Future<bool?> initialize({
@@ -29,7 +34,13 @@ class _FakeHost implements ProactiveNotificationHost {
   @override
   Future<bool?> requestPermission() async {
     permissionCalls += 1;
-    return true;
+    return permissionGranted;
+  }
+
+  @override
+  Future<bool?> areNotificationsEnabled() async {
+    enabledCalls += 1;
+    return notificationsEnabledValue;
   }
 
   @override
@@ -38,7 +49,9 @@ class _FakeHost implements ProactiveNotificationHost {
     required String title,
     required String body,
     required NotificationDetails details,
-  }) async {}
+  }) async {
+    shownTitles.add(title);
+  }
 }
 
 void main() {
@@ -77,5 +90,30 @@ void main() {
     final notifier = LocalProactiveNotifier(host: host, onTap: () => taps++);
     await notifier.handleLaunchTap();
     expect(taps, 0);
+  });
+
+  test('首次权限被拒后，在系统设置打开通知并回前台可恢复，且不重复请求权限', () async {
+    final host = _FakeHost()
+      ..permissionGranted = false
+      ..notificationsEnabledValue = false;
+    final notifier = LocalProactiveNotifier(host: host);
+    expect(
+      await notifier.show(id: 1, title: 't', body: 'b'),
+      isFalse,
+    );
+    expect(host.permissionCalls, 1);
+    expect(host.shownTitles, isEmpty);
+
+    // 用户去系统设置打开了通知开关后回到应用：只查询不再次弹授权框。
+    host.notificationsEnabledValue = true;
+    await notifier.onAppResumed();
+    expect(host.enabledCalls, 1);
+    expect(host.permissionCalls, 1);
+    expect(
+      await notifier.show(id: 1, title: 't2', body: 'b2'),
+      isTrue,
+    );
+    expect(host.permissionCalls, 1, reason: '回前台复检不得再次触发授权请求');
+    expect(host.shownTitles, ['t2']);
   });
 }

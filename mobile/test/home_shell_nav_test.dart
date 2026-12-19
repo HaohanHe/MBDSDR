@@ -139,8 +139,15 @@ class _AutoConnectFakeClient extends RtlTcpClient {
 class _FakeProactiveNotifier implements ProactiveNotifier {
   final List<({int id, String title, String body})> shown =
       <({int id, String title, String body})>[];
+  int resumedCalls = 0;
+  bool allowShow = true;
   @override
   Future<void> handleLaunchTap() async {}
+  @override
+  Future<void> onAppResumed() async {
+    resumedCalls += 1;
+  }
+
   @override
   Future<bool> show({
     required int id,
@@ -148,7 +155,7 @@ class _FakeProactiveNotifier implements ProactiveNotifier {
     required String body,
   }) async {
     shown.add((id: id, title: title, body: body));
-    return true;
+    return allowShow;
   }
 }
 
@@ -906,6 +913,67 @@ void main() {
     await tester.pump(const Duration(milliseconds: 700));
     expect(notifier.shown.length, 2);
     expect(notifier.shown.last.body, contains('192.168.1.50:1235'));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('主动值守通知：回前台调用 onAppResumed 复检权限', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.firstRunGuideSeen = true;
+    settings.stationLat = 10.0;
+    settings.stationLon = 20.0;
+    settings.stationAlt = 0.0;
+    final radio = RadioController();
+    final notifier = _FakeProactiveNotifier();
+
+    await tester.pumpWidget(
+      _wrap(settings, radio, proactiveNotifier: notifier),
+    );
+    await tester.pump();
+    expect(notifier.resumedCalls, 0);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump();
+    expect(notifier.resumedCalls, 1);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('系统通知首次被拦截后，下一次分发重试同一条建议', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.firstRunGuideSeen = true;
+    settings.stationLat = 10.0;
+    settings.stationLon = 20.0;
+    settings.stationAlt = 0.0;
+    settings.proactiveNotifications = true;
+    final radio = RadioController();
+    final notifier = _FakeProactiveNotifier()..allowShow = false;
+
+    await tester.pumpWidget(
+      _wrap(settings, radio, proactiveNotifier: notifier),
+    );
+    await tester.pump();
+    settings.rtlHost = '192.168.1.50';
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(notifier.shown.length, 1, reason: '首次提醒被拦截仍尝试过一次');
+
+    // 权限已由系统设置/回前台恢复后，下一次建议分发必须重试同一条提醒。
+    notifier.allowShow = true;
+    settings.proactivePassReminders = false;
+    await tester.pump();
+    settings.proactivePassReminders = true;
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(notifier.shown.length, 2);
+    expect(notifier.shown.last.body, contains('192.168.1.50:1234'));
 
     await tester.pumpWidget(const SizedBox.shrink());
   });

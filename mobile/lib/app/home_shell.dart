@@ -132,6 +132,12 @@ class _HomeShellState extends State<HomeShell>
     if (state == AppLifecycleState.resumed) {
       _maybeRead<RadioController>()?.retryReconnectNow(); _maybeRead<DeviceGatewayStatusController>()?.refresh();
       _connectSavedReceiverIfDisconnected();
+      final ProactiveNotifier? notifier = _proactiveNotifier;
+      if (notifier != null) {
+        unawaited(notifier.onAppResumed().then((_) {
+          if (mounted) _dispatchNotifications();
+        }));
+      }
     }
   }
 
@@ -185,7 +191,11 @@ class _HomeShellState extends State<HomeShell>
       currentSignatures.add(sig);
       if (!_notifiedSignatures.add(sig)) continue;
       unawaited(
-        notifier.show(id: sig.hashCode & 0x7fffffff, title: title, body: body),
+        notifier
+            .show(id: sig.hashCode & 0x7fffffff, title: title, body: body)
+            .then((bool ok) {
+              if (!ok) _notifiedSignatures.remove(sig);
+            }),
       );
     }
     _notifiedSignatures.removeWhere(

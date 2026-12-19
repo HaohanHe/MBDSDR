@@ -17,6 +17,15 @@ abstract class ProactiveNotifier {
 
   /// 应用启动时调用一次：若本次是从主动值守通知点击冷启动，触发内部 onTap。
   Future<void> handleLaunchTap();
+
+  /// 应用回到前台：重新查询系统通知权限（不重复弹系统授权框）。
+  Future<void> onAppResumed();
+}
+
+/// 可选能力：查询系统通知总开关是否开启（不触发授权弹框）。
+/// 假宿主不实现时保持原缓存，等下次 show 再按原逻辑判断。
+abstract class ProactiveNotificationPermissionProbe {
+  Future<bool?> areNotificationsEnabled();
 }
 
 /// 插件调用的最小宿主接口：便于测试注入替身；生产由 [_PluginHost] 包真实插件。
@@ -35,7 +44,8 @@ abstract class ProactiveNotificationHost {
   });
 }
 
-class _PluginHost implements ProactiveNotificationHost {
+class _PluginHost
+    implements ProactiveNotificationHost, ProactiveNotificationPermissionProbe {
   _PluginHost(this._plugin);
   final FlutterLocalNotificationsPlugin _plugin;
 
@@ -59,6 +69,19 @@ class _PluginHost implements ProactiveNotificationHost {
             AndroidFlutterLocalNotificationsPlugin>();
     if (android == null) return Future<bool?>.value(null);
     return android.requestNotificationsPermission();
+  }
+
+  @override
+  Future<bool?> areNotificationsEnabled() async {
+    final AndroidFlutterLocalNotificationsPlugin? android = _plugin
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+    if (android == null) return null;
+    try {
+      return await android.areNotificationsEnabled();
+    } catch (_) {
+      return null;
+    }
   }
 
   @override
@@ -145,6 +168,26 @@ class LocalProactiveNotifier implements ProactiveNotifier {
     } catch (_) {
       _available = false;
       return false;
+    }
+  }
+
+  /// 应用回前台：用户可能已在系统设置里打开通知权限。只查询现有开关，
+  /// 不再次弹系统授权框；查到已开启后解除首次被拒留下的不可用缓存。
+  @override
+  Future<void> onAppResumed() async {
+    if (!_permissionChecked || _available) return;
+    if (!await _ensurePlugin()) return;
+    final ProactiveNotificationHost host = _host;
+    if (host is! ProactiveNotificationPermissionProbe) return;
+    try {
+      final bool? enabled =
+          await (host as ProactiveNotificationPermissionProbe)
+              .areNotificationsEnabled();
+      if (enabled != null) {
+        _available = enabled;
+      }
+    } catch (_) {
+      // 查询失败保持现状：下次 show 仍会按缓存返回 false，不假装成功。
     }
   }
 
