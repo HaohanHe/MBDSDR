@@ -44,3 +44,10 @@ def test_weather_real_chain_error_uses_clean_exc():
     s = _src("weather_panel.py")
     assert '真录链异常：{type(e).__name__}' not in s
     assert '真录链异常：{_clean_exc(e)}' in s
+
+def test_location_search_error_uses_clean_exc():
+    s = _src("location_panel.py")
+    assert 'f"{type(exc).__name__}: {exc}"' not in s
+    assert "_clean_search_exc(exc)" in s
+    assert "def _clean_search_exc" in s
+

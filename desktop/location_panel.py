@@ -121,7 +121,7 @@ def _search_once(provider, query: str) -> _SearchResult:
         return _SearchResult(query, tuple(hits or ()), error)
     except Exception as exc:  # noqa: BLE001
         logger.debug("地点检索失败（关键字 %s）: %s", query, exc)
-        return _SearchResult(query, (), f"{type(exc).__name__}: {exc}")
+        return _SearchResult(query, (), f"地点检索出错：{_clean_search_exc(exc)}")
 
 
 class _SearchWorker(QThread):
@@ -740,3 +740,12 @@ class LocationPanel(QFrame):
         # 关闭只是藏起来（复用同一实例，不销毁）；正在跑的搜索允许它自己结束
         event.ignore()
         self.hide()
+
+
+def _clean_search_exc(exc):
+    """地点搜索失败的界面文案：复用 clean_exc 整形，不直出异常类名。"""
+    try:
+        from mbdsdr_ai.tool_results import clean_exc
+        return clean_exc(exc)
+    except Exception:
+        return "检索服务异常（原因见诊断日志）"

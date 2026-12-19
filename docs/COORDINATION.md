@@ -6039,6 +6039,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_desktop_clean_error_copy.py` | 冲刺线/6fc90c2d（桌面失败文案去异常类名/原文：设备枚举/过境刷新/能力协商/授权签发/预览帧/真录链） | 2026-12-19 23:15 | 本笔 |
 | `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（回前台立即刷新桌面网关状态（不等 3 秒轮询）） | 2026-12-19 23:20 | 本笔 |
 | `mobile/test/home_shell_nav_test.dart` | 冲刺线/6fc90c2d（回前台立即刷新桌面网关状态（不等 3 秒轮询）） | 2026-12-19 23:20 | 本笔 |
+| `desktop/location_panel.py` | 冲刺线/6fc90c2d（地点检索失败文案经 clean_exc 整形，不直出异常类名；钉扎测试同步） | 2026-12-19 23:25 | 本笔 |
+| `tests/test_location_panel.py` | 冲刺线/6fc90c2d（地点检索失败文案经 clean_exc 整形，不直出异常类名；钉扎测试同步） | 2026-12-19 23:25 | 本笔 |
+| `tests/test_desktop_clean_error_copy.py` | 冲刺线/6fc90c2d（地点检索失败文案经 clean_exc 整形，不直出异常类名；钉扎测试同步） | 2026-12-19 23:25 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

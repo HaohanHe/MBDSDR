@@ -194,7 +194,8 @@ def test_panel_search_failure_degrades_to_offline_hint(qapp, async_search):
         panel.search_btn.click()
         _wait_for_search(qapp, panel)
         hint = panel.hint.text()
-        assert "OSError: boom" in hint and "示例查询" in hint
+        assert "boom" in hint and "示例查询" in hint
+        assert "OSError" not in hint
         assert "经纬网仍可点选" in hint and "手填经纬度" in hint
         assert "没有匹配" not in hint
         assert prov.calls == ["示例查询"]
@@ -407,8 +408,10 @@ def test_provider_preflight_failure_clears_old_results_with_reason(
         panel.search_edit.setText("本次查询")
         panel.search_btn.click()
         _wait_for_search(qapp, panel)
-        reason = "离线城市表不可读" if unavailable else "OSError: provider check failed"
+        reason = "离线城市表不可读" if unavailable else "provider check failed"
         assert reason in panel.hint.text()
+        if not unavailable:
+            assert "OSError" not in panel.hint.text()
         assert "本次查询" in panel.hint.text()
         assert "经纬网仍可点选" in panel.hint.text()
         assert panel._results == []
