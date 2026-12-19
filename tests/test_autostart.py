@@ -209,3 +209,56 @@ def test_main_window_toggle_reverts_check_on_failure_and_reports(monkeypatch):
     monkeypatch.setattr(real_autostart, "is_enabled",
                         lambda: (_ for _ in ()).throw(RuntimeError("boom")))
     assert MainWindow._autostart_is_enabled(_FakeWindow()) is False
+
+def test_tools_menu_syncs_autostart_check_without_firing_toggle(monkeypatch):
+    import desktop.main_window as mw
+
+    from desktop import autostart as real_autostart
+
+    class _Action:
+        def __init__(self, checked):
+            self.checked = checked
+            self.blocked = []
+            self.set_calls = 0
+
+        def isChecked(self):
+            return self.checked
+
+        def blockSignals(self, flag):
+            self.blocked.append(flag)
+
+        def setChecked(self, value):
+            self.checked = value
+            self.set_calls += 1
+
+    class _W:
+        def __init__(self, checked):
+            self._autostart_action = _Action(checked)
+
+        def _autostart_is_enabled(self):
+            return mw.MainWindow._autostart_is_enabled(self)
+
+    # 外部状态：登记已开启，但菜单里仍是旧勾选 → 静默改为勾上，不触发 toggled。
+    monkeypatch.setattr(real_autostart, "is_enabled", lambda: True)
+    w = _W(False)
+    mw.MainWindow._sync_autostart_action(w)
+    assert w._autostart_action.checked is True
+    assert w._autostart_action.set_calls == 1
+    assert w._autostart_action.blocked == [True, False]
+
+    # 状态已经一致：不重复 setChecked。
+    mw.MainWindow._sync_autostart_action(w)
+    assert w._autostart_action.set_calls == 1
+
+    # 外部被关掉：菜单取消勾选。
+    monkeypatch.setattr(real_autostart, "is_enabled", lambda: False)
+    w2 = _W(True)
+    mw.MainWindow._sync_autostart_action(w2)
+    assert w2._autostart_action.checked is False
+    assert w2._autostart_action.blocked == [True, False]
+
+    # 没有菜单动作时安全返回（构造早/测试替身）。
+    class _Bare:
+        pass
+    mw.MainWindow._sync_autostart_action(_Bare())
+

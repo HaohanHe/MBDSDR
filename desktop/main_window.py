@@ -2081,7 +2081,7 @@ class MainWindow(QMainWindow):
         rigctl_action = QAction("Hamlib rigctld 控制...", self); rigctl_action.setToolTip("通过 Hamlib rigctld 控制电台（需外部先启动 rigctld，默认 127.0.0.1:4532）")
         rigctl_action.triggered.connect(self._open_rigctl_dialog); tools_menu.addAction(rigctl_action)
         self._autostart_action = QAction("开机自动启动（登录后自动运行 MBDSDR）", self); self._autostart_action.setCheckable(True); self._autostart_action.setToolTip("登录系统后自动打开 MBDSDR，让 SDR 与 GNSS 接收机保持在线；只写当前用户启动项，不改系统服务")
-        self._bind_shortcut(self._autostart_action, "tools.autostart"); self._autostart_action.setChecked(self._autostart_is_enabled()); self._autostart_action.toggled.connect(self._on_toggle_autostart); tools_menu.addAction(self._autostart_action); tools_menu.addSeparator()
+        self._bind_shortcut(self._autostart_action, "tools.autostart"); self._autostart_action.setChecked(self._autostart_is_enabled()); self._autostart_action.toggled.connect(self._on_toggle_autostart); tools_menu.addAction(self._autostart_action); tools_menu.addSeparator(); tools_menu.aboutToShow.connect(self._sync_autostart_action)
 
         about_action = QAction("关于 MBDSDR", self)
         self._bind_shortcut(about_action, "tools.about")
@@ -19154,6 +19154,20 @@ class MainWindow(QMainWindow):
                 self.statusBar().showMessage(f"静噪基线已恢复：{text}", MSG_NORMAL)
             except RuntimeError:
                 pass
+
+    def _sync_autostart_action(self) -> None:
+        """打开工具菜单时按真实登记状态同步勾选（外部改过启动项也不显示旧状态）。"""
+        action = getattr(self, "_autostart_action", None)
+        if action is None:
+            return
+        current = self._autostart_is_enabled()
+        if action.isChecked() == current:
+            return
+        action.blockSignals(True)
+        try:
+            action.setChecked(current)
+        finally:
+            action.blockSignals(False)
 
     def _on_toggle_autostart(self, checked: bool) -> None:
         """菜单勾选/取消「开机自动启动」；失败则把勾选回退并给出下一步。"""
