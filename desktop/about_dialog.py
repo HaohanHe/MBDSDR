@@ -69,7 +69,7 @@ class AboutDialog(QDialog):
         self.logo = _ClickableLogo(self)
         self.logo.setFixedSize(64, 64)
         self.logo.setAlignment(Qt.AlignCenter)
-        self.logo.setToolTip("MBDSDR")
+        self.logo.setToolTip("MBDSDR · 空间无线电观测台")
         icon_path = os.path.join(
             os.path.dirname(os.path.abspath(__file__)), "assets", "icon.png")
         pix = QPixmap(icon_path)

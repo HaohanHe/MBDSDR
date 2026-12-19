@@ -2067,19 +2067,19 @@ class MainWindow(QMainWindow):
         sat_tle_action.triggered.connect(self._on_update_sat_tle)
         tools_menu.addAction(sat_tle_action)
 
-        tour_action = QAction("JSON 天空导览...", self)
-        tour_action.setToolTip("载入 mbdsdr.sky-tour/1 JSON，按步骤播放天空视角与模拟时间")
+        tour_action = QAction("JSON 天空导览...", self); tour_action.setToolTip("载入 mbdsdr.sky-tour/1 JSON，按步骤播放天空视角与模拟时间")
         self._bind_shortcut(tour_action, "tools.sky_tour")
         tour_action.triggered.connect(self._open_sky_tour_dialog)
         tools_menu.addAction(tour_action)
-        pointing_action = QAction("望远镜指向闭环...", self)
-        pointing_action.setToolTip("云台粗指向 → 赤道仪精调 → 图像残差验证；两次动作均需人工确认")
+        pointing_action = QAction("望远镜指向闭环...", self); pointing_action.setToolTip("云台粗指向 → 赤道仪精调 → 图像残差验证；两次动作均需人工确认")
         self._bind_shortcut(pointing_action, "tools.pointing")
         pointing_action.triggered.connect(self._open_pointing_dialog)
         tools_menu.addAction(pointing_action)
         radio_action = QAction("电台 CAT 控制...", self); radio_action.setToolTip("串口 CAT 控频/模式/PTT（ICOM/Yaesu/Kenwood/协谷 G106C；G106C 与 RTS/DTR 控 PTT 未真机验证）")
         radio_action.triggered.connect(self._open_radio_cat_dialog)
         tools_menu.addAction(radio_action)
+        audio_action = QAction("声卡输入录音...", self); audio_action.setToolTip("录声卡输入为 WAV（如协谷 G106C DE-19 解调音频）；未接声卡/未装 sounddevice 时如实报错")
+        audio_action.triggered.connect(self._open_audio_record_dialog); tools_menu.addAction(audio_action)
 
         tools_menu.addSeparator()
 
@@ -18940,3 +18940,11 @@ class MainWindow(QMainWindow):
         open_radio_cat_dialog(self)
         self.statusBar().showMessage(
             "电台 CAT 控制已打开（连接前不会驱动电台）", MSG_NORMAL)
+
+    def _open_audio_record_dialog(self, *_args) -> None:
+        """打开声卡输入录音对话框（解调音频 WAV；未接设备/未装 sounddevice 如实报错）。"""
+        try:
+            from desktop.audio_record_dialog import open_audio_record_dialog
+        except ImportError:  # 裸导入 main_window 的桌面脚本上下文
+            from audio_record_dialog import open_audio_record_dialog
+        open_audio_record_dialog(self)
