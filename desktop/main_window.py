@@ -1915,7 +1915,7 @@ class MainWindow(QMainWindow):
 
         exit_action = QAction("退出", self)
         self._bind_shortcut(exit_action, "file.quit")
-        exit_action.triggered.connect(self.close)
+        exit_action.triggered.connect(self._quit_application)
         file_menu.addAction(exit_action)
 
         # 视图菜单
@@ -18546,6 +18546,11 @@ class MainWindow(QMainWindow):
             except RuntimeError:
                 pass
         """关闭时断开连接并保存配置。"""
+        # 常驻在线：空闲时缩到系统托盘让 SDR/GNSS 继续跑；发射/录音/主动退出走原收尾。
+        _hide_tray = getattr(self, "_maybe_hide_to_tray_for_close", None)
+        if callable(_hide_tray) and _hide_tray():
+            event.ignore()
+            return
         # 发射中关窗必须先确认：窗口一关就断波，误触即中止别人的通联。
         if self._tx_session is not None \
                 and not self._confirm_stop_tx("退出程序"):
@@ -19194,3 +19199,20 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, "开机自动启动", message)
             except RuntimeError:
                 pass
+
+    def _maybe_hide_to_tray_for_close(self) -> bool:
+        """空闲关窗最小化到托盘，保持 SDR/GNSS 常驻；任何异常都退回真实关闭。"""
+        try:
+            from tray_support import maybe_hide_to_tray
+            return bool(maybe_hide_to_tray(self))
+        except Exception as exc:  # noqa: BLE001 - 托盘失败不阻断开窗
+            logger.warning("最小化到托盘失败，按正常关闭处理: %s", exc)
+            return False
+
+    def _quit_application(self) -> None:
+        """File→退出：真正关闭并释放硬件，不能被托盘缩窗拦截。"""
+        self._tray_quit_requested = True
+        try:
+            self.close()
+        finally:
+            self._tray_quit_requested = False
