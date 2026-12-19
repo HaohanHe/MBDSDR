@@ -196,8 +196,7 @@ class AudioRecordDialog(QDialog):
             "out_path": self.path_edit.text().strip() or None,
             "stop_event": self._stop_event,
         }
-        self.record_btn.setEnabled(False)
-        self.stop_btn.setEnabled(True)
+        self._set_recording_ui(True)
         self._started_mono = time.monotonic()
         self._tick.start()
         self._set_status("正在录音… 已录 0.0 秒（可点「停止」提前结束）")
@@ -206,6 +205,13 @@ class AudioRecordDialog(QDialog):
         worker.finished.connect(self._on_worker_finished)
         self._worker = worker
         worker.start()
+
+    def _set_recording_ui(self, recording: bool) -> None:
+        self.record_btn.setEnabled(not recording)
+        self.stop_btn.setEnabled(recording)
+        for w in (self.device_combo, self.refresh_btn, self.rate_combo,
+                  self.seconds_spin, self.channels_combo, self.path_edit):
+            w.setEnabled(not recording)
 
     def _on_tick(self) -> None:
         if self._worker is None or not self._worker.isRunning():
@@ -237,8 +243,7 @@ class AudioRecordDialog(QDialog):
         self._worker = None
         if worker is not None:
             worker.deleteLater()
-        self.record_btn.setEnabled(True)
-        self.stop_btn.setEnabled(False)
+        self._set_recording_ui(False)
 
     # ------------------------------------------------------------ lifecycle
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt 命名)

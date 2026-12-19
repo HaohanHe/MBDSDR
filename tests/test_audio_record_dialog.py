@@ -102,8 +102,14 @@ def test_recording_status_shows_elapsed_timer():
     app.processEvents()
     text = dlg.status_label.text()
     assert "正在录音" in text and "已录" in text, text
+    assert not dlg.record_btn.isEnabled()
+    assert dlg.stop_btn.isEnabled()
+    assert not dlg.device_combo.isEnabled() and not dlg.rate_combo.isEnabled()
+    assert not dlg.seconds_spin.isEnabled() and not dlg.path_edit.isEnabled()
     gate.set()
     _wait_done(dlg)
+    assert dlg.record_btn.isEnabled() and not dlg.stop_btn.isEnabled()
+    assert dlg.device_combo.isEnabled() and dlg.rate_combo.isEnabled()
     dlg.close()
 
 
