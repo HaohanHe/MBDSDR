@@ -5897,6 +5897,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/rigctl.py` | 冲刺线/6fc90c2d（新增 RigCtlRadioAdapter（把 rigctld 适配成 RadioCAT 风格接口，失败返回 False+last_error）） | 2026-12-19 12:08 | 本笔 |
 | `mbdsdr_ai/tests/test_rigctl.py` | 冲刺线/6fc90c2d（新增 adapter/radio_connect rigctl 分支/失败诚实回报测试（7 项）） | 2026-12-19 12:08 | 本笔 |
 | `mbdsdr_ai/sdr_tools.py` | 冲刺线/6fc90c2d（radio_connect 支持 rigctl_host/rigctl_port 或 model=rigctl；set_frequency/set_mode/ptt 检查返回值，失败如实回报+下一步） | 2026-12-19 12:08 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（锚点维护：sdr_tools 站址提醒 5639→5643（rigctl 工具分支后漂移）） | 2026-12-19 12:10 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
