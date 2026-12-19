@@ -6057,6 +6057,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（远程解码面板首载失败提示三语化（ControlHubException 结构化 kind）） | 2026-12-19 23:52 | 本笔 |
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（远程解码面板首载失败提示三语化（ControlHubException 结构化 kind）） | 2026-12-19 23:52 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（远程解码面板首载失败提示三语化（ControlHubException 结构化 kind）） | 2026-12-19 23:52 | 本笔 |
+| `desktop/main_window.py` | 冲刺线/6fc90c2d（主窗失败文案去异常类名/原文：MCP错误/枚举/硬件写/时间流速/音频输出/采样率） | 2026-12-20 00:01 | 本笔 |
+| `tests/test_desktop_clean_error_copy.py` | 冲刺线/6fc90c2d（主窗失败文案去异常类名/原文：MCP错误/枚举/硬件写/时间流速/音频输出/采样率） | 2026-12-20 00:01 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -52,3 +52,15 @@ def test_location_search_error_uses_clean_exc():
     assert "_clean_search_exc(exc)" in s
     assert "def _clean_search_exc" in s
 
+def test_main_window_user_errors_not_raw_exception():
+    s = (_ROOT / "desktop" / "main_window.py").read_text(encoding="utf-8")
+    assert 'f"错误: {error}"' not in s
+    assert 'f"{action}未生效：{type(exc).__name__}: {exc}。"' not in s
+    assert 'f"时间流速切换失败：{type(exc).__name__}: {exc}"' not in s
+    assert 'f"时间流速不可用：时间引擎加载失败（{type(exc).__name__}）"' not in s
+    assert 'f"采样率切换失败（保持原速率）: {e}"' not in s
+    assert 'f"设备枚举失败：{e}"' not in s
+    assert "f\"设备枚举失败：{payload['error']}\"" not in s
+    assert "切换音频输出失败：请检查设备是否可用后重新选择（详情见日志）" in s
+    assert "操作失败：请检查连接或参数后重试（详情见诊断日志）" in s
+

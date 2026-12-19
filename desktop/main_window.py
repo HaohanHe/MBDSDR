@@ -4200,8 +4200,8 @@ class MainWindow(QMainWindow):
             from mbdsdr_ai.new_spacetime import get_time_engine
             eng = get_time_engine()
         except Exception as exc:
-            self.statusBar().showMessage(
-                f"时间流速不可用：时间引擎加载失败（{type(exc).__name__}）",
+            logger.warning("时间引擎加载失败: %s: %s", type(exc).__name__, exc); self.statusBar().showMessage(
+                "时间流速不可用：时间引擎加载失败（详情见日志），下一步：稍后重试或查看诊断日志。",
                 MSG_IMPORTANT)
             return
         steps = self._TIME_RATE_STEPS
@@ -4224,8 +4224,8 @@ class MainWindow(QMainWindow):
                 if tracker is not None:
                     tracker.refresh()
         except Exception as exc:
-            self.statusBar().showMessage(
-                f"时间流速切换失败：{type(exc).__name__}: {exc}", MSG_IMPORTANT)
+            logger.warning("时间流速切换失败: %s: %s", type(exc).__name__, exc); self.statusBar().showMessage(
+                "时间流速切换失败：请稍后重试或查看诊断日志。", MSG_IMPORTANT)
             return
         self._sync_time_rate_btn()
         self.sky_view.update()
@@ -7703,7 +7703,7 @@ class MainWindow(QMainWindow):
             devices = enumerate_all_sdr_devices()
         except Exception as e:
             # 枚举本身抛异常（典型：pyrtlsdr 未安装 / librtlsdr 缺失）
-            self._show_no_rtl_hint(f"设备枚举失败：{e}")
+            logger.warning("设备枚举失败: %s: %s", type(e).__name__, e); self._show_no_rtl_hint("设备枚举失败：请检查驱动与 USB 连接后点「连接」重试")
             return
         self._auto_select_and_connect(devices)
 
@@ -7754,7 +7754,7 @@ class MainWindow(QMainWindow):
                 enumerate_all_sdr_devices, build_backend_for_device)
             devices = enumerate_all_sdr_devices()
         except Exception as e:  # noqa: BLE001
-            self._emit_auto_enum({"error": f"{type(e).__name__}: {e}"}, attempt)
+            logger.warning("异步设备枚举失败: %s: %s", type(e).__name__, e); self._emit_auto_enum({"error": "设备枚举失败：请检查驱动与 USB 连接后重试（原因见诊断日志）"}, attempt)
             return
         chosen = self._pick_auto_device(devices)
         if chosen is None:
@@ -7763,7 +7763,7 @@ class MainWindow(QMainWindow):
         try:
             backend = build_backend_for_device(chosen)
         except Exception as e:  # noqa: BLE001
-            self._emit_auto_enum({"error": f"{type(e).__name__}: {e}"}, attempt)
+            logger.warning("构造 SDR 后端失败: %s: %s", type(e).__name__, e); self._emit_auto_enum({"error": "构造 SDR 后端失败：请检查驱动与运行库后重试（原因见诊断日志）"}, attempt)
             return
         if backend is None:
             self._emit_auto_enum({"devices": devices}, attempt)
@@ -7837,7 +7837,7 @@ class MainWindow(QMainWindow):
                     self._schedule_sdr_reconnect()
                 return
         if "error" in payload:
-            self._show_no_rtl_hint(f"设备枚举失败：{payload['error']}")
+            self._show_no_rtl_hint(str(payload['error']))
             self._schedule_sdr_reconnect()
             return
         self._auto_select_and_connect(payload.get("devices") or [])
@@ -7861,7 +7861,7 @@ class MainWindow(QMainWindow):
         try:
             backend = build_backend_for_device(chosen)
         except Exception as e:
-            self._show_no_rtl_hint(f"构造后端失败：{e}",
+            logger.warning("构造 SDR 后端失败: %s: %s", type(e).__name__, e); self._show_no_rtl_hint("构造 SDR 后端失败：请检查驱动与运行库后重试（原因见诊断日志）",
                                    code=classify_connect_error(str(e)))
             return
         if backend is None:
@@ -9630,7 +9630,7 @@ class MainWindow(QMainWindow):
 
     @Slot(str)
     def _on_error(self, error: str):
-        self.statusBar().showMessage(f"错误: {error}", MSG_NORMAL)
+        logger.warning("MCP/AI 操作失败: %s", error); self.statusBar().showMessage("操作失败：请检查连接或参数后重试（详情见诊断日志）", MSG_IMPORTANT)
 
     @Slot(str)
     def _on_log(self, msg: str):
@@ -9646,8 +9646,8 @@ class MainWindow(QMainWindow):
 
     def _report_hw_failure(self, action: str, exc: Exception) -> None:
         """硬件写失败的三段式提示：发生了什么 / 可能原因 / 下一步。"""
-        self.statusBar().showMessage(
-            f"{action}未生效：{type(exc).__name__}: {exc}。"
+        logger.warning("%s未生效（原始错误）: %s: %s", action, type(exc).__name__, exc); self.statusBar().showMessage(
+            f"{action}未生效（原因见诊断日志）。"
             "可能原因：SDR 已断开、被其他程序占用或驱动异常。"
             "下一步：点工具栏「连接」重连后重试；"
             "界面与已保存配置保持上次成功值。",
@@ -10472,7 +10472,7 @@ class MainWindow(QMainWindow):
                 except Exception as e:
                     logger.warning("设备切换采样率失败（非录音态）: %s", e)
                     self.statusBar().showMessage(
-                        f"采样率切换失败（保持原速率）: {e}", MSG_IMPORTANT)
+                        "采样率切换失败（保持原速率）：请检查设备状态后重试（详情见日志）", MSG_IMPORTANT)
                     # 下拉必须回到设备真实值：停在新请求上就是显示一个从未生效的数
                     self._sync_sample_rate_display_from_backend(self._record_sr)
                     return
@@ -14013,8 +14013,8 @@ class MainWindow(QMainWindow):
                 if getattr(player, "_stream", None) is not None:
                     player.stop()
                     player.start()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("切换音频输出失败: %s: %s", type(exc).__name__, exc); self.statusBar().showMessage("切换音频输出失败：请检查设备是否可用后重新选择（详情见日志）", MSG_IMPORTANT)
 
     def _on_stage_gain_failed(self, reason: str) -> None:
         """分档增益未落到硬件：状态栏说清原因，并把读数拉回设备真实值。"""
