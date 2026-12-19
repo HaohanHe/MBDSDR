@@ -345,7 +345,10 @@ class _SettingsPageState extends State<SettingsPage> {
       widget.settings.rtlPort = port;
       _toast(l10n.toastPortSaved);
     } on FormatException catch (e) {
-      _toast(e.message, error: true);
+      // 越界原因由 setter 给中文 FormatException；界面统一用本地化端口提示，
+      // 原始详情只写日志，避免英文/日文界面弹出中文原文。
+      debugPrint('SettingsPage: port save rejected: $e');
+      _toast(l10n.toastPortInvalid, error: true);
     }
   }
 
@@ -366,7 +369,10 @@ class _SettingsPageState extends State<SettingsPage> {
       widget.settings.controlHubPort = port;
       _toast(l10n.toastChPortSaved);
     } on FormatException catch (e) {
-      _toast(e.message, error: true);
+      // 越界原因由 setter 给中文 FormatException；界面统一用本地化端口提示，
+      // 原始详情只写日志，避免英文/日文界面弹出中文原文。
+      debugPrint('SettingsPage: port save rejected: $e');
+      _toast(l10n.toastPortInvalid, error: true);
     }
   }
 
@@ -431,7 +437,10 @@ class _SettingsPageState extends State<SettingsPage> {
       widget.settings.deviceGatewayPort = port;
       _toast(l10n.toastPortSaved);
     } on FormatException catch (e) {
-      _toast(e.message, error: true);
+      // 越界原因由 setter 给中文 FormatException；界面统一用本地化端口提示，
+      // 原始详情只写日志，避免英文/日文界面弹出中文原文。
+      debugPrint('SettingsPage: port save rejected: $e');
+      _toast(l10n.toastPortInvalid, error: true);
     }
   }
 

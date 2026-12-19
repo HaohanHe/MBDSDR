@@ -159,4 +159,36 @@ void main() {
     expect(settings.stationLat, 40);
     expect(settings.stationLon, -100);
   });
+
+  testWidgets('英文界面端口越界提示为英文，不弹中文 FormatException 原文',
+      (tester) async {
+    tester.view.physicalSize = const Size(400, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final AppLocalizations en = lookupAppLocalizations(const Locale('en'));
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
+    await settings.load();
+    final int before = settings.rtlPort;
+    await tester.pumpWidget(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      locale: const Locale('en'),
+      home: Scaffold(
+        body: SettingsPage(settings: settings, radio: RadioController()),
+      ),
+    ));
+    await tester.pump();
+    final Finder portField = find.widgetWithIcon(TextField, Icons.numbers).first;
+    await tester.enterText(portField, '70000');
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(find.text(en.toastPortInvalid), findsOneWidget);
+    expect(find.textContaining('端口必须'), findsNothing);
+    expect(settings.rtlPort, before);
+  });
 }
