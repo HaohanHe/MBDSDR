@@ -5822,6 +5822,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/radio_cat_dialog.py` | 冲刺线/6fc90c2d（新增电台 CAT 控制对话框（串口枚举/型号/CI-V 地址/PTT 方式/读写频率/模式/PTT，失败人话+下一步）） | 2026-12-19 08:58 | 本笔 |
 | `tests/test_radio_cat_dialog.py` | 冲刺线/6fc90c2d（新增 7 项 CAT 对话框测试） | 2026-12-19 08:58 | 本笔 |
 | `desktop/main_window.py` | 冲刺线/6fc90c2d（工具菜单新增「电台 CAT 控制...」入口（菜单块内压缩保 18932 行内锚点；文件尾追加 _open_radio_cat_dialog，总 18942 行）） | 2026-12-19 08:58 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（chatSessionSearchHint 改为「搜索会话标题或消息…」） | 2026-12-19 09:02 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（同步英文提示） | 2026-12-19 09:02 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（同步日文提示） | 2026-12-19 09:02 | 本笔 |
+| `mobile/lib/pages/chat_page.dart` | 冲刺线/6fc90c2d（会话抽屉搜索扩展为标题或消息内容命中（跨会话用 store.messagesFor）） | 2026-12-19 09:02 | 本笔 |
+| `mobile/test/chat_page_test.dart` | 冲刺线/6fc90c2d（更新提示断言 + 新增消息内容命中测试（23 passed）） | 2026-12-19 09:02 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

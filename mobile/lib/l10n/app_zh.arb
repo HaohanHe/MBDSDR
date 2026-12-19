@@ -856,7 +856,7 @@
   "toastLanguageSaved": "已切换语言",
   "chatSessionListTooltip": "会话列表",
   "chatSessionTitleFallback": "新会话",
-  "chatSessionSearchHint": "搜索会话…",
+  "chatSessionSearchHint": "搜索会话标题或消息…",
   "chatSessionSearchNoMatch": "没有匹配的会话",
   "chatCompactEmpty": "当前会话还没有可压缩的历史",
   "chatCompactBelow": "上下文未达压缩门槛（约 {used} / 预算 {budget} 字符），暂无需压缩",

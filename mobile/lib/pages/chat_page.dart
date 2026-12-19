@@ -939,7 +939,12 @@ class _ChatPageState extends State<ChatPage> {
         ? allSessions
         : allSessions
               .where(
-                (SessionInfo s) => s.title.toLowerCase().contains(query),
+                (SessionInfo s) =>
+                    s.title.toLowerCase().contains(query) ||
+                    store.messagesFor(s.id).any(
+                      (SessionLine m) =>
+                          m.content.toLowerCase().contains(query),
+                    ),
               )
               .toList(growable: false);
     return Drawer(

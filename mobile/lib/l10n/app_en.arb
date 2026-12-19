@@ -718,7 +718,7 @@
   "toastLanguageSaved": "Language switched",
   "chatSessionListTooltip": "Session list",
   "chatSessionTitleFallback": "New session",
-  "chatSessionSearchHint": "Search chats…",
+  "chatSessionSearchHint": "Search chat titles or messages…",
   "chatSessionSearchNoMatch": "No matching chats",
   "chatCompactEmpty": "This session has no history to compact yet",
   "chatCompactBelow": "Context is below the compaction threshold (about {used} / budget {budget} chars); nothing to compact yet",

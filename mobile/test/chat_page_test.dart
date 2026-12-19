@@ -746,7 +746,7 @@ void main() {
         const ValueKey<String>('chat-session-search-field'),
       );
       expect(field, findsOneWidget);
-      expect(find.text('搜索会话…'), findsOneWidget);
+      expect(find.text('搜索会话标题或消息…'), findsOneWidget);
       expect(_drawerTiles(), findsNWidgets(3));
 
       await tester.enterText(field, 'radio');
@@ -764,6 +764,39 @@ void main() {
       expect(store.current?.title, 'Radio Plan');
     },
   );
+
+  testWidgets('会话抽屉搜索：也能按会话消息内容命中（标题不匹配也显示）', (tester) async {
+    final ChatSessionStore store = ChatSessionStore(kv: _MemKv());
+    await store.load();
+    final String a = store.createSession(title: 'Alpha');
+    store.appendLine(a, const SessionLine(role: 'user', content: '收听 145.800 MHz 卫星'));
+    final String b = store.createSession(title: 'Beta');
+    store.appendLine(b, const SessionLine(role: 'assistant', content: '天气良好'));
+    await tester.pumpWidget(
+      _wrap(
+        ChatPage(
+          isConfigured: true,
+          store: store,
+          clientFactory: () =>
+              AiClient(apiKey: 'x', transport: _textTransport('ok')),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('chat-session-search-field')),
+      '145.800',
+    );
+    await tester.pump();
+    expect(_drawerTiles(), findsOneWidget);
+    expect(find.text('Alpha'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(Drawer), matching: find.text('Beta')),
+      findsNothing,
+    );
+  });
 
   testWidgets('会话抽屉搜索：无匹配显示无匹配文案，清除筛选恢复全部会话', (tester) async {
     await _pumpDrawerWithSessions(tester);
