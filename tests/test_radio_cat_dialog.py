@@ -205,6 +205,22 @@ def test_close_with_active_ptt_releases():
     assert radio.disconnected is True
 
 
+def test_audio_record_button_opens_dialog_and_updates_status(monkeypatch):
+    import desktop.audio_record_dialog as ard
+
+    opened = []
+    monkeypatch.setattr(
+        ard, "open_audio_record_dialog",
+        lambda parent=None: opened.append(parent) or "dialog")
+    dlg = _dialog()
+    before = dlg.status_label.text()
+    dlg.audio_btn.click()
+    assert opened == [dlg]
+    assert dlg.status_label.text() != before
+    assert "声卡输入录音" in dlg.status_label.text()
+    dlg.close()
+
+
 def test_open_helper_attaches_to_parent():
     parent = QWidget()
     dlg = open_radio_cat_dialog(parent)

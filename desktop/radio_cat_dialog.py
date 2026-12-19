@@ -142,6 +142,16 @@ class RadioCatDialog(QDialog):
         mode_row.addWidget(self.ptt_btn)
         root.addLayout(mode_row)
 
+        aux_row = QHBoxLayout()
+        self.audio_btn = QPushButton("声卡输入录音...", self)
+        self.audio_btn.setToolTip(
+            "打开声卡输入录音（如 G106C 经 DE-19 声卡送来的解调音频）；"
+            "未接声卡或未装 sounddevice 时如实报错")
+        self.audio_btn.clicked.connect(self._on_open_audio_record)
+        aux_row.addWidget(self.audio_btn)
+        aux_row.addStretch(1)
+        root.addLayout(aux_row)
+
         self.status_label = QLabel("未连接。选择串口与型号后点「连接」。", self)
         self.status_label.setWordWrap(True)
         root.addWidget(self.status_label)
@@ -212,6 +222,14 @@ class RadioCatDialog(QDialog):
         self.ptt_btn.setText("停止发射（PTT 关）" if on else "发射（PTT 开）")
 
     # -------------------------------------------------------------- actions
+    def _on_open_audio_record(self) -> None:
+        try:
+            from desktop.audio_record_dialog import open_audio_record_dialog
+        except ImportError:  # 裸导入 desktop 目录上下文
+            from audio_record_dialog import open_audio_record_dialog
+        open_audio_record_dialog(self)
+        self._set_status("已打开「声卡输入录音」（与 CAT 串口独立；关闭录音窗口不影响连接）")
+
     def _on_connect(self) -> None:
         if self._radio is not None:
             self._disconnect()

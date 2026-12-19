@@ -5884,6 +5884,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_audio_record_dialog.py` | 冲刺线/6fc90c2d（新增 4 项测试（成功/失败/异常/刷新反馈/父窗口挂载）） | 2026-12-19 11:42 | 本笔 |
 | `desktop/main_window.py` | 冲刺线/6fc90c2d（工具菜单新增「声卡输入录音...」入口（菜单块内压缩保持既有锚点；文件尾追加 _open_audio_record_dialog）） | 2026-12-19 11:42 | 本笔 |
 | `desktop/about_dialog.py` | 冲刺线/6fc90c2d（关于图标 tooltip 改为「MBDSDR · 空间无线电观测台」满足 tooltip 守卫） | 2026-12-19 11:42 | 本笔 |
+| `desktop/radio_cat_dialog.py` | 冲刺线/6fc90c2d（新增「声卡输入录音...」按钮（打开 AudioRecordDialog 并回执状态）） | 2026-12-19 11:46 | 本笔 |
+| `tests/test_radio_cat_dialog.py` | 冲刺线/6fc90c2d（新增按钮打开录音弹窗用例（8 passed）） | 2026-12-19 11:46 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
