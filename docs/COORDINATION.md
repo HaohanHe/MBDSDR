@@ -6064,6 +6064,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（移动端触控目标与读屏语义：天空信息关闭 44dp / 星图雷达切换 44dp+Semantics / 聊天重试 44dp） | 2026-12-20 00:23 | 本笔 |
 | `mobile/lib/pages/chat_page.dart` | 冲刺线/6fc90c2d（移动端触控目标与读屏语义：天空信息关闭 44dp / 星图雷达切换 44dp+Semantics / 聊天重试 44dp） | 2026-12-20 00:23 | 本笔 |
 | `mobile/test/touch_target_a11y_test.dart` | 冲刺线/6fc90c2d（移动端触控目标与读屏语义：天空信息关闭 44dp / 星图雷达切换 44dp+Semantics / 聊天重试 44dp） | 2026-12-20 00:23 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（重定位 sky_page.dart 锚点（2100→2109）） | 2026-12-20 00:26 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
