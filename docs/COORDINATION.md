@@ -5819,6 +5819,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/ux_localization_polish_test.dart` | 冲刺线/6fc90c2d（新增 3 项回归测试（盈亏文案/会话标题/录音删除确认）） | 2026-12-19 08:48 | 本笔 |
 | `mobile/lib/pages/recordings_page.dart` | 冲刺线/6fc90c2d（删除单条确认带频率/备注、全部删除带条数） | 2026-12-19 08:48 | 本笔 |
 | `mobile/lib/widgets/sky_dome.dart` | 冲刺线/6fc90c2d（修复月亮盈亏文案恒取「盈」：按 waxing 取 skyDomeWaxing/Waning） | 2026-12-19 08:48 | 本笔 |
+| `desktop/radio_cat_dialog.py` | 冲刺线/6fc90c2d（新增电台 CAT 控制对话框（串口枚举/型号/CI-V 地址/PTT 方式/读写频率/模式/PTT，失败人话+下一步）） | 2026-12-19 08:58 | 本笔 |
+| `tests/test_radio_cat_dialog.py` | 冲刺线/6fc90c2d（新增 7 项 CAT 对话框测试） | 2026-12-19 08:58 | 本笔 |
+| `desktop/main_window.py` | 冲刺线/6fc90c2d（工具菜单新增「电台 CAT 控制...」入口（菜单块内压缩保 18932 行内锚点；文件尾追加 _open_radio_cat_dialog，总 18942 行）） | 2026-12-19 08:58 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
