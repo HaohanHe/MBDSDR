@@ -5839,6 +5839,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（同步日文等待首帧提示） | 2026-12-19 09:17 | 本笔 |
 | `mobile/test/spectrum_display_test.dart` | 冲刺线/6fc90c2d（新增等待首帧提示测试（7 passed）） | 2026-12-19 09:17 | 本笔 |
 | `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（已连接未收帧时显示等待首帧提示（去空白画布），收帧后切 SpectrumDisplay） | 2026-12-19 09:17 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（锚点维护 L92 spectrum_page InkWell 1608→1620） | 2026-12-19 09:18 | 本笔 |
+| `docs/parameter-unification.md` | 冲刺线/6fc90c2d（锚点维护 spectrum_page sampleRatesHz 1292→1304） | 2026-12-19 09:18 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
