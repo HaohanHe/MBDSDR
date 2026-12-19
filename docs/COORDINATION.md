@@ -5961,6 +5961,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（远程天空页：鉴权失效独立空态（重新配对）+ 回前台刷新值守建议） | 2026-12-19 21:12 | 本笔 |
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（远程天空页：鉴权失效独立空态（重新配对）+ 回前台刷新值守建议） | 2026-12-19 21:12 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（远程天空页：鉴权失效独立空态（重新配对）+ 回前台刷新值守建议） | 2026-12-19 21:12 | 本笔 |
+| `mobile/lib/services/radio_controller.dart` | 冲刺线/6fc90c2d（频谱页重连态：显示失败原因与重连次数，提供立即重试/停止重连） | 2026-12-19 21:16 | 本笔 |
+| `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（频谱页重连态：显示失败原因与重连次数，提供立即重试/停止重连） | 2026-12-19 21:16 | 本笔 |
+| `mobile/test/spectrum_display_test.dart` | 冲刺线/6fc90c2d（频谱页重连态：显示失败原因与重连次数，提供立即重试/停止重连） | 2026-12-19 21:16 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

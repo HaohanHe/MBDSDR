@@ -194,6 +194,70 @@ void main() {
     expect(radio.freqHz, 144000000);
   });
 
+  testWidgets('SpectrumPage: 重连中显示原因与次数，可立即重试或停止重连', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final radio = _FakeReconnectRadio()
+      ..status = ConnectionStatus.reconnecting
+      ..errorMessage = '传输中断: socket closed；4s 后第 3 次自动重连';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SpectrumPage(
+            controller: radio,
+            rtlHost: '127.0.0.1',
+            rtlPort: 1234,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('连接中断，自动重连中'), findsOneWidget);
+    // 失败原因与重连次数必须看得见，不再只有一个转圈。
+    expect(find.textContaining('传输中断: socket closed'), findsOneWidget);
+    expect(find.textContaining('第 3 次自动重连'), findsOneWidget);
+
+    await tester.tap(find.text('重试连接'));
+    await tester.pump();
+    expect(radio.retryCalls, 1);
+    await tester.tap(find.text('断开'));
+    await tester.pump();
+    expect(radio.disconnectCalls, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('SpectrumPage: 首次连接失败进入重试时标题写连接错误而非连接中断', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final radio = _FakeReconnectRadio()
+      ..status = ConnectionStatus.reconnecting
+      ..errorMessage = '连接失败: 无法连接 127.0.0.1:1234；1s 后第 1 次自动重连';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SpectrumPage(
+            controller: radio,
+            rtlHost: '127.0.0.1',
+            rtlPort: 1234,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('连接错误'), findsOneWidget);
+    expect(find.text('连接中断，自动重连中'), findsNothing);
+    expect(find.textContaining('连接失败: 无法连接'), findsOneWidget);
+    expect(find.textContaining('第 1 次自动重连'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('SpectrumPage: 录音收尾失败显示明确错误', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -236,6 +300,22 @@ void main() {
     expect(find.byType(SpectrumDisplay), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+}
+
+/// 可立即重试 / 停止重连的可控 fake（仅实现可选能力，不产生假频谱流）。
+class _FakeReconnectRadio extends _FakeRadio implements ReconnectRetrySource {
+  int retryCalls = 0;
+  int disconnectCalls = 0;
+
+  @override
+  Future<void> retryReconnectNow() async {
+    retryCalls++;
+  }
+
+  @override
+  Future<void> disconnect() async {
+    disconnectCalls++;
+  }
 }
 
 /// 最小可控 fake：仅用于空态渲染，不产生任何假频谱流。

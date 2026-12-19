@@ -172,6 +172,12 @@ abstract interface class LiveAudioStatusSource {
   String? get liveAudioErrorMessage;
 }
 
+/// 可选能力：处于退避重连时立即跳过等待、马上重试一次（不改变 [RadioApi]
+/// 契约，既有 fake 保持兼容）。
+abstract interface class ReconnectRetrySource {
+  Future<void> retryReconnectNow();
+}
+
 /// 可选能力：后端报告的可用采样率档位（Hz）。
 ///
 /// 单独成接口而不是并入 [RadioApi]，是为了不打破现有 `implements RadioApi`
@@ -261,7 +267,11 @@ class _RadioControlTicket {
 
 /// 真实收音机控制器。
 class RadioController extends ChangeNotifier
-    implements RadioApi, SampleRateCapabilitySource, LiveAudioStatusSource {
+    implements
+        RadioApi,
+        SampleRateCapabilitySource,
+        LiveAudioStatusSource,
+        ReconnectRetrySource {
   RadioController({
     PcmSink? sink,
     RtlTcpClient Function()? clientFactory,

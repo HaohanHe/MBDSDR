@@ -594,19 +594,61 @@ class _DisplayArea extends StatelessWidget {
         );
       case ConnectionStatus.connecting:
       case ConnectionStatus.reconnecting:
+        final bool isReconnect =
+            controller.status == ConnectionStatus.reconnecting;
+        final String? detail = controller.errorMessage?.trim();
+        final bool initialFailure =
+            isReconnect && (detail?.startsWith('连接失败') ?? false);
+        final bool canRetryNow = controller is ReconnectRetrySource;
         return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const CircularProgressIndicator(),
-              const SizedBox(height: AppTokens.spacingM),
-              Text(
-                controller.status == ConnectionStatus.reconnecting
-                    ? t.reconnecting
-                    : t.connecting,
-                style: AppTokens.auxiliary,
-              ),
-            ],
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppTokens.spacingL),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CircularProgressIndicator(),
+                const SizedBox(height: AppTokens.spacingM),
+                Text(
+                  isReconnect
+                      ? (initialFailure ? t.connectError : t.reconnecting)
+                      : t.connecting,
+                  style: AppTokens.auxiliary,
+                  textAlign: TextAlign.center,
+                ),
+                // 重连原因与尝试次数不能藏着：用户要知道是网络断了还是地址不对。
+                if (detail != null && detail.isNotEmpty) ...[
+                  const SizedBox(height: AppTokens.spacingS),
+                  Text(
+                    detail,
+                    style: AppTokens.auxiliary,
+                    textAlign: TextAlign.center,
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+                if (isReconnect) ...[
+                  const SizedBox(height: AppTokens.spacingM),
+                  Wrap(
+                    spacing: AppTokens.spacingM,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      if (canRetryNow)
+                        OutlinedButton(
+                          onPressed: () => unawaited(
+                            (controller as ReconnectRetrySource)
+                                .retryReconnectNow(),
+                          ),
+                          child: Text(t.retryConnect),
+                        ),
+                      TextButton(
+                        onPressed: () => unawaited(controller.disconnect()),
+                        child: Text(t.disconnect),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
           ),
         );
       case ConnectionStatus.connected:
