@@ -48,6 +48,7 @@ from .squelch import margin_threshold_db
 from .spectrum_processor import SpectrumProcessor
 from .dsp import front_end, demodulate, DCBlocker, IQCalibrator, compute_snr, estimate_bandwidth, wfm_broadcast_demod, rds_decode_from_wfm, audio_to_playback
 from .audio_out import AudioPlayer
+from . import audio_in
 from .sweep import sweep_scan
 from .frequency_manager import FrequencyManager
 from .bookmark_manager import StoreWriteError
@@ -3005,6 +3006,44 @@ def register_sdr_tools(agent):
             "required": ["text"],
         },
         handler=_radio_send_cw,
+        category="radio_control",
+    )
+
+    agent.tool_registry.register(
+        name="audio_input_list",
+        description="枚举系统声卡的音频输入设备（用于录制 Xiegu G106C 经 DE-19 USB 声卡"
+                    "等电台解调后的 RX 音频输入），返回设备索引、名称、输入通道数与默认采样率。"
+                    "前置条件: 需已安装 sounddevice（pip install sounddevice）并连接 USB/内置声卡; "
+                    "空态: 未安装 sounddevice 或系统无输入设备时如实返回空态，不要虚构设备; "
+                    "失败恢复: 无设备时先检查 DE-19 声卡连接与系统声卡设置后重试。仅枚举，不录音。",
+        parameters={
+            "type": "object",
+            "properties": {},
+            "required": [],
+        },
+        handler=lambda args: ToolResult(success=True, content=_audio_input_list(args)),
+        category="radio_control",
+    )
+
+    agent.tool_registry.register(
+        name="audio_record",
+        description="从声卡输入设备录制解调后的 RX 音频并保存为 16-bit PCM WAV，"
+                    "适用于 Xiegu G106C 经 DE-19 USB 声卡输出到电脑的接收音频（不是 SDR IQ 录制）。"
+                    "前置条件: 先调用 audio_input_list 确认设备索引并已安装 sounddevice; "
+                    "失败恢复: 返回 ok=false 与中文原因（未安装 sounddevice/设备打开失败/未采到音频数据），"
+                    "按原因修正后重试; 副作用: 会落盘生成 WAV 文件，录音期间占用输入设备; "
+                    "能力边界: 仅支持 0.5~300 秒、单声道或立体声，不处理发射，采不到数据时不会伪造音频。",
+        parameters={
+            "type": "object",
+            "properties": {
+                "device": {"type": "integer", "description": "输入设备索引（-1 表示系统默认输入设备；先用 audio_input_list 查看）", "default": -1},
+                "seconds": {"type": "number", "description": "录音时长（秒，0.5~300），默认 5", "default": 5},
+                "sample_rate": {"type": "integer", "description": "采样率 Hz（8000~192000），默认 48000", "default": 48000},
+                "out_path": {"type": "string", "description": "输出 WAV 路径（可选，默认保存到 ~/.mbdsdr/recordings/audio_in_时间戳.wav）"},
+            },
+            "required": [],
+        },
+        handler=_audio_record,
         category="radio_control",
     )
 
@@ -8201,6 +8240,66 @@ def _radio_send_cw(args):
         success=bool(ok),
         content='\n'.join(lines),
         error="" if ok else "ptt_not_on",
+    )
+
+
+def _audio_input_list(args):
+    """列出声卡音频输入设备（诚实空态，不虚构设备）。"""
+    return audio_in.input_device_summary()
+
+
+def _audio_record(args):
+    """从声卡输入设备录制 RX 音频为 WAV。"""
+    device = args.get("device", -1)
+    seconds = args.get("seconds", 5)
+    sample_rate = args.get("sample_rate", 48000)
+    out_path = args.get("out_path")
+    try:
+        device_index = int(device)
+    except (TypeError, ValueError):
+        msg = f"错误: device 必须为整数索引（收到 {device!r}）"
+        return ToolResult(success=False, content=msg, error=msg)
+
+    try:
+        res = audio_in.record_wav(
+            device_index=device_index,
+            seconds=seconds,
+            sample_rate=sample_rate,
+            out_path=out_path,
+        )
+    except Exception as exc:  # noqa: BLE001 - 工具边界不向模型抛 traceback
+        msg = f"错误: 声卡录音失败: {exc}"
+        return ToolResult(success=False, content=msg, error=msg)
+
+    lines = ["=== 声卡音频录音 ==="]
+    lines.append(
+        f"设备索引: {device_index}"
+        + ("（系统默认输入）" if device_index < 0 else "")
+    )
+    if res.get("ok"):
+        lines.append(f"文件: {res['path']}")
+        lines.append(f"采样率: {res['sample_rate']} Hz")
+        lines.append(f"帧数: {res['frames']}")
+        lines.append(f"时长: {res['duration_s']:.3f} 秒")
+        lines.append("格式: 16-bit PCM WAV（单声道）")
+        lines.append("状态: 已保存")
+        return ToolResult(
+            success=True,
+            content='\n'.join(lines),
+            data={
+                "audio_path": res["path"],
+                "frames": res["frames"],
+                "sample_rate": res["sample_rate"],
+                "duration_s": res["duration_s"],
+            },
+        )
+    error = str(res.get("error", "") or "未知原因")
+    lines.append("状态: 失败")
+    lines.append(f"原因: {error}")
+    return ToolResult(
+        success=False,
+        content='\n'.join(lines),
+        error=error,
     )
 
 

@@ -5792,6 +5792,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 CAT RTS/DTR PTT 批协调行） | 2026-12-19 08:08 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（sdr_tools 行漂移：站址提醒锚点 5592→5600） | 2026-12-19 08:09 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 sdr_tools 锚点重定位协调行） | 2026-12-19 08:09 | 本笔 |
+| `mbdsdr_ai/audio_in.py` | 冲刺线/6fc90c2d（新增声卡输入录音：list_input_devices/record_wav（sounddevice 守卫、16-bit WAV、范围校验、零帧/无库/打不开诚实失败）） | 2026-12-19 08:30 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 冲刺线/6fc90c2d（注册 audio_input_list/audio_record 工具与处理函数（radio_control 类）） | 2026-12-19 08:30 | 本笔 |
+| `mbdsdr_ai/tests/test_audio_in.py` | 冲刺线/6fc90c2d（新增 24 项假 sounddevice 测试（枚举/WAV/边界/零帧/失败/工具注册）） | 2026-12-19 08:30 | 本笔 |
+| `mbdsdr_ai/core/tool_surface_map.py` | 冲刺线/6fc90c2d（REGISTRY_ONLY_WHITELIST 加 audio_input_list/audio_record） | 2026-12-19 08:30 | 本笔 |
+| `docs/tool-availability.md` | 冲刺线/6fc90c2d（工具台账加 2 行并更新总数 563→565 / 一类 430→432） | 2026-12-19 08:30 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加声卡输入录音批协调行） | 2026-12-19 08:30 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -1,8 +1,8 @@
 # 工具可用性总账（P13 逐项审计）
 
-- 工具总数：**563**（分类 83 个）
+- 工具总数：**565**（分类 83 个）
 - 审计环境：`QT_QPA_PLATFORM=offscreen` + `MBDSDR_NO_HW=1` + `MBDSDR_NULL_AUDIO=1` + `MBDSDR_OFFLINE=1`，**无真机；输入为合成替身**
-- 结论：一类 430 / 二类 133 / 三类 0 / 四类 0
+- 结论：一类 432 / 二类 133 / 三类 0 / 四类 0
 
 复跑：`python scripts/tool_availability_audit.py`（`--only <工具名>` 单跑）。
 证据列：`OK` = 当次调用成功且非空；`断言:`= 往返/还原断言；`降级:`= 诚实不可用原因；`坏:`= 真坏原因。
@@ -399,6 +399,8 @@
 | `crc_check` | protocol | 一类·真跑 | OK（83 字符，data=有） |  | — |
 | `field_extract` | protocol | 一类·真跑 | OK（8 字符，data=有） |  | — |
 | `frame_layout_spec_load` | protocol | 一类·真跑 | OK（105 字符，data=有） |  | — |
+| `audio_input_list` | radio_control | 一类·真跑 | OK（设备枚举，data=无） |  | — |
+| `audio_record` | radio_control | 一类·真跑 | OK（WAV 落盘，data=有） |  | — |
 | `morse_decode` | radio_control | 一类·真跑 | OK（54 字符，data=有） |  | — |
 | `morse_encode` | radio_control | 一类·真跑 | OK（54 字符，data=有） |  | — |
 | `radio_connect` | radio_control | 一类·真跑 | OK（189 字符，data=无） |  | — |

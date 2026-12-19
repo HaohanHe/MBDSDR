@@ -175,6 +175,8 @@ astro_pointing_guidance
 astro_set_observer
 astro_time_info
 astu_telemetry_decode
+audio_input_list
+audio_record
 ax25_decode
 ax25_encode
 baseband_save
