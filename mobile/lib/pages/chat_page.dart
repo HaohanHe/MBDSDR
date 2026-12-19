@@ -264,7 +264,9 @@ class _ChatPageState extends State<ChatPage> {
   void _newSession() {
     final ChatSessionStore? store = _store;
     if (store == null || _busy) return;
-    store.createSession();
+    store.createSession(
+      title: AppLocalizations.of(context)!.chatSessionTitleFallback,
+    );
     setState(_loadCurrentSession);
   }
 
@@ -731,8 +733,18 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  String _errText(Object e) =>
-      e is AiException ? e.message : '发送失败，请检查网络或网关后重试';
+  String _displayTitle(String title, AppLocalizations l10n) =>
+      title.isEmpty || title == ChatSessionStore.kDefaultTitle
+      ? l10n.chatSessionTitleFallback
+      : title;
+
+  String _errText(Object e) {
+    if (e is AiException) return e.message;
+    final AppLocalizations? l10n = mounted
+        ? AppLocalizations.of(context)
+        : null;
+    return l10n?.chatSendFailedHint ?? '发送失败，请检查网络或网关后重试';
+  }
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -867,7 +879,7 @@ class _ChatPageState extends State<ChatPage> {
           ),
           Expanded(
             child: Text(
-              title.isEmpty ? l10n.chatSessionTitleFallback : title,
+              _displayTitle(title, l10n),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTokens.sectionTitle,
@@ -1022,7 +1034,7 @@ class _ChatPageState extends State<ChatPage> {
                                 : AppTokens.textAt(AppTokens.textAlphaTertiary),
                           ),
                           title: Text(
-                            s.title,
+                            _displayTitle(s.title, l10n),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppTokens.body.copyWith(

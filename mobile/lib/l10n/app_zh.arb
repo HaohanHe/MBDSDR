@@ -2051,5 +2051,22 @@
   "settingsSearchHint": "搜索设置…",
   "settingsSearchNoMatch": "没有匹配的设置项",
   "helpSearchHint": "搜索帮助内容…",
-  "helpSearchNoMatch": "没有匹配的帮助内容"
+  "helpSearchNoMatch": "没有匹配的帮助内容",
+  "chatSendFailedHint": "发送失败，请检查网络或网关后重试",
+  "recordingsDeleteBodyDetail": "将删除这条录音：{summary}。同时删除本机 WAV、信息文件（JSON）和索引记录，此操作不可撤销。",
+  "@recordingsDeleteBodyDetail": {
+    "placeholders": {
+      "summary": {
+        "type": "String"
+      }
+    }
+  },
+  "recordingsClearBodyCount": "将删除全部 {count} 条录音的本机 WAV、信息文件（JSON）和索引记录。此操作不可撤销。",
+  "@recordingsClearBodyCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

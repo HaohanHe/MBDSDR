@@ -1411,5 +1411,8 @@
   "settingsSearchHint": "Search settings…",
   "settingsSearchNoMatch": "No matching settings",
   "helpSearchHint": "Search help…",
-  "helpSearchNoMatch": "No matching help topics"
+  "helpSearchNoMatch": "No matching help topics",
+  "chatSendFailedHint": "Send failed. Check the network or gateway and try again.",
+  "recordingsDeleteBodyDetail": "Deletes this recording: {summary}. Its WAV, info file (JSON) and index entry are also deleted. This cannot be undone.",
+  "recordingsClearBodyCount": "Deletes all {count} recordings' WAV files, info files (JSON) and index entries on this device. This cannot be undone."
 }

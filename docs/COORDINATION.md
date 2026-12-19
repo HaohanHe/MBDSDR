@@ -5811,6 +5811,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/satellite_image_panel.py` | 冲刺线/6fc90c2d（APT/SSTV/LRPT 解码失败提示补下一步并去异常类名） | 2026-12-19 08:43 | 本笔 |
 | `desktop/weather_panel.py` | 冲刺线/6fc90c2d（解码错误弹窗补下一步） | 2026-12-19 08:43 | 本笔 |
 | `tests/test_desktop_next_step_copy.py` | 冲刺线/6fc90c2d（新增 4 项去裸异常回归测试） | 2026-12-19 08:43 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 3 键（chatSendFailedHint/recordingsDeleteBodyDetail/recordingsClearBodyCount）ARB 796→799） | 2026-12-19 08:48 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（同步 3 键英文） | 2026-12-19 08:48 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（同步 3 键日文） | 2026-12-19 08:48 | 本笔 |
+| `mobile/lib/pages/chat_page.dart` | 冲刺线/6fc90c2d（会话默认标题按 l10n 显示/新建落盘；发送失败兜底走 l10n） | 2026-12-19 08:48 | 本笔 |
+| `mobile/lib/widgets/connection_status_line.dart` | 冲刺线/6fc90c2d（连接状态截断错误补 Tooltip 显示完整原因） | 2026-12-19 08:48 | 本笔 |
+| `mobile/test/ux_localization_polish_test.dart` | 冲刺线/6fc90c2d（新增 3 项回归测试（盈亏文案/会话标题/录音删除确认）） | 2026-12-19 08:48 | 本笔 |
+| `mobile/lib/pages/recordings_page.dart` | 冲刺线/6fc90c2d（删除单条确认带频率/备注、全部删除带条数） | 2026-12-19 08:48 | 本笔 |
+| `mobile/lib/widgets/sky_dome.dart` | 冲刺线/6fc90c2d（修复月亮盈亏文案恒取「盈」：按 waxing 取 skyDomeWaxing/Waning） | 2026-12-19 08:48 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

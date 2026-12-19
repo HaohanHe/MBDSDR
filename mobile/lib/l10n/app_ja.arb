@@ -1411,5 +1411,8 @@
   "settingsSearchHint": "設定を検索…",
   "settingsSearchNoMatch": "一致する設定はありません",
   "helpSearchHint": "ヘルプを検索…",
-  "helpSearchNoMatch": "一致するヘルプはありません"
+  "helpSearchNoMatch": "一致するヘルプはありません",
+  "chatSendFailedHint": "送信に失敗しました。ネットワークまたはゲートウェイを確認して再試行してください。",
+  "recordingsDeleteBodyDetail": "この録音を削除します：{summary}。WAV、情報ファイル（JSON）、インデックスも削除されます。この操作は取り消せません。",
+  "recordingsClearBodyCount": "この端末の全 {count} 件の録音の WAV、情報ファイル（JSON）、インデックスを削除します。この操作は取り消せません。"
 }

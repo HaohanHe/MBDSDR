@@ -76,12 +76,17 @@ class RecordingsPage extends StatelessWidget {
 
   Future<void> _confirmDelete(BuildContext context, RecordingMeta meta) async {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
+    final String mhz = (meta.frequencyHz / 1e6).toStringAsFixed(4);
+    final String notePart = meta.note.trim().isEmpty
+        ? ''
+        : ' · ${meta.note.trim()}';
+    final String summary = '$mhz MHz$notePart';
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTokens.bgBar,
         title: Text(l10n.recordingsDeleteTitle, style: AppTokens.sectionTitle),
-        content: Text(l10n.recordingsDeleteBody, style: AppTokens.body),
+        content: Text(l10n.recordingsDeleteBodyDetail(summary), style: AppTokens.body),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -118,14 +123,20 @@ class RecordingsPage extends StatelessWidget {
     }
   }
 
-  Future<void> _confirmClear(BuildContext context) async {
+  Future<void> _confirmClear(
+    BuildContext context,
+    List<RecordingMeta> recordings,
+  ) async {
     final AppLocalizations l10n = AppLocalizations.of(context)!;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTokens.bgBar,
         title: Text(l10n.recordingsClearTitle, style: AppTokens.sectionTitle),
-        content: Text(l10n.recordingsClearBody, style: AppTokens.body),
+        content: Text(
+          l10n.recordingsClearBodyCount(recordings.length),
+          style: AppTokens.body,
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -195,7 +206,7 @@ class RecordingsPage extends StatelessWidget {
                 icon: const Icon(Icons.delete_sweep_outlined),
                 onPressed: recordings.isEmpty
                     ? null
-                    : () => _confirmClear(context),
+                    : () => _confirmClear(context, recordings),
               ),
             ],
           ),

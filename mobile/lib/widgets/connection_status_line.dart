@@ -90,19 +90,27 @@ class ConnectionStatusLine extends StatelessWidget {
           ),
           const SizedBox(width: AppTokens.spacingS),
           Flexible(
-            child: Text(
-              _trimmedError(l10n, liveAudioErrorMessage, fallback: l10n.statusLiveAudioFailed),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTokens.auxiliary.copyWith(
-                fontSize: AppTokens.annotationFontSize,
-                color: AppTokens.warning,
+            child: Tooltip(
+              message: _fullError(l10n, liveAudioErrorMessage, fallback: l10n.statusLiveAudioFailed),
+              child: Text(
+                _trimmedError(l10n, liveAudioErrorMessage, fallback: l10n.statusLiveAudioFailed),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTokens.auxiliary.copyWith(
+                  fontSize: AppTokens.annotationFontSize,
+                  color: AppTokens.warning,
+                ),
               ),
             ),
           ),
         ],
       ],
     );
+  }
+
+  String _fullError(AppLocalizations l10n, String? msg, {String? fallback}) {
+    if (msg == null || msg.isEmpty) return fallback ?? l10n.statusConnectFailed;
+    return msg.replaceAll('\n', ' ').trim();
   }
 
   String _trimmedError(AppLocalizations l10n, String? msg, {String? fallback}) {

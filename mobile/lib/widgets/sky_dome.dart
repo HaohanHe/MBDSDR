@@ -1782,6 +1782,23 @@ class _SkyDomeState extends State<SkyDome> with TickerProviderStateMixin {
   return null;
 }
 
+/// 月亮盈亏方向文案：按 waxing 取 skyDomeWaxing / skyDomeWaning；
+/// 修复此前无论盈亏都取「盈」的问题。
+String skyMoonTrendText({
+  required bool waxing,
+  required String lang,
+  required bool preferEn,
+  AppLocalizations? l10n,
+}) {
+  final String zh = waxing ? '盈' : '亏';
+  final String en = waxing ? 'waxing' : 'waning';
+  final String ja = waxing ? '満ちていく' : '欠けていく';
+  final String fallback = lang == 'zh' ? zh : (preferEn ? en : ja);
+  return waxing
+      ? (l10n?.skyDomeWaxing ?? fallback)
+      : (l10n?.skyDomeWaning ?? fallback);
+}
+
 class _SkyInfoCard extends StatelessWidget {
   const _SkyInfoCard({
     super.key,
@@ -1861,12 +1878,12 @@ class _SkyInfoCard extends StatelessWidget {
       sub.add(l10n?.skyDomeInfoLowPrecision ?? '低精度历表');
     } else if (info.kind == 'moon') {
       final int pct = ((info.moonIllum ?? 0) * 100).round();
-      final String trendZh = info.moonWaxing ? '盈' : '亏';
-      final String trendEn = info.moonWaxing ? 'waxing' : 'waning';
-      final String trendJa = info.moonWaxing ? '満ちていく' : '欠けていく';
-      final String trend = lang == 'zh'
-          ? (l10n?.skyDomeWaxing ?? trendZh)
-          : (preferEn ? (l10n?.skyDomeWaxing ?? trendEn) : trendJa);
+      final String trend = skyMoonTrendText(
+        waxing: info.moonWaxing,
+        lang: lang,
+        preferEn: preferEn,
+        l10n: l10n,
+      );
       title =
           l10n?.skyDomeInfoMoonPhase('$pct', trend) ?? '月亮 · 照亮 $pct%（$trend）';
       sub.add(altAz);
