@@ -1414,5 +1414,10 @@
   "helpSearchNoMatch": "No matching help topics",
   "chatSendFailedHint": "Send failed. Check the network or gateway and try again.",
   "recordingsDeleteBodyDetail": "Deletes this recording: {summary}. Its WAV, info file (JSON) and index entry are also deleted. This cannot be undone.",
-  "recordingsClearBodyCount": "Deletes all {count} recordings' WAV files, info files (JSON) and index entries on this device. This cannot be undone."
+  "recordingsClearBodyCount": "Deletes all {count} recordings' WAV files, info files (JSON) and index entries on this device. This cannot be undone.",
+  "skyTleErrTimeout": "Fetching satellite orbit data timed out. Check the network and try again.",
+  "skyTleErrHttp": "Failed to fetch satellite orbit data (server returned {status}). Try again later.",
+  "skyTleErrEmpty": "Failed to fetch satellite orbit data (empty response). Try again later.",
+  "skyTleErrParse": "Failed to fetch satellite orbit data (could not parse the response). Try again later.",
+  "skyTleErrNetwork": "Failed to fetch satellite orbit data. Check the network and try again."
 }

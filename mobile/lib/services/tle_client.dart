@@ -24,12 +24,18 @@ enum TleGroup {
   };
 }
 
+/// TLE 拉取失败原因分类：UI 按此映射本地化文案，message 保留中文兜底/工具输出。
+enum TleFetchErrorKind { timeout, httpStatus, empty, parse, network }
+
 /// TLE 拉取失败时抛出的诚实异常（无静默回退、无假数据）。
 class TleFetchException implements Exception {
-  TleFetchException(this.message, [this.cause]);
+  TleFetchException(this.message, [this.cause,
+      this.kind = TleFetchErrorKind.network, this.statusCode]);
 
   final String message;
   final Object? cause;
+  final TleFetchErrorKind kind;
+  final int? statusCode;
 
   @override
   String toString() => cause == null
@@ -101,7 +107,8 @@ class TleClient {
     } on TimeoutException catch (e) {
       final List<Tle>? fallback = await _loadOffline(group);
       if (fallback == null) {
-        throw TleFetchException('获取卫星轨道数据超时，请检查网络后重试', e);
+        throw TleFetchException('获取卫星轨道数据超时，请检查网络后重试', e,
+            TleFetchErrorKind.timeout);
       }
       _offline.add(group);
       _cache[group] = fallback;
@@ -127,24 +134,29 @@ class TleClient {
       }
       final text = chunks.join();
       if (resp.statusCode != HttpStatus.ok) {
-        throw TleFetchException('获取卫星轨道数据失败（服务器返回 ${resp.statusCode}），请稍后重试');
+        throw TleFetchException('获取卫星轨道数据失败（服务器返回 ${resp.statusCode}），请稍后重试',
+            null, TleFetchErrorKind.httpStatus, resp.statusCode);
       }
       if (text.trim().isEmpty) {
-        throw TleFetchException('获取卫星轨道数据失败（返回内容为空），请稍后重试');
+        throw TleFetchException('获取卫星轨道数据失败（返回内容为空），请稍后重试',
+            null, TleFetchErrorKind.empty);
       }
       final result = Tle.parseBatch(text);
       if (result.isEmpty) {
-        throw TleFetchException('获取卫星轨道数据失败（内容无法解析），请稍后重试');
+        throw TleFetchException('获取卫星轨道数据失败（内容无法解析），请稍后重试',
+            null, TleFetchErrorKind.parse);
       }
       _cache[group] = result;
       _lastUpdated[group] = DateTime.now().toUtc();
       return result;
     } on TimeoutException {
-      throw TleFetchException('获取卫星轨道数据超时（${timeout.inSeconds} 秒），请检查网络后重试');
+      throw TleFetchException('获取卫星轨道数据超时（${timeout.inSeconds} 秒），请检查网络后重试',
+          null, TleFetchErrorKind.timeout);
     } on TleFetchException {
       rethrow;
     } catch (e) {
-      throw TleFetchException('获取卫星轨道数据失败，请检查网络后重试', e);
+      throw TleFetchException('获取卫星轨道数据失败，请检查网络后重试', e,
+          TleFetchErrorKind.network);
     }
   }
 

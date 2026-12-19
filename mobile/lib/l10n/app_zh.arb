@@ -2068,5 +2068,17 @@
         "type": "int"
       }
     }
-  }
+  },
+  "skyTleErrTimeout": "获取卫星轨道数据超时，请检查网络后重试",
+  "skyTleErrHttp": "获取卫星轨道数据失败（服务器返回 {status}），请稍后重试",
+  "@skyTleErrHttp": {
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "skyTleErrEmpty": "获取卫星轨道数据失败（返回内容为空），请稍后重试",
+  "skyTleErrParse": "获取卫星轨道数据失败（内容无法解析），请稍后重试",
+  "skyTleErrNetwork": "获取卫星轨道数据失败，请检查网络后重试"
 }

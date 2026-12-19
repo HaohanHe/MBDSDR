@@ -61,6 +61,22 @@ Future<TleOfflineSnapshot?> _loadBundledTleSnapshot() async {
   }
 }
 
+/// 把 TLE 拉取失败分类映射到当前语言文案（中文兜底在异常自身 message）。
+String tleFetchErrorMessage(AppLocalizations l10n, TleFetchException e) {
+  switch (e.kind) {
+    case TleFetchErrorKind.timeout:
+      return l10n.skyTleErrTimeout;
+    case TleFetchErrorKind.httpStatus:
+      return l10n.skyTleErrHttp(e.statusCode ?? 0);
+    case TleFetchErrorKind.empty:
+      return l10n.skyTleErrEmpty;
+    case TleFetchErrorKind.parse:
+      return l10n.skyTleErrParse;
+    case TleFetchErrorKind.network:
+      return l10n.skyTleErrNetwork;
+  }
+}
+
 /// 天空页文案束：纯模型默认中文（与历史钉扎字面量逐字一致），
 /// widget 侧从 AppLocalizations 注入其他语言；无 l10n 祖先时回落中文。
 class SkyStrings {
@@ -749,8 +765,9 @@ class SkyController extends ChangeNotifier {
         _navTles = const [];
       }
     } on TleFetchException catch (e) {
-      // 只给中文原因，不把异常类名糊到用户脸上。
-      _error = e.message;
+      // 不把异常类名糊到用户脸上：有 l10n 时按错误类别本地化，否则用中文兜底。
+      final AppLocalizations? l10n = strings._l10n;
+      _error = l10n == null ? e.message : tleFetchErrorMessage(l10n, e);
     } catch (e) {
       // 未识别异常只给可操作的通用原因，原始文本仅进调试日志。
       debugPrint('SkyController: refresh failed: $e');

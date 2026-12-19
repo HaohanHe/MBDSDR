@@ -5827,6 +5827,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（同步日文提示） | 2026-12-19 09:02 | 本笔 |
 | `mobile/lib/pages/chat_page.dart` | 冲刺线/6fc90c2d（会话抽屉搜索扩展为标题或消息内容命中（跨会话用 store.messagesFor）） | 2026-12-19 09:02 | 本笔 |
 | `mobile/test/chat_page_test.dart` | 冲刺线/6fc90c2d（更新提示断言 + 新增消息内容命中测试（23 passed）） | 2026-12-19 09:02 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 5 个 skyTleErr* 键（ARB 799→804）） | 2026-12-19 09:08 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（同步 5 个 TLE 错误英文文案） | 2026-12-19 09:08 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（同步 5 个 TLE 错误日文文案） | 2026-12-19 09:08 | 本笔 |
+| `mobile/lib/services/tle_client.dart` | 冲刺线/6fc90c2d（TleFetchException 增 kind/statusCode 分类（timeout/httpStatus/empty/parse/network）） | 2026-12-19 09:08 | 本笔 |
+| `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（SkyController 按 l10n 映射 TLE 拉取失败文案（tleFetchErrorMessage）） | 2026-12-19 09:08 | 本笔 |
+| `mobile/test/tle_error_l10n_test.dart` | 冲刺线/6fc90c2d（新增 4 项 TLE 错误本地化测试（+tle_offline_fallback 7 passed；sky_page_test 13 passed）） | 2026-12-19 09:09 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

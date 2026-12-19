@@ -1414,5 +1414,10 @@
   "helpSearchNoMatch": "一致するヘルプはありません",
   "chatSendFailedHint": "送信に失敗しました。ネットワークまたはゲートウェイを確認して再試行してください。",
   "recordingsDeleteBodyDetail": "この録音を削除します：{summary}。WAV、情報ファイル（JSON）、インデックスも削除されます。この操作は取り消せません。",
-  "recordingsClearBodyCount": "この端末の全 {count} 件の録音の WAV、情報ファイル（JSON）、インデックスを削除します。この操作は取り消せません。"
+  "recordingsClearBodyCount": "この端末の全 {count} 件の録音の WAV、情報ファイル（JSON）、インデックスを削除します。この操作は取り消せません。",
+  "skyTleErrTimeout": "衛星軌道データの取得がタイムアウトしました。ネットワークを確認して再試行してください。",
+  "skyTleErrHttp": "衛星軌道データの取得に失敗しました（サーバー応答 {status}）。しばらくしてから再試行してください。",
+  "skyTleErrEmpty": "衛星軌道データの取得に失敗しました（応答が空です）。しばらくしてから再試行してください。",
+  "skyTleErrParse": "衛星軌道データの取得に失敗しました（内容を解析できません）。しばらくしてから再試行してください。",
+  "skyTleErrNetwork": "衛星軌道データの取得に失敗しました。ネットワークを確認して再試行してください。"
 }
