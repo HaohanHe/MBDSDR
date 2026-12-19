@@ -15,7 +15,8 @@ def test_device_panel_enum_failure_is_humanized():
     s = _src("device_panel.py")
     assert 'f"{type(exc).__name__}: {exc}"' not in s
     assert 'enum_err=f"{type(e).__name__}: {e}"' not in s
-    assert s.count("设备枚举出错（原因见诊断日志）") >= 2
+    assert s.count("_clean_enum_exc(") >= 3
+    assert "def _clean_enum_exc" in s
 
 
 def test_spacetime_pass_refresh_error_is_humanized():

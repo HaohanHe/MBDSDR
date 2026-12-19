@@ -172,7 +172,7 @@ class _DeviceEnumTask(QRunnable):
             err = ""
         except Exception as exc:  # noqa: BLE001
             logger.debug("后台设备枚举失败，原因转交状态行: %s", exc)
-            devices, err = None, "设备枚举出错（原因见诊断日志）"
+            devices, err = None, _clean_enum_exc(exc)
         try:
             self._signals.finished.emit(devices, err, self._token)
         except RuntimeError:
@@ -486,7 +486,7 @@ class DevicePanel(QWidget):
             devices = list(enumerate_all_sdr_devices())
         except Exception as e:  # noqa: BLE001 - 保留原因，不压成「没插设备」
             logger.debug("同步设备枚举失败，原因转交状态行: %s", e)
-            self._apply_devices([], enum_err="设备枚举出错（原因见诊断日志）")
+            self._apply_devices([], enum_err=_clean_enum_exc(e))
             return
         self._apply_devices(devices)
 
@@ -1280,3 +1280,12 @@ class DevicePanel(QWidget):
     def _on_audio_changed(self, _idx: int):
         dev_index = self.audio_combo.currentData()
         self.audio_output_changed.emit(int(dev_index if dev_index is not None else -1))
+
+
+def _clean_enum_exc(exc):
+    """设备枚举失败的界面原因：经 clean_exc 整形，保留真实原因不直出异常类名。"""
+    try:
+        from mbdsdr_ai.tool_results import clean_exc
+        return clean_exc(exc)
+    except Exception:
+        return "设备枚举出错（原因见诊断日志）"
