@@ -1419,5 +1419,6 @@
   "skyTleErrHttp": "Failed to fetch satellite orbit data (server returned {status}). Try again later.",
   "skyTleErrEmpty": "Failed to fetch satellite orbit data (empty response). Try again later.",
   "skyTleErrParse": "Failed to fetch satellite orbit data (could not parse the response). Try again later.",
-  "skyTleErrNetwork": "Failed to fetch satellite orbit data. Check the network and try again."
+  "skyTleErrNetwork": "Failed to fetch satellite orbit data. Check the network and try again.",
+  "spectrumWaitingFrames": "Connected; waiting for the first spectrum frames… If nothing arrives, check that rtl_tcp is streaming or reconnect."
 }

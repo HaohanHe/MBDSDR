@@ -5834,6 +5834,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/pages/sky_page.dart` | 冲刺线/6fc90c2d（SkyController 按 l10n 映射 TLE 拉取失败文案（tleFetchErrorMessage）） | 2026-12-19 09:08 | 本笔 |
 | `mobile/test/tle_error_l10n_test.dart` | 冲刺线/6fc90c2d（新增 4 项 TLE 错误本地化测试（+tle_offline_fallback 7 passed；sky_page_test 13 passed）） | 2026-12-19 09:09 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（锚点维护：L96 sky_page aligned=false 2083→2100（TLE 错误本地化提交后行号漂移）） | 2026-12-19 09:10 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 spectrumWaitingFrames（ARB 804→805）） | 2026-12-19 09:17 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（同步英文等待首帧提示） | 2026-12-19 09:17 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（同步日文等待首帧提示） | 2026-12-19 09:17 | 本笔 |
+| `mobile/test/spectrum_display_test.dart` | 冲刺线/6fc90c2d（新增等待首帧提示测试（7 passed）） | 2026-12-19 09:17 | 本笔 |
+| `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（已连接未收帧时显示等待首帧提示（去空白画布），收帧后切 SpectrumDisplay） | 2026-12-19 09:17 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

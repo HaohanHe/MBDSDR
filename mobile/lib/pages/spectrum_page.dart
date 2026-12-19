@@ -678,22 +678,34 @@ class _ConnectedBodyState extends State<_ConnectedBody> {
           noiseFloorDbfs: lvl?.noiseFloorDbfs,
         ),
         Expanded(
-          child: SpectrumDisplay(
-            frame: _frame,
-            channelBandwidthHz: bandwidthForMode(
-              widget.controller.mode,
-            ).toDouble(),
-            onTapFrequency: (hz) => unawaited(
-              _setFrequencyOrReport(context, widget.controller, hz.round()),
-            ),
-            persistence: widget.persistence,
-            persistenceClearTick: widget.persistenceClearTick,
-            fixedMarksHz: widget.fixedMarksHz,
-            onMarkChanged: widget.onMarkChanged,
-            onDeleteMark: widget.onRemoveFixedMark,
-            cursorAHz: widget.cursorAHz,
-            cursorBHz: widget.cursorBHz,
-          ),
+          child: _frame == null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppTokens.spacingL),
+                    child: Text(
+                      AppLocalizations.of(context)?.spectrumWaitingFrames ??
+                          '已连接，正在等待第一帧频谱数据…若长时间无数据，请检查 rtl_tcp 是否在推流或点断开后重连。',
+                      textAlign: TextAlign.center,
+                      style: AppTokens.auxiliary,
+                    ),
+                  ),
+                )
+              : SpectrumDisplay(
+                  frame: _frame,
+                  channelBandwidthHz: bandwidthForMode(
+                    widget.controller.mode,
+                  ).toDouble(),
+                  onTapFrequency: (hz) => unawaited(
+                    _setFrequencyOrReport(context, widget.controller, hz.round()),
+                  ),
+                  persistence: widget.persistence,
+                  persistenceClearTick: widget.persistenceClearTick,
+                  fixedMarksHz: widget.fixedMarksHz,
+                  onMarkChanged: widget.onMarkChanged,
+                  onDeleteMark: widget.onRemoveFixedMark,
+                  cursorAHz: widget.cursorAHz,
+                  cursorBHz: widget.cursorBHz,
+                ),
         ),
       ],
     );

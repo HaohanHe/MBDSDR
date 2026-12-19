@@ -213,6 +213,29 @@ void main() {
     expect(find.textContaining('sidecar write failed'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('SpectrumPage: 已连接但尚未收到帧时显示等待首帧提示，收帧后提示消失', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final radio = _FakeConnectedRadio();
+    await tester.pumpWidget(_wrapPage(radio));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('等待第一帧频谱数据'), findsOneWidget);
+    expect(find.byType(SpectrumDisplay), findsNothing);
+
+    await tester.runAsync(() async {
+      radio.addFrame();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+    });
+    expect(find.textContaining('等待第一帧频谱数据'), findsNothing);
+    expect(find.byType(SpectrumDisplay), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }
 
 /// 最小可控 fake：仅用于空态渲染，不产生任何假频谱流。
