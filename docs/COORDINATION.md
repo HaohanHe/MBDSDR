@@ -5886,6 +5886,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/about_dialog.py` | 冲刺线/6fc90c2d（关于图标 tooltip 改为「MBDSDR · 空间无线电观测台」满足 tooltip 守卫） | 2026-12-19 11:42 | 本笔 |
 | `desktop/radio_cat_dialog.py` | 冲刺线/6fc90c2d（新增「声卡输入录音...」按钮（打开 AudioRecordDialog 并回执状态）） | 2026-12-19 11:46 | 本笔 |
 | `tests/test_radio_cat_dialog.py` | 冲刺线/6fc90c2d（新增按钮打开录音弹窗用例（8 passed）） | 2026-12-19 11:46 | 本笔 |
+| `mbdsdr_ai/rigctl.py` | 冲刺线/6fc90c2d（新增 Hamlib rigctld 行协议客户端（f/F/m/M/t/T，非 0 RPRT/断连/超时均中文+下一步）） | 2026-12-19 11:56 | 本笔 |
+| `mbdsdr_ai/tests/test_rigctl.py` | 冲刺线/6fc90c2d（新增 4 项协议测试（本地假 TCP 服务）） | 2026-12-19 11:56 | 本笔 |
+| `desktop/rigctl_dialog.py` | 冲刺线/6fc90c2d（新增 Hamlib rigctld 控制对话框（连接/读设频率/模式/PTT，错误人话+下一步，关闭释放 PTT）） | 2026-12-19 11:56 | 本笔 |
+| `tests/test_rigctl_dialog.py` | 冲刺线/6fc90c2d（新增 5 项对话框测试） | 2026-12-19 11:56 | 本笔 |
+| `desktop/radio_cat_dialog.py` | 冲刺线/6fc90c2d（CAT 对话框加「Hamlib rigctld...」入口按钮） | 2026-12-19 11:56 | 本笔 |
+| `tests/test_radio_cat_dialog.py` | 冲刺线/6fc90c2d（新增 rigctl 入口用例（radio_cat 9 passed）） | 2026-12-19 11:56 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -221,6 +221,22 @@ def test_audio_record_button_opens_dialog_and_updates_status(monkeypatch):
     dlg.close()
 
 
+def test_rigctl_button_opens_dialog_and_updates_status(monkeypatch):
+    import desktop.rigctl_dialog as rd
+
+    opened = []
+    monkeypatch.setattr(
+        rd, "open_rigctl_dialog",
+        lambda parent=None: opened.append(parent) or "dialog")
+    dlg = _dialog()
+    before = dlg.status_label.text()
+    dlg.rigctl_btn.click()
+    assert opened == [dlg]
+    assert dlg.status_label.text() != before
+    assert "rigctld" in dlg.status_label.text()
+    dlg.close()
+
+
 def test_open_helper_attaches_to_parent():
     parent = QWidget()
     dlg = open_radio_cat_dialog(parent)

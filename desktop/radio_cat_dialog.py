@@ -149,6 +149,12 @@ class RadioCatDialog(QDialog):
             "未接声卡或未装 sounddevice 时如实报错")
         self.audio_btn.clicked.connect(self._on_open_audio_record)
         aux_row.addWidget(self.audio_btn)
+        self.rigctl_btn = QPushButton("Hamlib rigctld...", self)
+        self.rigctl_btn.setToolTip(
+            "打开 Hamlib rigctld 控制（通用 CAT 生态，默认 127.0.0.1:4532；"
+            "需外部先启动 rigctld）")
+        self.rigctl_btn.clicked.connect(self._on_open_rigctl)
+        aux_row.addWidget(self.rigctl_btn)
         aux_row.addStretch(1)
         root.addLayout(aux_row)
 
@@ -222,6 +228,14 @@ class RadioCatDialog(QDialog):
         self.ptt_btn.setText("停止发射（PTT 关）" if on else "发射（PTT 开）")
 
     # -------------------------------------------------------------- actions
+    def _on_open_rigctl(self) -> None:
+        try:
+            from desktop.rigctl_dialog import open_rigctl_dialog
+        except ImportError:  # 裸导入 desktop 目录上下文
+            from rigctl_dialog import open_rigctl_dialog
+        open_rigctl_dialog(self)
+        self._set_status("已打开「Hamlib rigctld 控制」（需外部先启动 rigctld 再连接）")
+
     def _on_open_audio_record(self) -> None:
         try:
             from desktop.audio_record_dialog import open_audio_record_dialog
