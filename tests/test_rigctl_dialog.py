@@ -212,6 +212,17 @@ def test_host_and_port_remembered_between_dialogs():
     dlg2.close()
 
 
+def test_reject_esc_releases_ptt_and_disconnects():
+    dlg = _dialog()
+    dlg.connect_btn.click()
+    c = FakeClient.instances[-1]
+    dlg.ptt_btn.click()  # on
+    dlg.reject()  # 模拟 Esc 取消
+    assert ("set_ptt", False) in c.calls
+    assert c.closed is True
+    assert dlg.connect_btn.text() == "连接"
+
+
 def test_open_helper_attaches_to_parent():
     parent = QWidget()
     dlg = open_rigctl_dialog(parent)

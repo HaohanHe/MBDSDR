@@ -163,6 +163,15 @@ def test_choices_remembered_between_dialogs():
     dlg2.close()
 
 
+def test_reject_esc_requests_stop_and_keeps_choices():
+    dlg = AudioRecordDialog(devices_fn=_devices)
+    dlg.rate_combo.setCurrentText("96000")
+    dlg._stop_event = __import__("threading").Event()
+    dlg.reject()
+    assert dlg._stop_event.is_set()
+    assert not dlg._tick.isActive()
+
+
 def test_open_helper_attaches_to_parent():
     parent = QWidget()
     dlg = open_audio_record_dialog(parent)

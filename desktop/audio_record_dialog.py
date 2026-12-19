@@ -271,6 +271,14 @@ class AudioRecordDialog(QDialog):
         self._set_recording_ui(False)
 
     # ------------------------------------------------------------ lifecycle
+    def reject(self) -> None:  # noqa: N802 (Qt 命名)
+        """Esc / X 取消路径也停表并请求停止录音。"""
+        self._remember_choices()
+        self._tick.stop()
+        if self._stop_event is not None:
+            self._stop_event.set()
+        super().reject()
+
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
         self._remember_choices()
         self._tick.stop()

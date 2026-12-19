@@ -423,6 +423,13 @@ class RadioCatDialog(QDialog):
                     error=True)
 
     # ------------------------------------------------------------ lifecycle
+    def reject(self) -> None:  # noqa: N802 (Qt 命名)
+        """Esc / X 取消路径也释放 PTT 与串口（不能只靠 closeEvent）。"""
+        self._remember_choices()
+        if self._radio is not None:
+            self._disconnect()
+        super().reject()
+
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
         self._remember_choices()
         if self._radio is not None:

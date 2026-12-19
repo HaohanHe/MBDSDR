@@ -285,6 +285,15 @@ class RigCtlDialog(QDialog):
             self._set_status("已停止发射（PTT 关）。")
 
     # ------------------------------------------------------------ lifecycle
+    def reject(self) -> None:  # noqa: N802 (Qt 命名)
+        """Esc / X 取消路径也释放 PTT 与 rigctld 连接。"""
+        host = self.host_edit.text().strip() or DEFAULT_RIGCTLD_HOST
+        _LAST_ENDPOINT["host"] = host
+        _LAST_ENDPOINT["port"] = int(self.port_spin.value())
+        if self._client is not None:
+            self._disconnect()
+        super().reject()
+
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
         host = self.host_edit.text().strip() or DEFAULT_RIGCTLD_HOST
         _LAST_ENDPOINT["host"] = host

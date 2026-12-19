@@ -257,6 +257,18 @@ def test_choices_remembered_between_dialogs():
     dlg2.close()
 
 
+def test_reject_esc_releases_ptt_and_disconnects():
+    dlg = _dialog()
+    dlg.port_combo.setCurrentText("COM9")
+    dlg._on_connect()
+    radio = FakeRadio.instances[-1]
+    dlg._on_toggle_ptt()
+    dlg.reject()  # 模拟 Esc 取消
+    assert ("set_ptt", False) in radio.calls
+    assert radio.disconnected is True
+    assert dlg.connect_btn.text() == "连接"
+
+
 def test_open_helper_attaches_to_parent():
     parent = QWidget()
     dlg = open_radio_cat_dialog(parent)

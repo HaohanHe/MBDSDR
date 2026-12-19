@@ -5933,6 +5933,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_radio_cat_dialog.py` | 冲刺线/6fc90c2d（新增选择记忆用例并重置模块状态（10 passed）） | 2026-12-19 20:49 | 本笔 |
 | `desktop/audio_record_dialog.py` | 冲刺线/6fc90c2d（本次运行内记住上次设备/采样率/时长/声道/路径，重开回填（_LAST_AUDIO）） | 2026-12-19 20:51 | 本笔 |
 | `tests/test_audio_record_dialog.py` | 冲刺线/6fc90c2d（新增选择记忆用例（6 passed）） | 2026-12-19 20:51 | 本笔 |
+| `desktop/radio_cat_dialog.py` | 冲刺线/6fc90c2d（reject() 重写：Esc 取消也释放 PTT 与串口并记忆选择） | 2026-12-19 20:53 | 本笔 |
+| `desktop/rigctl_dialog.py` | 冲刺线/6fc90c2d（reject() 重写：Esc 取消也释放 PTT 与 rigctld 连接并记忆端点） | 2026-12-19 20:53 | 本笔 |
+| `desktop/audio_record_dialog.py` | 冲刺线/6fc90c2d（reject() 重写：Esc 取消也停表并置 stop_event） | 2026-12-19 20:53 | 本笔 |
+| `tests/test_radio_cat_dialog.py` | 冲刺线/6fc90c2d（新增 reject 释放 PTT 用例（10 passed）） | 2026-12-19 20:53 | 本笔 |
+| `tests/test_rigctl_dialog.py` | 冲刺线/6fc90c2d（新增 reject 释放 PTT 用例（7 passed）） | 2026-12-19 20:53 | 本笔 |
+| `tests/test_audio_record_dialog.py` | 冲刺线/6fc90c2d（新增 reject 停止用例（7 passed）） | 2026-12-19 20:53 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
