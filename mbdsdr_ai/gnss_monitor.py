@@ -532,6 +532,11 @@ class RealGNSSMonitor:
             return False
 
     @property
+    def reader_available(self) -> bool:
+        """底层串口读取器是否可用（False = 缺 pyserial 等依赖，重试也不会成功）。"""
+        return self._reader is not None
+
+    @property
     def started(self) -> bool:
         """本次会话是否已调用过 start()（不管底层串口当前是否在线）。"""
         return self._started

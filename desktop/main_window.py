@@ -17748,6 +17748,17 @@ class MainWindow(QMainWindow):
             return
         if os.environ.get("MBDSDR_OFFLINE") == "1":
             return                      # 测试/CI 进程不碰真实串口
+        if getattr(self._gnss, "reader_available", True) is False:
+            # 缺 pyserial 等依赖：再重试一万次也不会成功，明确告知并停止。
+            logger.warning("GNSS 串口读取器不可用（缺少 pyserial）：停止自动重试")
+            try:
+                self.statusBar().showMessage(
+                    "缺少串口组件 pyserial：GNSS 自动连接已停止（不再反复重试）。"
+                    "下一步：安装 pyserial 后重启，或改用「手填坐标」设置观测地点。",
+                    MSG_IMPORTANT)
+            except RuntimeError:
+                pass
+            return
         try:
             # is_connected 是 @property（gnss_monitor.py:488），不是方法。
             # 旧写法 ``is_connected()`` 会对 bool 调用，抛 TypeError 被吞掉，
@@ -17826,6 +17837,9 @@ class MainWindow(QMainWindow):
         # 没插 / 没认出来：静默重试，绝不弹框打扰（插上即用的前提是别烦人）
         self._gnss_last_fail_detail = str(detail or "").strip()
         self._gnss_auto_tries += 1
+        if getattr(self._gnss, "reader_available", True) is False:
+            # 缺 pyserial：不排程退避重试（无限重试没有意义），状态标签会写明原因。
+            return
         if self._gnss_auto_disabled:
             return
         exponent = min(self._gnss_auto_tries - 1, 5)
@@ -19070,6 +19084,10 @@ class MainWindow(QMainWindow):
     def _gnss_reconnect_status(self):
         """未连接时的状态栏文案与提示：重连中带次数/端点 + 上次失败原因。"""
         gnss = getattr(self, "_gnss", None)
+        if gnss is not None and getattr(gnss, "reader_available", True) is False:
+            return ("GNSS: 未连接（缺少 pyserial）",
+                    "缺少串口组件 pyserial，无法读取 GNSS。"
+                    "下一步：安装 pyserial 后重启，或改用「手填坐标」设置观测地点。")
         active = ((bool(getattr(gnss, "started", False))
                    or getattr(self, "_gnss_auto_thread", None) is not None
                    or getattr(self, "_gnss_retry_timer", None) is not None)
