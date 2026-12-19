@@ -131,6 +131,18 @@ class FetchPolicy:
         }
 
 
+def _is_timeout_exc(exc: Optional[BaseException]) -> bool:
+    """识别超时类异常（含 requests 的 Timeout 子类与 URLError 包裹的超时）。"""
+    if exc is None:
+        return False
+    if isinstance(exc, (TimeoutError, socket.timeout)):
+        return True
+    if any("timeout" in cls.__name__.lower() for cls in type(exc).__mro__):
+        return True
+    reason = getattr(exc, "reason", None)
+    return isinstance(reason, BaseException) and reason is not exc and _is_timeout_exc(reason)
+
+
 def classify_failure(exc: Optional[BaseException] = None,
                      status: Optional[int] = None,
                      body: Optional[str] = None) -> Dict[str, Any]:
@@ -150,12 +162,14 @@ def classify_failure(exc: Optional[BaseException] = None,
         else:
             kind = "network_other"
         detail = f"HTTP {code}"
-    elif isinstance(exc, (TimeoutError, socket.timeout)):
-        kind, detail = "network_timeout", f"{type(exc).__name__}: {exc}"
+    elif _is_timeout_exc(exc):
+        # 不再把 requests/urllib3 的库内异常原文（含 URL/连接池细节）端给用户：
+        # 状态栏只留人能看懂的原因，诊断原文由调用方日志保留。
+        kind, detail = "network_timeout", "请求超时：连接或读取在限定时间内没有响应"
     elif isinstance(exc, urllib.error.URLError):
-        kind, detail = "network_unreachable", f"{type(exc).__name__}: {exc}"
+        kind, detail = "network_unreachable", "无法连接到 TLE 源（请检查网络/代理/DNS）"
     elif exc is not None:
-        kind, detail = "network_other", f"{type(exc).__name__}: {exc}"
+        kind, detail = "network_other", "TLE 源网络请求出错（请检查网络/代理后重试）"
     elif body is not None:
         if not str(body).strip():
             kind, detail = "empty_response", user_message("empty_response")

@@ -306,3 +306,26 @@ def test_dead_band_note_has_one_source_across_panel_tooltip_sdr(
     text = st._satellite_passes({"latitude": 10.0, "longitude": 20.0,
                                  "hours": 24.0})
     assert expected in text, f"SDR 文本没有复用数据层文案：{text[-300:]!r}"
+
+
+def test_read_timeout_is_network_timeout_and_hides_raw_library_detail():
+    """requests 的 ReadTimeout 归为网络超时，用户文案不泄露连接池/URL 等库内原文。"""
+    from mbdsdr_ai.tle_fetch import classify_failure, tle_refresh_status_text
+
+    class ReadTimeout(Exception):
+        pass
+
+    raw = ("HTTPSConnectionPool(host='celestrak.org', port=443): "
+           "Read timed out. (read timeout=10)")
+    classified = classify_failure(ReadTimeout(raw))
+    assert classified["kind"] == "network_timeout", classified
+    assert classified["retryable"] is True
+    assert "HTTPSConnectionPool" not in classified["detail"]
+    assert "ReadTimeout" not in classified["detail"]
+
+    msg = tle_refresh_status_text(
+        0, {"code": classified["kind"], "reason": classified["detail"]})
+    assert "network_timeout" in msg and "建议" in msg, msg
+    assert "HTTPSConnectionPool" not in msg
+    assert "celestrak.org" not in msg
+    assert "ReadTimeout" not in msg
