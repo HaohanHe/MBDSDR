@@ -99,6 +99,10 @@ class RigCtlDialog(QDialog):
         for m in _MODES:
             self.mode_combo.addItem(m)
         mode_row.addWidget(self.mode_combo, 1)
+        self.read_mode_btn = QPushButton("读取模式", self)
+        self.read_mode_btn.setToolTip("连接后可用：向 rigctld 读取当前模式与通带并回填")
+        self.read_mode_btn.clicked.connect(self._on_read_mode)
+        mode_row.addWidget(self.read_mode_btn)
         self.set_mode_btn = QPushButton("设置模式", self)
         self.set_mode_btn.setToolTip("连接后可用：经 rigctld 写模式并检查 RPRT")
         self.set_mode_btn.clicked.connect(self._on_set_mode)
@@ -120,8 +124,9 @@ class RigCtlDialog(QDialog):
 
     def _apply_connected_ui(self, connected: bool) -> None:
         self.connect_btn.setText("断开" if connected else "连接")
-        for w in (self.read_freq_btn, self.set_freq_btn, self.set_mode_btn,
-                  self.ptt_btn, self.freq_spin, self.mode_combo):
+        for w in (self.read_freq_btn, self.set_freq_btn, self.read_mode_btn,
+                  self.set_mode_btn, self.ptt_btn, self.freq_spin,
+                  self.mode_combo):
             w.setEnabled(connected)
         for w in (self.host_edit, self.port_spin):
             w.setEnabled(not connected)
@@ -212,6 +217,19 @@ class RigCtlDialog(QDialog):
             self._set_status("设置频率失败：" + self._err_text(exc), error=True)
             return
         self._set_status(f"已设置频率 {hz / 1e6:.6f} MHz")
+
+    def _on_read_mode(self) -> None:
+        if not self._need_client():
+            return
+        try:
+            mode, passband = self._client.get_mode()
+        except Exception as exc:  # noqa: BLE001
+            self._set_status("读取模式失败：" + self._err_text(exc), error=True)
+            return
+        idx = self.mode_combo.findText(mode)
+        if idx >= 0:
+            self.mode_combo.setCurrentIndex(idx)
+        self._set_status(f"当前模式 {mode}（通带 {passband} Hz）")
 
     def _on_set_mode(self) -> None:
         if not self._need_client():

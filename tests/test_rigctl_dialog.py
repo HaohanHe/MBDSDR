@@ -31,6 +31,9 @@ class FakeClient:
         self.calls: list[tuple] = []
         self.connect_error = None
         self.freq = 14074000
+        self.mode = "CW"
+        self.passband = 500
+        self.mode_error = None
         self.set_freq_error = None
         self.set_mode_error = None
         self.ptt_error = None
@@ -48,6 +51,12 @@ class FakeClient:
     def get_frequency(self):
         self.calls.append(("get_frequency",))
         return self.freq
+
+    def get_mode(self):
+        self.calls.append(("get_mode",))
+        if self.mode_error:
+            raise self.mode_error
+        return self.mode, self.passband
 
     def set_frequency(self, hz):
         self.calls.append(("set_frequency", hz))
@@ -80,6 +89,7 @@ def test_initial_state_disables_controls_with_reason_tooltips():
     assert dlg.connect_btn.text() == "连接"
     assert not dlg.read_freq_btn.isEnabled()
     assert not dlg.set_freq_btn.isEnabled()
+    assert not dlg.read_mode_btn.isEnabled()
     assert not dlg.set_mode_btn.isEnabled()
     assert not dlg.ptt_btn.isEnabled()
     assert dlg.read_freq_btn.toolTip()
@@ -121,6 +131,12 @@ def test_connect_and_operations():
     dlg.set_freq_btn.click()
     assert ("set_frequency", 14200000) in c.calls
     assert "已设置频率" in dlg.status_label.text()
+
+    dlg.mode_combo.setCurrentText("LSB")
+    dlg.read_mode_btn.click()
+    assert ("get_mode",) in c.calls
+    assert dlg.mode_combo.currentText() == "CW"  # 回填电台当前模式
+    assert "当前模式 CW" in dlg.status_label.text()
 
     dlg.mode_combo.setCurrentText("CW")
     dlg.set_mode_btn.click()
