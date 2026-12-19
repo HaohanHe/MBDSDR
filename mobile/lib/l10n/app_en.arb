@@ -1199,6 +1199,7 @@
   "remoteDecoderConnectFailedTitle": "Can't reach the remote decoding engine",
   "remoteDecoderUnknownError": "Unknown error",
   "remoteDecoderConnectFailedHint": "Make sure the desktop ControlHub is running and the address is correct, then retry",
+  "remoteDecoderBadResponseHint": "The desktop ControlHub returned an unrecognized response (version mismatch or service error). Next: make sure the latest desktop app is running and retry.",
   "remoteDecoderViewerNote": "Decoding runs on the desktop engine; the phone is a viewer only.",
   "remoteDecoderSource": "Remote engine · {name}",
   "remoteDecoderStale": "Remote decoder refresh failed · showing stale data from {time}; retrying automatically",

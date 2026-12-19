@@ -10,6 +10,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/models/control_hub.dart';
 import 'package:mbdsdr_mobile/services/control_hub_client.dart';
 import 'package:mbdsdr_mobile/widgets/remote_decoder_panel.dart';
@@ -155,6 +156,27 @@ void main() {
     expect(requests, 8); // 回前台补拉一次
     expect(find.text('hello alpha'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('英文界面首次连接失败提示为英文，不显示中文客户端原文', (tester) async {
+    final client = _fakeClient(
+        (uri) async => throw const SocketException('Connection refused'));
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('en'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(
+        body: SingleChildScrollView(child: RemoteDecoderPanel(
+          client: client,
+          pollInterval: const Duration(days: 1),
+        )),
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text("Can't reach the remote decoding engine"), findsOneWidget);
+    expect(find.textContaining('Make sure the desktop ControlHub is running'), findsOneWidget);
+    expect(find.textContaining('无法连接桌面 ControlHub'), findsNothing);
   });
 
   testWidgets('POCSAG 空列表 -> 诚实空态文案', (tester) async {

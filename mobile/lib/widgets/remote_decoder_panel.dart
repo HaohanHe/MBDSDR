@@ -22,6 +22,7 @@ import '../app/tokens.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../models/control_hub.dart';
 import '../services/control_hub_client.dart';
+import '../services/control_hub_copy.dart';
 import 'empty_state.dart';
 
 // ---------------------------------------------------------------------------
@@ -162,7 +163,12 @@ class _RemoteDecoderPanelState extends State<RemoteDecoderPanel>
           _phase = _Phase.error;
           // ControlHubException 保留服务端原因；网络/超时等异常不暴露原始类名，
           // 由空态显示可操作的通用提示。
-          _error = e is ControlHubException ? e.message : null;
+          _error = e is ControlHubException
+              ? controlHubErrorMessage(
+                  e,
+                  mounted ? AppLocalizations.of(context) : null,
+                )
+              : null;
           if (e is! ControlHubException) {
             debugPrint('RemoteDecoderPanel: refresh failed: $e');
           }

@@ -1653,6 +1653,7 @@
   "remoteDecoderConnectFailedTitle": "无法连接远程解码引擎",
   "remoteDecoderUnknownError": "未知错误",
   "remoteDecoderConnectFailedHint": "请确认桌面 ControlHub 已启动并检查地址后重试",
+  "remoteDecoderBadResponseHint": "桌面 ControlHub 返回了无法识别的响应（版本不匹配或服务异常）。下一步：确认桌面端已启动最新版后重试。",
   "remoteDecoderViewerNote": "解码在桌面引擎进行，移动端仅为查看器。",
   "remoteDecoderSource": "远程引擎 · {name}",
   "remoteDecoderStale": "远程解码刷新失败 · 以下为 {time} 的旧数据，正在自动重试",

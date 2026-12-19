@@ -19,10 +19,14 @@ import '../models/control_hub.dart';
 /// 测试注入 fake 即可离线。
 typedef HttpGetTransport = Future<String> Function(Uri url);
 
+/// 远程解码面板连接/协议失败的结构化类别（供界面按当前语言渲染）。
+enum ControlHubErrorKind { unreachable, timeout, badJson, httpStatus }
+
 /// 业务异常：message 已经过过滤，是面向用户的诚实错误描述。
 class ControlHubException implements Exception {
   final String message;
-  ControlHubException(this.message);
+  final ControlHubErrorKind? kind;
+  ControlHubException(this.message, {this.kind});
 
   @override
   String toString() => 'ControlHubException: $message';
@@ -75,7 +79,12 @@ class ControlHubClient {
         await Future<void>.delayed(const Duration(milliseconds: 250));
       }
     }
-    throw ControlHubException(_friendlyUnreachable(url, lastError));
+    throw ControlHubException(
+      _friendlyUnreachable(url, lastError),
+      kind: lastError is TimeoutException
+          ? ControlHubErrorKind.timeout
+          : ControlHubErrorKind.unreachable,
+    );
   }
 
   static String _friendlyUnreachable(Uri url, Object? e) {
@@ -127,7 +136,8 @@ class ControlHubClient {
     } on FormatException {
       // 落到下面抛协议错。
     }
-    throw ControlHubException('ControlHub 返回了非 JSON 响应');
+    throw ControlHubException('ControlHub 返回了非 JSON 响应',
+        kind: ControlHubErrorKind.badJson);
   }
 
   // ------------------------------------------------------------- 默认 transport
@@ -142,7 +152,8 @@ class ControlHubClient {
           await response.transform(utf8.decoder).join();
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw ControlHubException(
-            'ControlHub 返回 HTTP ${response.statusCode}');
+            'ControlHub 返回 HTTP ${response.statusCode}',
+            kind: ControlHubErrorKind.httpStatus);
       }
       return body;
     } on SocketException {

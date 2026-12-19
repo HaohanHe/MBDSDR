@@ -1199,6 +1199,7 @@
   "remoteDecoderConnectFailedTitle": "リモート復調エンジンに接続できません",
   "remoteDecoderUnknownError": "不明なエラー",
   "remoteDecoderConnectFailedHint": "デスクトップの ControlHub が起動していることとアドレスを確認して再試行してください",
+  "remoteDecoderBadResponseHint": "デスクトップ ControlHub から認識できない応答が返りました（バージョン不一致またはサービス異常）。次の手順：PC 側アプリが最新版で起動していることを確認して再試行してください。",
   "remoteDecoderViewerNote": "復調はデスクトップエンジンで行われ、スマホはビューアーとしてのみ動作します。",
   "remoteDecoderSource": "リモートエンジン · {name}",
   "remoteDecoderStale": "リモートデコードの更新に失敗しました · {time} 時点の古いデータを表示中（自動再試行中）",

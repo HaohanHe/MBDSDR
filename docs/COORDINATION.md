@@ -6049,6 +6049,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（状态行首次连接失败重试显示「连接失败，自动重试中」三语） | 2026-12-19 23:29 | 本笔 |
 | `desktop/device_panel.py` | 冲刺线/6fc90c2d（设备枚举失败保留真实原因（clean_exc），修复 test_disconnected_panels_honest 回归） | 2026-12-19 23:47 | 本笔 |
 | `tests/test_desktop_clean_error_copy.py` | 冲刺线/6fc90c2d（设备枚举失败保留真实原因（clean_exc），修复 test_disconnected_panels_honest 回归） | 2026-12-19 23:47 | 本笔 |
+| `mobile/lib/services/control_hub_client.dart` | 冲刺线/6fc90c2d（远程解码面板首载失败提示三语化（ControlHubException 结构化 kind）） | 2026-12-19 23:52 | 本笔 |
+| `mobile/lib/services/control_hub_copy.dart` | 冲刺线/6fc90c2d（远程解码面板首载失败提示三语化（ControlHubException 结构化 kind）） | 2026-12-19 23:52 | 本笔 |
+| `mobile/lib/widgets/remote_decoder_panel.dart` | 冲刺线/6fc90c2d（远程解码面板首载失败提示三语化（ControlHubException 结构化 kind）） | 2026-12-19 23:52 | 本笔 |
+| `mobile/test/control_hub_copy_test.dart` | 冲刺线/6fc90c2d（远程解码面板首载失败提示三语化（ControlHubException 结构化 kind）） | 2026-12-19 23:52 | 本笔 |
+| `mobile/test/remote_decoder_panel_test.dart` | 冲刺线/6fc90c2d（远程解码面板首载失败提示三语化（ControlHubException 结构化 kind）） | 2026-12-19 23:52 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（远程解码面板首载失败提示三语化（ControlHubException 结构化 kind）） | 2026-12-19 23:52 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（远程解码面板首载失败提示三语化（ControlHubException 结构化 kind）） | 2026-12-19 23:52 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（远程解码面板首载失败提示三语化（ControlHubException 结构化 kind）） | 2026-12-19 23:52 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
