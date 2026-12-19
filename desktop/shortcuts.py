@@ -87,6 +87,8 @@ SHORTCUTS: Tuple[Shortcut, ...] = (
              note="录音会落盘 WAV 并占用声卡设备，低频操作，不配快捷键"),
     Shortcut("tools.rigctl", None, "Hamlib rigctld 控制...",
              note="依赖本机/外部 rigctld 运行，低频入口，不配快捷键"),
+    Shortcut("tools.autostart", None, "开机自动启动（登录后自动运行 MBDSDR）",
+             note="会写当前用户登录启动项，低频开关，必须显式点击，不配快捷键"),
     Shortcut("tools.about", "F1", "关于 MBDSDR"),
     # ---- 帮助菜单 ----
     # 可发现性入口：内容由本表与注册表实时生成，不另抄一份键位/能力清单。

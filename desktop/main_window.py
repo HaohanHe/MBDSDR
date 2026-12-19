@@ -2080,8 +2080,8 @@ class MainWindow(QMainWindow):
         audio_action.triggered.connect(self._open_audio_record_dialog); tools_menu.addAction(audio_action)
         rigctl_action = QAction("Hamlib rigctld 控制...", self); rigctl_action.setToolTip("通过 Hamlib rigctld 控制电台（需外部先启动 rigctld，默认 127.0.0.1:4532）")
         rigctl_action.triggered.connect(self._open_rigctl_dialog); tools_menu.addAction(rigctl_action)
-
-        tools_menu.addSeparator()
+        self._autostart_action = QAction("开机自动启动（登录后自动运行 MBDSDR）", self); self._autostart_action.setCheckable(True); self._autostart_action.setToolTip("登录系统后自动打开 MBDSDR，让 SDR 与 GNSS 接收机保持在线；只写当前用户启动项，不改系统服务")
+        self._bind_shortcut(self._autostart_action, "tools.autostart"); self._autostart_action.setChecked(self._autostart_is_enabled()); self._autostart_action.toggled.connect(self._on_toggle_autostart); tools_menu.addAction(self._autostart_action); tools_menu.addSeparator()
 
         about_action = QAction("关于 MBDSDR", self)
         self._bind_shortcut(about_action, "tools.about")
@@ -18956,3 +18956,40 @@ class MainWindow(QMainWindow):
         except ImportError:  # 裸导入 main_window 的桌面脚本上下文
             from rigctl_dialog import open_rigctl_dialog
         open_rigctl_dialog(self)
+
+    def _autostart_is_enabled(self) -> bool:
+        """读取当前用户是否已登记登录自启（只读，失败按未开启）。"""
+        try:
+            from desktop.autostart import is_enabled
+        except ImportError:
+            from autostart import is_enabled
+        try:
+            return bool(is_enabled())
+        except Exception:  # noqa: BLE001 - 菜单构建不许因启动项查询失败而崩
+            return False
+
+    def _on_toggle_autostart(self, checked: bool) -> None:
+        """菜单勾选/取消「开机自动启动」；失败则把勾选回退并给出下一步。"""
+        try:
+            from desktop.autostart import set_enabled
+        except ImportError:
+            from autostart import set_enabled
+        ok, message = set_enabled(bool(checked))
+        if not ok:
+            action = getattr(self, "_autostart_action", None)
+            if action is not None:
+                action.blockSignals(True)
+                try:
+                    action.setChecked(not bool(checked))
+                finally:
+                    action.blockSignals(False)
+        try:
+            self.statusBar().showMessage(
+                message, MSG_NORMAL if ok else MSG_IMPORTANT)
+        except RuntimeError:
+            pass
+        if not ok:
+            try:
+                QMessageBox.warning(self, "开机自动启动", message)
+            except RuntimeError:
+                pass

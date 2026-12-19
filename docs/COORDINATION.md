@@ -5939,6 +5939,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_radio_cat_dialog.py` | 冲刺线/6fc90c2d（新增 reject 释放 PTT 用例（10 passed）） | 2026-12-19 20:53 | 本笔 |
 | `tests/test_rigctl_dialog.py` | 冲刺线/6fc90c2d（新增 reject 释放 PTT 用例（7 passed）） | 2026-12-19 20:53 | 本笔 |
 | `tests/test_audio_record_dialog.py` | 冲刺线/6fc90c2d（新增 reject 停止用例（7 passed）） | 2026-12-19 20:53 | 本笔 |
+| `desktop/autostart.py` | 冲刺线/6fc90c2d（始终在线：登录后自动启动选项（autostart.py + 工具菜单勾选项 + 测试）） | 2026-12-19 21:02 | 本笔 |
+| `tests/test_autostart.py` | 冲刺线/6fc90c2d（始终在线：登录后自动启动选项（autostart.py + 工具菜单勾选项 + 测试）） | 2026-12-19 21:02 | 本笔 |
+| `desktop/main_window.py` | 冲刺线/6fc90c2d（始终在线：登录后自动启动选项（autostart.py + 工具菜单勾选项 + 测试）） | 2026-12-19 21:02 | 本笔 |
+| `desktop/shortcuts.py` | 冲刺线/6fc90c2d（始终在线：登录后自动启动选项（autostart.py + 工具菜单勾选项 + 测试）） | 2026-12-19 21:02 | 本笔 |
+| `docs/shortcuts.md` | 冲刺线/6fc90c2d（始终在线：登录后自动启动选项（autostart.py + 工具菜单勾选项 + 测试）） | 2026-12-19 21:02 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
