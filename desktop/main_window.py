@@ -17815,6 +17815,7 @@ class MainWindow(QMainWindow):
             port = getattr(self._gnss, "port", None) or "自动识别"
             baud = getattr(self._gnss, "baudrate", None)
             self._gnss_auto_tries = 0
+            self._gnss_last_fail_detail = ""
             logger.info("GNSS 自动连接成功: %s @ %s", port, baud)
             try:
                 self.statusBar().showMessage(
@@ -17823,6 +17824,7 @@ class MainWindow(QMainWindow):
                 pass
             return
         # 没插 / 没认出来：静默重试，绝不弹框打扰（插上即用的前提是别烦人）
+        self._gnss_last_fail_detail = str(detail or "").strip()
         self._gnss_auto_tries += 1
         if self._gnss_auto_disabled:
             return
@@ -17944,6 +17946,7 @@ class MainWindow(QMainWindow):
             port = getattr(self._gnss, "port", None) or self._gnss_port or "自动识别"
             baud = getattr(self._gnss, "baudrate", None) or self._gnss_baudrate
             self._gnss_auto_tries = 0
+            self._gnss_last_fail_detail = ""
             try:
                 self.statusBar().showMessage(
                     f"GNSS 已连接（{port} · {baud} bps）· 等待定位…", MSG_NORMAL)
@@ -18156,8 +18159,11 @@ class MainWindow(QMainWindow):
                 self._auto_connect_gnss_async()
         try:
             if not connected:
-                self.status_gps.setText("GNSS: 重连中…" if ((bool(getattr(self._gnss, "started", False)) or self._gnss_auto_thread is not None or self._gnss_retry_timer is not None) and not self._gnss_auto_disabled and os.environ.get("MBDSDR_OFFLINE") != "1") else "GNSS: 未连接")
+                _gnss_txt, _gnss_tip = self._gnss_reconnect_status()
+                self.status_gps.setText(_gnss_txt)
+                self.status_gps.setToolTip(f"GNSS 状态：{_gnss_tip}")
             else:
+                self.status_gps.setToolTip("真实 GNSS 接收机的实时定位数据（非模拟）")
                 sats = pos.sats if isinstance(pos.sats, int) and pos.sats >= 0 else 0
                 if pos.lat is not None and pos.lon is not None:
                     ns = "N" if float(pos.lat) >= 0 else "S"
@@ -18967,6 +18973,31 @@ class MainWindow(QMainWindow):
             return bool(is_enabled())
         except Exception:  # noqa: BLE001 - 菜单构建不许因启动项查询失败而崩
             return False
+
+    def _gnss_reconnect_status(self):
+        """未连接时的状态栏文案与提示：重连中带次数/端点 + 上次失败原因。"""
+        gnss = getattr(self, "_gnss", None)
+        active = ((bool(getattr(gnss, "started", False))
+                   or getattr(self, "_gnss_auto_thread", None) is not None
+                   or getattr(self, "_gnss_retry_timer", None) is not None)
+                  and not getattr(self, "_gnss_auto_disabled", False)
+                  and os.environ.get("MBDSDR_OFFLINE") != "1")
+        if not active:
+            return ("GNSS: 未连接",
+                    "未连接 GNSS；可用「工具 › 连接 GNSS...」手动选择串口")
+        tries = int(getattr(self, "_gnss_auto_tries", 0) or 0)
+        port = str(getattr(gnss, "port", None)
+                   or getattr(self, "_gnss_port", "") or "").strip() or "自动识别"
+        baud = int(getattr(gnss, "baudrate", None)
+                   or getattr(self, "_gnss_baudrate", 0) or 9600)
+        detail = str(getattr(self, "_gnss_last_fail_detail", "") or "").strip()
+        if tries > 0:
+            return (f"GNSS: 重连中…（第 {tries} 次 · {port}@{baud}）",
+                    f"上次失败：{detail or '未收到有效 NMEA 数据'}。"
+                    "将按退避自动重试；也可在「工具 › 连接 GNSS...」手动指定端口。")
+        return ("GNSS: 重连中…",
+                f"正在探测 {port}@{baud}；插上模块后会自动连接，"
+                "也可在「工具 › 连接 GNSS...」手动指定端口。")
 
     def _on_pipeline_demod_failed(self, pipeline, reason: str) -> None:
         """单帧解调/写卡失败（worker 已限流）：状态栏给人话 + 下一步，不甩异常类名。"""

@@ -95,3 +95,57 @@ def test_squelch_failure_is_visible_and_recovery_is_confirmed_once():
     mw.MainWindow._on_pipeline_squelch_state(
         w, object(), "静噪基线标定失败（旧管线）")
     assert len(w._bar.messages) == before
+
+def test_gnss_reconnect_label_shows_attempts_port_and_last_failure(monkeypatch):
+    from types import SimpleNamespace
+
+    class _Timer:
+        def __init__(self):
+            self.started = None
+
+        def start(self, ms):
+            self.started = ms
+
+    monkeypatch.delenv("MBDSDR_OFFLINE", raising=False)
+
+    class _W(_FakeWindow):
+        def __init__(self):
+            super().__init__()
+            self._gnss = SimpleNamespace(started=False, port="COM4", baudrate=9600)
+            self._gnss_auto_disabled = False
+            self._gnss_auto_thread = None
+            self._gnss_retry_timer = _Timer()
+            self._gnss_auto_tries = 3
+            self._gnss_last_fail_detail = "串口被占用"
+            self._gnss_port = "COM4"
+            self._gnss_baudrate = 9600
+            self._gnss_auto_generation = 1
+
+    w = _W()
+    label, tip = mw.MainWindow._gnss_reconnect_status(w)
+    assert label == "GNSS: 重连中…（第 3 次 · COM4@9600）"
+    assert "串口被占用" in tip and "自动重试" in tip and "手动指定端口" in tip
+
+    w._gnss_auto_tries = 0
+    w._gnss_last_fail_detail = ""
+    label2, tip2 = mw.MainWindow._gnss_reconnect_status(w)
+    assert label2 == "GNSS: 重连中…"
+    assert "正在探测 COM4@9600" in tip2 and "手动指定端口" in tip2
+
+    w._gnss_auto_disabled = True
+    label3, tip3 = mw.MainWindow._gnss_reconnect_status(w)
+    assert label3 == "GNSS: 未连接"
+    assert "连接 GNSS" in tip3
+
+    # 失败回调记录原因与次数；成功后清空，tooltip 下次不会再报旧原因。
+    w._gnss_auto_disabled = False
+    w._gnss_auto_tries = 0
+    w._gnss_retry_timer = _Timer()
+    mw.MainWindow._on_gnss_auto_done(w, False, "COM4 被占用", 1)
+    assert w._gnss_auto_tries == 1
+    assert w._gnss_last_fail_detail == "COM4 被占用"
+    assert w._gnss_retry_timer.started == 1000
+
+    mw.MainWindow._on_gnss_auto_done(w, True, "", 1)
+    assert w._gnss_auto_tries == 0
+    assert w._gnss_last_fail_detail == ""
