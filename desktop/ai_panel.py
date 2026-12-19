@@ -865,7 +865,7 @@ class AIPanel(QWidget):
                                     http_get=http_get)
         except Exception as exc:  # pragma: no cover - 导入/探测异常兜底
             logger.debug("本地端点体检失败（%s）: %s", base_url, exc)
-            return (f"端点体检失败（{type(exc).__name__}: {exc}）", "danger")
+            return ("端点体检未完成：探测过程出现异常（详情已写入日志）。下一步：确认端点地址格式正确、服务可访问后重试。", "danger")
         status = str(result.get("status") or "error")
         # 只有真的可用才挂绿；离线/无模型/模型名不在列表是 warning，
         # 其余是 danger。「服务在但名字写错」不能显示成可用。
