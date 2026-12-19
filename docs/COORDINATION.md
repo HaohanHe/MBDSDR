@@ -6023,6 +6023,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/gnss_monitor.py` | 冲刺线/6fc90c2d（缺 pyserial 时停止 GNSS 无限重试：状态标签/提示明说安装步骤） | 2026-12-19 22:45 | 本笔 |
 | `desktop/main_window.py` | 冲刺线/6fc90c2d（缺 pyserial 时停止 GNSS 无限重试：状态标签/提示明说安装步骤） | 2026-12-19 22:45 | 本笔 |
 | `tests/test_desktop_gnss_missing_pyserial.py` | 冲刺线/6fc90c2d（缺 pyserial 时停止 GNSS 无限重试：状态标签/提示明说安装步骤） | 2026-12-19 22:45 | 本笔 |
+| `docs/always-on-20261216.md` | 冲刺线/6fc90c2d（追加缺 pyserial 停止重试/单实例保护/开机自启记录） | 2026-12-19 22:47 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
