@@ -5790,6 +5790,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/tests/test_xiegu_g106c_cat.py` | 冲刺线/6fc90c2d（新增 RTS/DTR PTT、断开释放、异常、非法回退、_radio_connect 传参测试） | 2026-12-19 08:08 | 本笔 |
 | `tests/test_radio_control.py` | 冲刺线/6fc90c2d（新增 ptt_method 默认/规范化/回退/未连接 False 测试） | 2026-12-19 08:08 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 CAT RTS/DTR PTT 批协调行） | 2026-12-19 08:08 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（sdr_tools 行漂移：站址提醒锚点 5592→5600） | 2026-12-19 08:09 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 sdr_tools 锚点重定位协调行） | 2026-12-19 08:09 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
