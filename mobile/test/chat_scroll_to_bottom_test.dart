@@ -70,7 +70,7 @@ void main() {
     expect(find.byKey(const ValueKey<String>('chat-scroll-to-bottom')), findsNothing);
 
     // 向上滚离底部（手指向下拖动内容）。
-    await tester.dragFrom(const Offset(12, 260), const Offset(0, -400));
+    await tester.dragFrom(const Offset(12, 260), const Offset(0, 400));
     await tester.pumpAndSettle();
     final Finder fab = find.byKey(
       const ValueKey<String>('chat-scroll-to-bottom'),

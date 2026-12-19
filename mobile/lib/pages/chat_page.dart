@@ -166,7 +166,10 @@ class _ChatPageState extends State<ChatPage> {
     _scrollController.addListener(_onChatScroll);
     _loadCurrentSession();
     _applyExternalDraft();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _dispatchAgentPrompt());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_messages.isNotEmpty) _scrollToBottom();
+      _dispatchAgentPrompt();
+    });
   }
 
   @override

@@ -5922,6 +5922,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/device_gateway_dialog.py` | 冲刺线/6fc90c2d（网关启动失败弹窗去异常类名原文，详情留在状态 tooltip（行数不变）） | 2026-12-19 20:25 | 本笔 |
 | `desktop/audio_record_dialog.py` | 冲刺线/6fc90c2d（录音进行中禁用设备/刷新/采样率/时长/声道/路径控件，结束恢复（_set_recording_ui）） | 2026-12-19 20:28 | 本笔 |
 | `tests/test_audio_record_dialog.py` | 冲刺线/6fc90c2d（计时用例补录音中禁用/结束恢复断言（5 passed）） | 2026-12-19 20:28 | 本笔 |
+| `mobile/lib/pages/chat_page.dart` | 冲刺线/6fc90c2d（打开有历史的会话首帧后自动滚到底部（回到底部按钮初始隐藏）） | 2026-12-19 20:30 | 本笔 |
+| `mobile/test/chat_scroll_to_bottom_test.dart` | 冲刺线/6fc90c2d（适配从底部开始的手势方向（21 passed）） | 2026-12-19 20:30 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
