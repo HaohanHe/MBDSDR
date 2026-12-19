@@ -1440,5 +1440,8 @@
   "recordingsEditNoteHint": "例：NOAA-19 / 衛星名 / 周波数のメモ",
   "recordingsNoteSave": "保存",
   "recordingsNoteSaved": "メモを保存しました",
-  "recordingsNoteSaveFailed": "メモの保存に失敗しました。ストレージを確認して再試行してください。"
+  "recordingsNoteSaveFailed": "メモの保存に失敗しました。ストレージを確認して再試行してください。",
+  "toolsCatalogDetailTitle": "ツール詳細",
+  "toolsCatalogCopyName": "ツール名をコピー",
+  "toolsCatalogNameCopied": "ツール名をコピーしました"
 }

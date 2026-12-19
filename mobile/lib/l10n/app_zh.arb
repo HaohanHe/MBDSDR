@@ -2108,5 +2108,8 @@
   "recordingsEditNoteHint": "例如：NOAA-19 / 卫星名 / 频率说明",
   "recordingsNoteSave": "保存",
   "recordingsNoteSaved": "备注已保存",
-  "recordingsNoteSaveFailed": "备注保存失败：请检查存储后重试"
+  "recordingsNoteSaveFailed": "备注保存失败：请检查存储后重试",
+  "toolsCatalogDetailTitle": "工具详情",
+  "toolsCatalogCopyName": "复制工具名",
+  "toolsCatalogNameCopied": "已复制工具名"
 }

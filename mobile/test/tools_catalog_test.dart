@@ -62,6 +62,23 @@ void main() {
     expect(kDesktopToolCatalog.where((e) => !e.write).length, greaterThan(0));
   });
 
+  testWidgets('点工具行弹出详情弹层：说明/标记/复制按钮/关闭', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: ToolsCatalogPage()));
+    await tester.pump();
+    await tester.tap(find.text('tune_frequency'));
+    await tester.pumpAndSettle();
+    expect(find.text('工具详情'), findsOneWidget);
+    expect(find.text('把接收机调到指定中心频率（Hz）。'), findsWidgets);
+    expect(
+      find.byKey(const ValueKey<String>('tools-catalog-detail-copy')),
+      findsOneWidget,
+    );
+    expect(find.text('复制工具名'), findsOneWidget);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.text('工具详情'), findsNothing);
+  });
+
   testWidgets('只读清单页渲染：头部诚实说明 + 已接入标记，不冒充', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: ToolsCatalogPage()));
     await tester.pump();

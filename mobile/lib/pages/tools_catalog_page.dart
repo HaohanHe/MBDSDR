@@ -9,10 +9,12 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app/tokens.dart';
 import '../app/tool_catalog.dart';
 import '../l10n/gen/app_localizations.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/empty_state.dart';
 
 /// 工具清单页文案束：纯模型默认中文（与历史钉扎字面量逐字一致），
@@ -324,6 +326,7 @@ class _ToolTile extends StatelessWidget {
         l10n == null ? ToolsCatalogStrings.zh : ToolsCatalogStrings.of(l10n);
     return ListTile(
       dense: true,
+      onTap: () => _showToolDetail(context, entry, implemented, t),
       leading: Icon(
         entry.write ? Icons.edit_note_outlined : Icons.visibility_outlined,
         size: AppTokens.iconSizeInlineLg,
@@ -378,3 +381,103 @@ class _ToolTile extends StatelessWidget {
     );
   }
 }
+
+/// 工具详情底部弹层：展示完整说明/读写属性/接入状态，并可复制工具名。
+Future<void> _showToolDetail(
+  BuildContext context,
+  ToolCatalogEntry entry,
+  bool implemented,
+  ToolsCatalogStrings t,
+) async {
+  final AppLocalizations? l10n = AppLocalizations.of(context);
+  await showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: AppTokens.bgBar,
+    showDragHandle: true,
+    builder: (BuildContext sheetCtx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppTokens.spacingL,
+          AppTokens.spacingS,
+          AppTokens.spacingL,
+          AppTokens.spacingL,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              l10n?.toolsCatalogDetailTitle ?? '工具详情',
+              style: AppTokens.sectionTitle,
+            ),
+            const SizedBox(height: AppTokens.spacingM),
+            SelectableText(entry.name, style: AppTokens.mono),
+            const SizedBox(height: AppTokens.spacingS),
+            Text(entry.description, style: AppTokens.body),
+            const SizedBox(height: AppTokens.spacingM),
+            Wrap(
+              spacing: AppTokens.spacingS,
+              runSpacing: AppTokens.spacingS,
+              children: <Widget>[
+                _detailChip(
+                  entry.write ? 'write' : 'read',
+                  entry.write ? AppTokens.warning : AppTokens.success,
+                ),
+                _detailChip(
+                  implemented
+                      ? t.implementedTag
+                      : '${t.desktopOnlyTag} / ${t.mobileMissingTag}',
+                  implemented ? AppTokens.success : AppTokens.textSecondary,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppTokens.spacingL),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey<String>('tools-catalog-detail-copy'),
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: entry.name));
+                      if (!sheetCtx.mounted) return;
+                      AppToast.show(
+                        sheetCtx,
+                        l10n?.toolsCatalogNameCopied ?? '已复制工具名',
+                      );
+                    },
+                    icon: const Icon(
+                      Icons.copy_outlined,
+                      size: AppTokens.iconSizeInline,
+                    ),
+                    label: Text(l10n?.toolsCatalogCopyName ?? '复制工具名'),
+                  ),
+                ),
+                const SizedBox(width: AppTokens.spacingM),
+                TextButton(
+                  onPressed: () => Navigator.of(sheetCtx).pop(),
+                  child: Text(l10n?.skyDomeInfoClose ?? '关闭'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+Widget _detailChip(String text, Color color) => Container(
+  padding: const EdgeInsets.symmetric(
+    horizontal: AppTokens.spacingM,
+    vertical: AppTokens.spacingS,
+  ),
+  decoration: BoxDecoration(
+    color: color.withValues(alpha: 0.14),
+    borderRadius: BorderRadius.circular(AppTokens.radiusPill),
+    border: Border.all(color: color.withValues(alpha: 0.35)),
+  ),
+  child: Text(
+    text,
+    style: AppTokens.auxiliary.copyWith(color: color),
+  ),
+);

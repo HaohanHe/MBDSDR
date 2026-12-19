@@ -1440,5 +1440,8 @@
   "recordingsEditNoteHint": "e.g. NOAA-19 / satellite name / frequency note",
   "recordingsNoteSave": "Save",
   "recordingsNoteSaved": "Note saved",
-  "recordingsNoteSaveFailed": "Failed to save note. Check storage and try again."
+  "recordingsNoteSaveFailed": "Failed to save note. Check storage and try again.",
+  "toolsCatalogDetailTitle": "Tool details",
+  "toolsCatalogCopyName": "Copy tool name",
+  "toolsCatalogNameCopied": "Tool name copied"
 }

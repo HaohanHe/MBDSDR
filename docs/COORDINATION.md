@@ -5868,6 +5868,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 6 个录音备注键（ARB 819→825）） | 2026-12-19 10:35 | 本笔 |
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（同步 6 键英文） | 2026-12-19 10:35 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（同步 6 键日文） | 2026-12-19 10:35 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 3 个工具详情键（ARB 825→828）） | 2026-12-19 11:00 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（同步 3 键英文） | 2026-12-19 11:00 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（同步 3 键日文） | 2026-12-19 11:00 | 本笔 |
+| `mobile/lib/pages/tools_catalog_page.dart` | 冲刺线/6fc90c2d（工具行可点弹详情弹层（完整说明/读写与接入标记/复制工具名/关闭）） | 2026-12-19 11:01 | 本笔 |
+| `mobile/test/tools_catalog_test.dart` | 冲刺线/6fc90c2d（新增详情弹层用例（9 passed）） | 2026-12-19 11:01 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
