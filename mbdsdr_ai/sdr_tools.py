@@ -2924,14 +2924,18 @@ def register_sdr_tools(agent):
 
     agent.tool_registry.register(
         name="radio_connect",
-        description="连接电台（CAT控制）。指定串口和波特率，支持ICOM CI-V/Yaesu/Kenwood等常见协议。"
+        description="连接电台（CAT控制）。指定串口和波特率，支持ICOM CI-V/Yaesu/Kenwood等常见协议；"
+                    "也可用 Hamlib rigctld（传 rigctl_host 或 model=rigctl，port 传空串），"
+                    "一次覆盖 rigctld 支持的型号并与 WSJT-X/FLRig 共用。"
                     "可选 ptt_method=cat/rts/dtr 选择PTT方式：cat（默认）走CI-V/TX命令；"
                     "rts/dtr 置串口控制线（需USB串口适配器引出RTS/DTR线，协议级实现未在G106C实机验证）。"
                     "连接后可设置频率、模式、PTT、发送CW。",
         parameters={
             "type": "object",
             "properties": {
-                "port": {"type": "string", "description": "串口设备，如 /dev/ttyUSB0 或 COM3"},
+                "port": {"type": "string", "description": "串口设备，如 /dev/ttyUSB0 或 COM3（用 rigctld 时传空串）"},
+                "rigctl_host": {"type": "string", "description": "可选：改用 Hamlib rigctld 主机（如 127.0.0.1）"},
+                "rigctl_port": {"type": "number", "description": "可选：rigctld 端口（默认 4532）", "default": 4532},
                 "baudrate": {"type": "number", "description": "波特率（默认38400）", "default": 38400},
                 "model": {"type": "string", "description": "电台型号（可选，自动检测）"},
                 "ptt_method": {
@@ -8142,19 +8146,40 @@ def _radio_list_ports(args):
 
 
 def _radio_connect(args):
-    """连接电台。"""
+    """连接电台（串口 CAT 或 Hamlib rigctld）。"""
+    global _radio_instance
     from mbdsdr_ai.radio_control import RadioCAT
 
-    port = args['port']
+    port = args.get('port', '')
     baudrate = args.get('baudrate', 38400)
     model = args.get('model', 'auto')
     ptt_method = args.get('ptt_method', 'cat')
+    use_rigctl = bool(args.get('rigctl_host')) or str(model).lower() == 'rigctl'
+
+    if use_rigctl:
+        from mbdsdr_ai.rigctl import DEFAULT_RIGCTLD_HOST, DEFAULT_RIGCTLD_PORT
+        from mbdsdr_ai.rigctl import RigCtlRadioAdapter
+        host = str(args.get('rigctl_host') or DEFAULT_RIGCTLD_HOST)
+        rport = int(args.get('rigctl_port') or DEFAULT_RIGCTLD_PORT)
+        radio = RigCtlRadioAdapter(host=host, port=rport)
+        ok = radio.connect()
+        _radio_instance = radio
+        lines = ["=== 电台连接（Hamlib rigctld） ==="]
+        lines.append(f"rigctld: {host}:{rport}")
+        lines.append(f"状态: {'已连接' if ok else '失败'}")
+        if not ok:
+            lines.append(f"原因: {radio.last_error or '未知原因'}")
+        lines.append("")
+        lines.append("支持操作:")
+        lines.append("  radio_set_frequency - 设置频率")
+        lines.append("  radio_set_mode - 设置模式 (USB/LSB/CW/AM/FM)")
+        lines.append("  radio_ptt - PTT控制 (on/off)")
+        return '\n'.join(lines)
 
     radio = RadioCAT(port=port, baudrate=baudrate, model=model,
                      ptt_method=ptt_method)
     ok = radio.connect()
 
-    global _radio_instance
     _radio_instance = radio
 
     lines = ["=== 电台连接 ==="]
@@ -8178,11 +8203,18 @@ def _radio_set_frequency(args):
     """设置电台频率。"""
     radio = _get_radio()
     freq = int(args['frequency_hz'])
-    radio.set_frequency(freq)
+    ok = radio.set_frequency(freq)
 
     lines = ["=== 频率设置 ==="]
     lines.append(f"频率: {freq} Hz ({freq/1e6:.3f} MHz)")
-    lines.append(f"状态: 已设置")
+    if ok is False:
+        lines.append("状态: 失败（未连接/电台拒绝或无应答）")
+        reason = getattr(radio, "last_error", "")
+        if reason:
+            lines.append(f"原因: {reason}")
+        lines.append("下一步: 确认电台已连接、频率在允许波段内后重试。")
+    else:
+        lines.append("状态: 已设置")
 
     return '\n'.join(lines)
 
@@ -8191,11 +8223,18 @@ def _radio_set_mode(args):
     """设置电台模式。"""
     radio = _get_radio()
     mode = args['mode'].upper()
-    radio.set_mode(mode)
+    ok = radio.set_mode(mode)
 
     lines = ["=== 模式设置 ==="]
     lines.append(f"模式: {mode}")
-    lines.append(f"状态: 已设置")
+    if ok is False:
+        lines.append("状态: 失败（未连接/电台拒绝该模式或无应答）")
+        reason = getattr(radio, "last_error", "")
+        if reason:
+            lines.append(f"原因: {reason}")
+        lines.append("下一步: 确认该模式被当前电台支持后重试。")
+    else:
+        lines.append("状态: 已设置")
 
     return '\n'.join(lines)
 
@@ -8205,7 +8244,15 @@ def _radio_ptt(args):
     radio = _get_radio()
     state = args['state'].lower()
     on = state in ("on", "true", "1", "发射")
-    radio.set_ptt(on)
+    ok = radio.set_ptt(on)
+    if ok is False:
+        lines = ["=== PTT 控制 ==="]
+        lines.append("状态: 失败（PTT 指令被拒绝或电台无应答）")
+        reason = getattr(radio, "last_error", "")
+        if reason:
+            lines.append(f"原因: {reason}")
+        lines.append("下一步: 确认电台处于允许发射状态后重试；若正在发射请立即手动松开 PTT。")
+        return '\n'.join(lines)
 
     lines = ["=== PTT 控制 ==="]
     lines.append(f"状态: {'发射 (TX)' if on else '接收 (RX)'}")

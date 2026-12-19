@@ -127,3 +127,84 @@ def test_rigctl_connect_refused_and_unconnected_are_honest():
     with pytest.raises(RigCtlError) as ei2:
         c.get_frequency()
     assert "尚未连接" in str(ei2.value)
+
+
+def test_adapter_roundtrip_and_honest_failure():
+    from mbdsdr_ai.rigctl import RigCtlRadioAdapter
+
+    replies = ["14074000\nRPRT 0\n", "RPRT 0\n", "RPRT 0\n", "RPRT 0\n"]
+    with _FakeRigCtlServer(replies) as srv:
+        a = RigCtlRadioAdapter(port=srv.port, timeout=2.0)
+        assert a.connect() is True
+        assert a.port_label == f"127.0.0.1:{srv.port}"
+        assert a.get_frequency() == 14074000
+        assert a.set_frequency(14200000) is True
+        assert a.set_mode("USB") is True
+        assert a.set_ptt(False) is True
+        a.disconnect()
+    assert srv.received == ["f", "F 14200000", "M USB 0", "T 0"]
+    # 无监听端口：connect 返回 False 且给中文原因，不抛异常
+    import socket
+    tmp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    tmp.bind(("127.0.0.1", 0))
+    port = tmp.getsockname()[1]
+    tmp.close()
+    bad = RigCtlRadioAdapter(port=port, timeout=0.5)
+    assert bad.connect() is False
+    assert "rigctld" in bad.last_error and "下一步" in bad.last_error
+
+
+def test_radio_connect_tool_rigctl_branch(monkeypatch):
+    import mbdsdr_ai.rigctl as rig_mod
+    import mbdsdr_ai.sdr_tools as sdr_tools
+
+    made = []
+
+    class FakeAdapter:
+        def __init__(self, host="127.0.0.1", port=4532, timeout=1.5):
+            self.host, self.port = host, port
+            self.last_error = ""
+            self.ptt_method = "rigctld"
+            made.append(self)
+
+        def connect(self):
+            return True
+
+    monkeypatch.setattr(rig_mod, "RigCtlRadioAdapter", FakeAdapter)
+    old = getattr(sdr_tools, "_radio_instance", None)
+    try:
+        out = sdr_tools._radio_connect({
+            "port": "", "rigctl_host": "192.168.1.5", "rigctl_port": 4533})
+        assert "Hamlib rigctld" in out and "已连接" in out
+        assert made and (made[-1].host, made[-1].port) == ("192.168.1.5", 4533)
+        assert sdr_tools._radio_instance is made[-1]
+    finally:
+        sdr_tools._radio_instance = old
+
+
+def test_radio_set_handlers_report_failure_honestly(monkeypatch):
+    import mbdsdr_ai.sdr_tools as sdr_tools
+
+    class FailRadio:
+        last_error = "电台拒绝或无应答"
+
+        def set_frequency(self, hz):
+            return False
+
+        def set_mode(self, mode):
+            return False
+
+        def set_ptt(self, on):
+            return False
+
+    old = getattr(sdr_tools, "_radio_instance", None)
+    sdr_tools._radio_instance = FailRadio()
+    try:
+        out_f = sdr_tools._radio_set_frequency({"frequency_hz": 14200000})
+        assert "失败" in out_f and "下一步" in out_f
+        out_m = sdr_tools._radio_set_mode({"mode": "USB"})
+        assert "失败" in out_m and "下一步" in out_m
+        out_p = sdr_tools._radio_ptt({"state": "on"})
+        assert "失败" in out_p and "下一步" in out_p
+    finally:
+        sdr_tools._radio_instance = old

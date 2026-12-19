@@ -26,7 +26,8 @@ from typing import Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["RigCtlClient", "RigCtlError", "DEFAULT_RIGCTLD_HOST", "DEFAULT_RIGCTLD_PORT"]
+__all__ = ["RigCtlClient", "RigCtlError", "RigCtlRadioAdapter",
+           "DEFAULT_RIGCTLD_HOST", "DEFAULT_RIGCTLD_PORT"]
 
 DEFAULT_RIGCTLD_HOST = "127.0.0.1"
 DEFAULT_RIGCTLD_PORT = 4532
@@ -199,3 +200,70 @@ class RigCtlClient:
     def set_ptt(self, on: bool) -> None:
         self._send("T 1" if on else "T 0")
         self._check_rprt(self._readline(), "PTT 发射" if on else "PTT 释放")
+
+
+class RigCtlRadioAdapter:
+    """把 rigctld 适配成 RadioCAT 风格接口，供 radio_* 工具透明使用。
+
+    失败不抛异常，返回 False 并把中文原因放在 ``last_error``，调用方据此如实
+    汇报；PTT/写频仍受工具层硬门约束。
+    """
+
+    def __init__(self, host: str = DEFAULT_RIGCTLD_HOST,
+                 port: int = DEFAULT_RIGCTLD_PORT, timeout: float = 1.5):
+        self.host = host or DEFAULT_RIGCTLD_HOST
+        self.port = int(port)
+        self.port_label = f"{self.host}:{self.port}"
+        self.baudrate = 0
+        self.model = "rigctl"
+        self.ptt_method = "rigctld"
+        self.last_error = ""
+        self._client = RigCtlClient(host=self.host, port=self.port,
+                                    timeout=timeout)
+        self._connected = False
+
+    def connect(self, *_args, **_kwargs) -> bool:
+        try:
+            self._client.connect()
+            self._connected = True
+            self.last_error = ""
+            return True
+        except RigCtlError as exc:
+            self._connected = False
+            self.last_error = exc.message
+            return False
+
+    def disconnect(self) -> None:
+        self._connected = False
+        self._client.close()
+
+    def set_frequency(self, freq_hz: int) -> bool:
+        try:
+            self._client.set_frequency(freq_hz)
+            return True
+        except RigCtlError as exc:
+            self.last_error = exc.message
+            return False
+
+    def get_frequency(self) -> Optional[int]:
+        try:
+            return self._client.get_frequency()
+        except RigCtlError as exc:
+            self.last_error = exc.message
+            return None
+
+    def set_mode(self, mode: str) -> bool:
+        try:
+            self._client.set_mode(mode)
+            return True
+        except RigCtlError as exc:
+            self.last_error = exc.message
+            return False
+
+    def set_ptt(self, on: bool) -> bool:
+        try:
+            self._client.set_ptt(on)
+            return True
+        except RigCtlError as exc:
+            self.last_error = exc.message
+            return False
