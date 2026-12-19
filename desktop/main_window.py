@@ -7835,7 +7835,7 @@ class MainWindow(QMainWindow):
                     else:
                         self._close_late_backend(backend, "自动连接确定失败")
                     self._schedule_sdr_reconnect()
-                return
+            return
         if "error" in payload:
             self._show_no_rtl_hint(str(payload['error']))
             self._schedule_sdr_reconnect()

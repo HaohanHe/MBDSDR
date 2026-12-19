@@ -1246,6 +1246,39 @@ def test_auto_connect_timeout_keeps_backend_for_late_result(window, monkeypatch)
     w._connect_worker = None
 
 
+def test_auto_enum_backend_success_does_not_fall_through_to_no_device_hint(
+        window, monkeypatch):
+    """带后端的当前尝试连接成功后必须结束，不能落到无设备提示把状态改回未连接。"""
+    w = window
+    backend = _FakeBackend()
+    w._auto_enum_attempt = 4
+    w._auto_enum_pending = True
+    w._connect_in_flight = False
+    w._active_sdr_backend = None
+    went = []
+
+    def _fake_connect(*args, **kwargs):
+        went.append("connect")
+        w.status_conn.setText("RTL-SDR #0")
+        return True
+
+    monkeypatch.setattr(w, "_connect_backend", _fake_connect)
+    monkeypatch.setattr(w, "_auto_select_and_connect",
+                        lambda devices: went.append(("select", list(devices))))
+    monkeypatch.setattr(w, "_show_no_rtl_hint",
+                        lambda *a, **k: went.append(("hint", a)))
+
+    w._on_auto_enum_ready({
+        "auto_attempt": 4,
+        "backend": backend,
+        "device": {"driver": "rtlsdr"},
+    })
+
+    assert went == ["connect"]
+    assert w.status_conn.text() == "RTL-SDR #0"
+    assert w._auto_enum_pending is False
+
+
 def test_device_runtime_sources_use_current_desktop_hardware(window, monkeypatch):
     backend = SimpleNamespace(
         device=SimpleNamespace(name="RTL-SDR"),
