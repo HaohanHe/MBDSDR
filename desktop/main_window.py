@@ -7608,7 +7608,7 @@ class MainWindow(QMainWindow):
                 or self._sdr_auto_reconnect_disabled
                 or self._active_sdr_backend is not None
                 or self._connect_in_flight
-                or self._sdr_disconnect_unknown
+                or self._block_for_sdr_disconnect_retry()
                 or self._sdr_reconnect_state == "gave_up"
                 or os.environ.get("MBDSDR_OFFLINE") == "1"):
             return
@@ -7652,7 +7652,7 @@ class MainWindow(QMainWindow):
                 or self._sdr_auto_reconnect_disabled
                 or self._active_sdr_backend is not None
                 or self._connect_in_flight
-                or self._sdr_disconnect_unknown
+                or self._block_for_sdr_disconnect_retry()
                 or self._sdr_reconnect_state == "gave_up"
                 or os.environ.get("MBDSDR_OFFLINE") == "1"):
             return
@@ -8711,7 +8711,7 @@ class MainWindow(QMainWindow):
                 self._sdr_disconnect_unknown[id(backend)] = backend
             logger.error("SDR 后端关闭失败（%s）：%s: %s；保持桌面占用",
                          why, type(exc).__name__, exc)
-            return False
+            self._schedule_sdr_disconnect_retry(); return False
         with self._sdr_arbitration_lock:
             self._sdr_disconnect_unknown.pop(id(backend), None)
         return True
@@ -18973,6 +18973,62 @@ class MainWindow(QMainWindow):
             return bool(is_enabled())
         except Exception:  # noqa: BLE001 - 菜单构建不许因启动项查询失败而崩
             return False
+
+    def _block_for_sdr_disconnect_retry(self) -> bool:
+        """有「关闭结果未知」的后端时保持占用，并排程周期重试关闭；返回是否阻塞本次重连。"""
+        if not getattr(self, "_sdr_disconnect_unknown", None):
+            return False
+        self._schedule_sdr_disconnect_retry()
+        return True
+
+    def _schedule_sdr_disconnect_retry(self, delay_ms: int = 5000) -> None:
+        """排程一次 5s 后重试关闭未知后端；离线模式或已无待重试项时不排。"""
+        if os.environ.get("MBDSDR_OFFLINE") == "1":
+            return
+        if not getattr(self, "_sdr_disconnect_unknown", None):
+            return
+        timer = getattr(self, "_sdr_disconnect_retry_timer", None)
+        if timer is not None and timer.isActive():
+            return
+        try:
+            if timer is None:
+                timer = QTimer(self)
+                timer.setSingleShot(True)
+                timer.timeout.connect(self._on_sdr_disconnect_retry_timeout)
+                self._sdr_disconnect_retry_timer = timer
+            timer.start(max(1, int(delay_ms)))
+        except RuntimeError:
+            pass
+
+    def _on_sdr_disconnect_retry_timeout(self) -> None:
+        """周期重试关闭未知后端：确认释放后继续自动恢复；仍失败保持占用并再排程。"""
+        if not getattr(self, "_sdr_disconnect_unknown", None):
+            return
+        pending = len(self._sdr_disconnect_unknown)
+        try:
+            ok = self._retry_sdr_disconnects()
+        except Exception as exc:  # noqa: BLE001 - 重试不许拖垮 GUI 线程
+            logger.warning("SDR 关闭重试异常: %s", exc)
+            ok = False
+        if ok:
+            try:
+                self.statusBar().showMessage(
+                    "SDR 旧后端已确认释放，继续自动恢复连接…", MSG_NORMAL)
+            except RuntimeError:
+                pass
+            self._schedule_sdr_reconnect()
+            return
+        now = time.monotonic()
+        last = getattr(self, "_sdr_disconnect_retry_notice_at", 0.0)
+        if now - last >= 30.0:
+            self._sdr_disconnect_retry_notice_at = now
+            try:
+                self.statusBar().showMessage(
+                    f"SDR 关闭结果仍未知（{pending} 个旧后端）：保持桌面占用，5 秒后自动重试关闭；"
+                    "若持续失败请检查设备/驱动后手动断开重试", MSG_IMPORTANT)
+            except RuntimeError:
+                pass
+        self._schedule_sdr_disconnect_retry()
 
     def _check_audio_stream_health(self) -> None:
         """收听中声卡流悄然停止（拔耳机/驱动停流）：如实告知并切回静音解调。"""
