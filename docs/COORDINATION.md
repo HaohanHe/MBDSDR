@@ -5929,6 +5929,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/recording_store_note_test.dart` | 冲刺线/6fc90c2d（新增 3 项 updateNote 测试（sidecar 改写/身份校验/坏 JSON/兼容静默）） | 2026-12-19 20:40 | 本笔 |
 | `desktop/rigctl_dialog.py` | 冲刺线/6fc90c2d（本次运行内记住上次 rigctld 主机/端口，重开对话框自动回填（_LAST_ENDPOINT）） | 2026-12-19 20:47 | 本笔 |
 | `tests/test_rigctl_dialog.py` | 冲刺线/6fc90c2d（新增端点记忆用例并重置模块状态（6 passed）） | 2026-12-19 20:47 | 本笔 |
+| `desktop/radio_cat_dialog.py` | 冲刺线/6fc90c2d（本次运行内记住上次端口/型号/波特率/CI-V/PTT，重开对话框回填（_LAST_CHOICES）） | 2026-12-19 20:49 | 本笔 |
+| `tests/test_radio_cat_dialog.py` | 冲刺线/6fc90c2d（新增选择记忆用例并重置模块状态（10 passed）） | 2026-12-19 20:49 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

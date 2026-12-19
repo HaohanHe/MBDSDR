@@ -69,8 +69,11 @@ class FakeRadio:
 
 @pytest.fixture(autouse=True)
 def _reset():
+    from desktop import radio_cat_dialog as rcd
     FakeRadio.instances.clear()
+    rcd._LAST_CHOICES.update(port="", model="auto", baud="38400", civ="", ptt="cat")
     yield
+    rcd._LAST_CHOICES.update(port="", model="auto", baud="38400", civ="", ptt="cat")
 
 
 def _dialog() -> RadioCatDialog:
@@ -235,6 +238,23 @@ def test_rigctl_button_opens_dialog_and_updates_status(monkeypatch):
     assert dlg.status_label.text() != before
     assert "rigctld" in dlg.status_label.text()
     dlg.close()
+
+
+def test_choices_remembered_between_dialogs():
+    dlg = _dialog()
+    dlg.port_combo.setCurrentText("COM7")
+    dlg.model_combo.setCurrentIndex(dlg.model_combo.findData("g106c"))
+    dlg.baud_combo.setCurrentText("19200")
+    dlg.civ_edit.setText("0x88")
+    dlg.ptt_combo.setCurrentIndex(dlg.ptt_combo.findData("rts"))
+    dlg.close()
+    dlg2 = _dialog()
+    assert dlg2.port_combo.currentText() == "COM7"
+    assert dlg2.model_combo.currentData() == "g106c"
+    assert dlg2.baud_combo.currentText() == "19200"
+    assert dlg2.civ_edit.text() == "0x88"
+    assert dlg2.ptt_combo.currentData() == "rts"
+    dlg2.close()
 
 
 def test_open_helper_attaches_to_parent():

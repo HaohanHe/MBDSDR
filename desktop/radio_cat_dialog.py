@@ -31,6 +31,10 @@ _PTT_CHOICES = (
 _MODES = ("USB", "LSB", "CW", "CWR", "AM", "FM", "RTTY")
 _UNTESTED_MODELS = ("g106c", "xiegu_g106c")
 
+#: 本次运行内记住上次使用的端口/型号/波特率/CI-V/PTT，重开对话框回填。
+_LAST_CHOICES = {"port": "", "model": "auto", "baud": "38400",
+                 "civ": "", "ptt": "cat"}
+
 
 class RadioCatDialog(QDialog):
     """电台 CAT 控制：连接串口 → 读写频率 / 设置模式 / 收发 PTT。"""
@@ -45,6 +49,7 @@ class RadioCatDialog(QDialog):
         self.setMinimumWidth(460)
         self._build_ui()
         self._refresh_ports()
+        self._restore_last_choices()
         self._apply_connected_ui(False)
 
     # ------------------------------------------------------------------ UI
@@ -163,6 +168,25 @@ class RadioCatDialog(QDialog):
         root.addWidget(self.status_label)
 
     # ------------------------------------------------------------- helpers
+    def _restore_last_choices(self) -> None:
+        if _LAST_CHOICES["port"]:
+            self.port_combo.setCurrentText(_LAST_CHOICES["port"])
+        idx = self.model_combo.findData(_LAST_CHOICES["model"])
+        if idx >= 0:
+            self.model_combo.setCurrentIndex(idx)
+        self.baud_combo.setCurrentText(_LAST_CHOICES["baud"])
+        self.civ_edit.setText(_LAST_CHOICES["civ"])
+        pidx = self.ptt_combo.findData(_LAST_CHOICES["ptt"])
+        if pidx >= 0:
+            self.ptt_combo.setCurrentIndex(pidx)
+
+    def _remember_choices(self) -> None:
+        _LAST_CHOICES["port"] = self.port_combo.currentText().strip()
+        _LAST_CHOICES["model"] = str(self.model_combo.currentData() or "auto")
+        _LAST_CHOICES["baud"] = self.baud_combo.currentText()
+        _LAST_CHOICES["civ"] = self.civ_edit.text().strip()
+        _LAST_CHOICES["ptt"] = str(self.ptt_combo.currentData() or "cat")
+
     def _selected_port(self) -> str:
         text = self.port_combo.currentText().strip()
         if not text:
@@ -261,6 +285,7 @@ class RadioCatDialog(QDialog):
         model_key = str(self.model_combo.currentData() or "auto")
         ptt_method = str(self.ptt_combo.currentData() or "cat")
         baud = int(self.baud_combo.currentText())
+        self._remember_choices()
         try:
             radio = self._factory(
                 port=port, baudrate=baud, model=model_key,
@@ -399,6 +424,7 @@ class RadioCatDialog(QDialog):
 
     # ------------------------------------------------------------ lifecycle
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
+        self._remember_choices()
         if self._radio is not None:
             self._disconnect()
         super().closeEvent(event)
