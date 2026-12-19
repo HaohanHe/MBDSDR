@@ -51,7 +51,8 @@ class RemoteDecoderPanel extends StatefulWidget {
 
 enum _Phase { loading, ready, error }
 
-class _RemoteDecoderPanelState extends State<RemoteDecoderPanel> {
+class _RemoteDecoderPanelState extends State<RemoteDecoderPanel>
+    with WidgetsBindingObserver {
   Timer? _timer;
   _Phase _phase = _Phase.loading;
   String? _error;
@@ -65,12 +66,23 @@ class _RemoteDecoderPanelState extends State<RemoteDecoderPanel> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (widget.client == null) {
       _phase = _Phase.error; // 未配置：走「去设置」空态分支。
       return;
     }
     _refresh();
     _timer = Timer.periodic(widget.pollInterval, (_) => _refresh());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 退后台期间系统可能冻结定时器：回前台立刻补拉一次，不等下个轮询周期。
+    if (state == AppLifecycleState.resumed &&
+        widget.client != null &&
+        mounted) {
+      unawaited(_refresh());
+    }
   }
 
   /// host/port 变化（用户在设置里改了地址）时重置并重新拉取。
@@ -107,6 +119,7 @@ class _RemoteDecoderPanelState extends State<RemoteDecoderPanel> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
   }

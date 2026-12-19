@@ -133,6 +133,30 @@ void main() {
     expect(find.text('未配置桌面 ControlHub'), findsOneWidget);
   });
 
+  testWidgets('回到前台立即补拉一次，不等轮询周期', (tester) async {
+    var requests = 0;
+    final client = _fakeClient((uri) async {
+      requests++;
+      return _bodyFor(uri.path);
+    });
+    await tester.pumpWidget(_wrap(RemoteDecoderPanel(
+      client: client,
+      pollInterval: const Duration(days: 1),
+    )));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(requests, 4); // 首拉四路并行
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(requests, 8); // 回前台补拉一次
+    expect(find.text('hello alpha'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('POCSAG 空列表 -> 诚实空态文案', (tester) async {
     await tester.pumpWidget(_wrap(const PocsagMessageList(messages: [])));
     expect(find.text('暂无寻呼消息（桌面引擎无 POCSAG 解码）'), findsOneWidget);
