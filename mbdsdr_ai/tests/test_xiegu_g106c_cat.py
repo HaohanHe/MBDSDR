@@ -64,6 +64,8 @@ class FakeSerial:
         self.written = []
         self._buf = bytearray()
         self.closed = False
+        self.rts = False
+        self.dtr = False
 
     @property
     def in_waiting(self):
@@ -106,9 +108,10 @@ def install_fake_serial(monkeypatch):
     return install
 
 
-def _connect_fake(install, responder=None, *, civ_addr=None, model="g106c"):
+def _connect_fake(install, responder=None, *, civ_addr=None, model="g106c",
+                  ptt_method="cat"):
     holder = install(responder if responder is not None else _civ_responder(0x88))
-    r = RadioCAT(model=model, civ_addr=civ_addr)
+    r = RadioCAT(model=model, civ_addr=civ_addr, ptt_method=ptt_method)
     r._timeout = 0.02  # 无应答候选快速超时
     ok = r.connect("COM-FAKE-G106C", 19200)
     return r, holder[0], ok
@@ -343,3 +346,121 @@ def test_fixed_civ_icom_model_behavior_unchanged(install_fake_serial):
         0xFE, 0xFE, 0x94, 0xE0, 0x05,
         0x00, 0x40, 0x07, 0x14, 0x00, 0xFD,
     ])]
+
+
+# ----------------------------------------------------------------------
+# PTT 方式：默认 cat 不变；rts/dtr 置串口控制线（不写协议帧）
+# ----------------------------------------------------------------------
+def test_g106c_default_ptt_method_cat_writes_0x1c_frame(install_fake_serial):
+    r, fake, ok = _connect_fake(install_fake_serial)
+    assert ok is True
+    assert r.ptt_method == "cat"
+    fake.written.clear()
+    assert r.set_ptt(True) is True
+    assert fake.written == [bytes([0xFE, 0xFE, 0x88, 0xE0, 0x1C, 0x00, 0x01, 0xFD])]
+    assert fake.rts is False and fake.dtr is False
+
+
+@pytest.mark.parametrize("method", ["rts", "dtr"])
+def test_g106c_rts_dtr_ptt_sets_line_without_writing_bytes(
+        install_fake_serial, method):
+    r, fake, ok = _connect_fake(install_fake_serial, ptt_method=method)
+    assert ok is True
+    assert r.ptt_method == method
+    fake.written.clear()
+    assert r.set_ptt(True) is True
+    assert getattr(fake, method) is True
+    other = "dtr" if method == "rts" else "rts"
+    assert getattr(fake, other) is False
+    assert fake.written == []  # 不写 CI-V 帧
+    assert r.get_ptt() is True
+    assert r.set_ptt(False) is True
+    assert getattr(fake, method) is False
+    assert r.get_ptt() is False
+    assert fake.written == []
+
+
+@pytest.mark.parametrize("method", ["rts", "dtr"])
+def test_g106c_disconnect_releases_keyed_rts_dtr_line(
+        install_fake_serial, method):
+    r, fake, ok = _connect_fake(install_fake_serial, ptt_method=method)
+    assert ok is True
+    assert r.set_ptt(True) is True
+    assert getattr(fake, method) is True
+    r.disconnect()
+    assert getattr(fake, method) is False
+    assert fake.closed is True
+    assert r._connected is False
+    assert r._serial is None
+
+
+@pytest.mark.parametrize("method", ["rts", "dtr"])
+def test_g106c_rts_dtr_set_ptt_exception_returns_false(
+        install_fake_serial, method, caplog):
+    r, fake, ok = _connect_fake(install_fake_serial, ptt_method=method)
+    assert ok is True
+
+    # 用只读属性模拟不支持 RTS/DTR 的串口
+    class _ReadOnlySerial:
+        @property
+        def rts(self):
+            return False
+
+        @rts.setter
+        def rts(self, value):
+            raise OSError("rts not supported")
+
+        @property
+        def dtr(self):
+            return False
+
+        @dtr.setter
+        def dtr(self, value):
+            raise OSError("dtr not supported")
+
+    r._serial = _ReadOnlySerial()
+    with caplog.at_level(logging.WARNING, logger="mbdsdr_ai.radio_control"):
+        assert r.set_ptt(True) is False
+    assert r._ptt is False  # 失败不得改写 PTT 状态
+    assert "发射未建立" in caplog.text
+    assert method.upper() in caplog.text
+
+
+def test_g106c_invalid_ptt_method_falls_back_to_cat(
+        install_fake_serial, caplog):
+    r = RadioCAT(model="g106c", ptt_method="foo")
+    assert r.ptt_method == "cat"
+    assert "foo" in caplog.text
+    holder = install_fake_serial(_civ_responder(0x88))
+    r._timeout = 0.02
+    assert r.connect("COM-FAKE-G106C", 19200) is True
+    fake = holder[0]
+    fake.written.clear()
+    assert r.set_ptt(True) is True
+    assert fake.written == [bytes([0xFE, 0xFE, 0x88, 0xE0, 0x1C, 0x00, 0x01, 0xFD])]
+
+
+def test_radio_connect_passes_ptt_method(monkeypatch):
+    from mbdsdr_ai import radio_control, sdr_tools
+
+    captured = {}
+
+    class DummyRadio:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+            self.ptt_method = kwargs.get("ptt_method", "cat")
+
+        def connect(self):
+            return False
+
+    monkeypatch.setattr(radio_control, "RadioCAT", DummyRadio)
+    monkeypatch.setattr(sdr_tools, "_radio_instance", None)
+    out = sdr_tools._radio_connect(
+        {"port": "COM-FAKE", "model": "g106c", "ptt_method": "rts"})
+    assert captured["ptt_method"] == "rts"
+    assert captured["port"] == "COM-FAKE"
+    assert "PTT 方式: rts" in out
+    out_default = sdr_tools._radio_connect({"port": "COM-FAKE"})
+    assert captured["ptt_method"] == "cat"
+    assert "PTT 方式: cat" in out_default
+    assert "默认 cat" in out_default

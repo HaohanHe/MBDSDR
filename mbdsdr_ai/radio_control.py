@@ -355,6 +355,13 @@ class RadioCAT:
       - ICOM CI-V  (model 以 ic 开头；Xiegu G106C 兼容 CI-V 子集，见 g106c)
       - Yaesu NewCAT ASCII (model 以 ft 开头, 如 ft818/ft891/ft991a)
       - Kenwood ASCII     (model 以 ts 开头, 如 ts590/ts480)
+
+    PTT 方式（ptt_method）：
+      - "cat"（默认）：走协议 PTT 命令（ICOM CI-V 0x1C 等）
+      - "rts" / "dtr"：置串口 RTS / DTR 线控制 PTT（Xiegu 社区反馈 RF
+        干扰下 CI-V PTT 可能不稳定，常用此法；亦可接 ACC PTT 针脚）。
+        需要 USB 串口适配器真正引出 RTS/DTR 线（如 FTDI/CH342，视硬件
+        而定）；仅为协议层实现，未在 G106C 真实硬件上验证。
     """
 
     RADIO_MODELS: Dict[str, Dict[str, Any]] = {
@@ -402,11 +409,19 @@ class RadioCAT:
     }
 
     def __init__(self, port: str = "", baudrate: int = 38400,
-                 model: str = "auto", civ_addr: Optional[int] = None):
+                 model: str = "auto", civ_addr: Optional[int] = None,
+                 ptt_method: str = "cat"):
         self.port = port
         self.baudrate = baudrate
         self.model = model
         self._civ_addr = civ_addr  # None=按型号表查；可手动覆盖
+        # PTT 方式：cat（默认，CI-V/TX 命令）/ rts / dtr（串口控制线）。
+        # 未知值记警告并回退 cat（不崩溃、不假装支持）。
+        pm = (ptt_method or "cat").strip().lower()
+        if pm not in ("cat", "rts", "dtr"):
+            logger.warning("未知 ptt_method=%r，回退为 cat", ptt_method)
+            pm = "cat"
+        self.ptt_method = pm
         self._serial = None        # pyserial.Serial 实例；None=未连接
         self._connected = False
         self._offline = False      # 无 pyserial / 无硬件时为 True
@@ -641,7 +656,19 @@ class RadioCAT:
         return bytes(buf)
 
     def disconnect(self):
-        """断开串口。"""
+        """断开串口。若正在用 RTS/DTR 方式键控，先尽力释放 PTT 线。"""
+        if (self._serial is not None and self._ptt
+                and self.ptt_method in ("rts", "dtr")):
+            try:
+                if self.ptt_method == "rts":
+                    self._serial.rts = False
+                else:
+                    self._serial.dtr = False
+                self._ptt = False
+            except Exception as e:
+                # 释放失败不能假装松键成功：留痕，发射线状态未知。
+                logger.warning("断开前释放 %s PTT 失败（发射线状态未知）: %s",
+                               self.ptt_method.upper(), e)
         if self._serial is not None:
             try:
                 self._serial.close()
@@ -861,10 +888,23 @@ class RadioCAT:
           来源: rigs/icom/icom.c:5367 pttbuf[0] = ptt==ON ? 1 : 0;
                 icom.c:5369 icom_transaction(rig, C_CTL_PTT, S_PTT, pttbuf, 1, ...)
         - Yaesu/Kenwood: ASCII "TX<0|1>;" 或 RTS 线
+        - ptt_method="rts"/"dtr"：直接置串口 RTS/DTR 线（不写协议帧）
         """
         if not self._connected or self._serial is None:
             logger.warning("set_ptt: 未连接，拒绝操作 (on=%s)", on)
             return False
+        if self.ptt_method in ("rts", "dtr"):
+            try:
+                if self.ptt_method == "rts":
+                    self._serial.rts = bool(on)
+                else:
+                    self._serial.dtr = bool(on)
+            except Exception as e:
+                logger.warning("set_ptt(%s 线) 异常，发射未建立: %s",
+                               self.ptt_method.upper(), e)
+                return False
+            self._ptt = on
+            return True
         try:
             if self._brand == "icom":
                 addr = self._resolve_civ_addr()

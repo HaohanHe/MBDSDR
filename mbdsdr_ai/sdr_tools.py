@@ -2923,13 +2923,21 @@ def register_sdr_tools(agent):
 
     agent.tool_registry.register(
         name="radio_connect",
-        description="连接电台（CAT控制）。指定串口和波特率，支持ICOM CI-V/Yaesu/Kenwood等常见协议。连接后可设置频率、模式、PTT、发送CW。",
+        description="连接电台（CAT控制）。指定串口和波特率，支持ICOM CI-V/Yaesu/Kenwood等常见协议。"
+                    "可选 ptt_method=cat/rts/dtr 选择PTT方式：cat（默认）走CI-V/TX命令；"
+                    "rts/dtr 置串口控制线（需USB串口适配器引出RTS/DTR线，协议级实现未在G106C实机验证）。"
+                    "连接后可设置频率、模式、PTT、发送CW。",
         parameters={
             "type": "object",
             "properties": {
                 "port": {"type": "string", "description": "串口设备，如 /dev/ttyUSB0 或 COM3"},
                 "baudrate": {"type": "number", "description": "波特率（默认38400）", "default": 38400},
                 "model": {"type": "string", "description": "电台型号（可选，自动检测）"},
+                "ptt_method": {
+                    "type": "string",
+                    "description": "PTT方式：cat（默认，CI-V/TX命令）/ rts / dtr（串口控制线，需适配器引出该线）",
+                    "default": "cat",
+                },
             },
             "required": ["port"],
         },
@@ -8101,8 +8109,10 @@ def _radio_connect(args):
     port = args['port']
     baudrate = args.get('baudrate', 38400)
     model = args.get('model', 'auto')
+    ptt_method = args.get('ptt_method', 'cat')
 
-    radio = RadioCAT(port=port, baudrate=baudrate, model=model)
+    radio = RadioCAT(port=port, baudrate=baudrate, model=model,
+                     ptt_method=ptt_method)
     ok = radio.connect()
 
     global _radio_instance
@@ -8112,6 +8122,8 @@ def _radio_connect(args):
     lines.append(f"串口: {port}")
     lines.append(f"波特率: {baudrate}")
     lines.append(f"型号: {model}")
+    lines.append(f"PTT 方式: {radio.ptt_method}")
+    lines.append("  （默认 cat 走协议命令；rts/dtr 为串口控制线，需适配器引出）")
     lines.append(f"状态: {'已连接' if ok else '失败'}")
     lines.append("")
     lines.append("支持操作:")

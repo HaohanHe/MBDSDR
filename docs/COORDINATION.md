@@ -5785,6 +5785,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/radio_control.py` | 冲刺线/6fc90c2d（RadioCAT 新增 g106c/xiegu_g106c 型号（brand=icom、civ_candidates 0x88/0xE0、显式 civ_addr 优先），CI-V 地址解析/按候选探测并写回、0x06 组帧、NAK 不当成功、未知模式拒写） | 2026-12-19 08:02 | 本笔 |
 | `mbdsdr_ai/tests/test_xiegu_g106c_cat.py` | 冲刺线/6fc90c2d（新增 21 项 G106C CAT 测试（探测/覆盖/无应答/写频/模式/PTT/未知模式）） | 2026-12-19 08:02 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 G106C CAT 接入协调行） | 2026-12-19 08:02 | 本笔 |
+| `mbdsdr_ai/radio_control.py` | 冲刺线/6fc90c2d（RadioCAT ptt_method（cat/rts/dtr，默认 cat，非法值回退）；rts/dtr 设串口控制线不写字节，异常返回 False；disconnect 释放键控线） | 2026-12-19 08:08 | 本笔 |
+| `mbdsdr_ai/sdr_tools.py` | 冲刺线/6fc90c2d（radio_connect 新增可选 ptt_method 参数并传给 RadioCAT，输出 PTT 方式说明） | 2026-12-19 08:08 | 本笔 |
+| `mbdsdr_ai/tests/test_xiegu_g106c_cat.py` | 冲刺线/6fc90c2d（新增 RTS/DTR PTT、断开释放、异常、非法回退、_radio_connect 传参测试） | 2026-12-19 08:08 | 本笔 |
+| `tests/test_radio_control.py` | 冲刺线/6fc90c2d（新增 ptt_method 默认/规范化/回退/未连接 False 测试） | 2026-12-19 08:08 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 CAT RTS/DTR PTT 批协调行） | 2026-12-19 08:08 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

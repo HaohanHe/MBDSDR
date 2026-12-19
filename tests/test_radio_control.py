@@ -144,6 +144,16 @@ class TestOfflineBehavior(unittest.TestCase):
         self.assertFalse(st["connected"])
         self.assertIn("port", st)
 
+    def test_ptt_method_default_and_normalization(self):
+        self.assertEqual(RadioCAT().ptt_method, "cat")
+        self.assertEqual(RadioCAT(ptt_method="RTS").ptt_method, "rts")
+        self.assertEqual(RadioCAT(ptt_method="dtr").ptt_method, "dtr")
+        # 未知值回退 cat，不崩溃
+        self.assertEqual(RadioCAT(ptt_method="foo").ptt_method, "cat")
+        # 未连接时 rts/dtr 方式同样诚实返回 False
+        self.assertFalse(RadioCAT(ptt_method="rts").set_ptt(True))
+        self.assertFalse(RadioCAT(ptt_method="dtr").set_ptt(True))
+
 
 class TestMorseUnchanged(unittest.TestCase):
     """Morse 编解码必须保持原有功能（红线：保留顶部 Morse 功能不动）。"""
