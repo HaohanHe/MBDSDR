@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/app/station_controller.dart';
 import 'package:mbdsdr_mobile/gnss/nmea_parser.dart';
@@ -189,6 +190,43 @@ void main() {
 
     sky.dispose();
     stations.dispose();
+    usb.dispose();
+    await port.dispose();
+  });
+
+  testWidgets('天空页 USB GNSS 状态行可容纳重试按钮与展开详情，不被固定高度裁剪', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final port = portWithGnss();
+    final usb = UsbGnssController(port: port);
+    usb.start();
+    await tester.pump();
+    port.fail(
+      kind: UsbSerialFailureKind.permissionDenied,
+      reason: 'permission denied',
+    );
+    await tester.pump();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SkyPage(
+          locationService: _UnavailableLocation(),
+          orientationService: _NoOrientation(),
+          tleClient: TleClient(),
+          usbGnss: usb,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('USB GNSS 授权被拒 · 去系统设置允许后返回，或重新插拔'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+    final Size btn = tester.getSize(find.widgetWithText(TextButton, '重试'));
+    expect(btn.height, greaterThanOrEqualTo(44.0));
+    await tester.tap(find.text('USB GNSS 授权被拒 · 去系统设置允许后返回，或重新插拔'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
     usb.dispose();
     await port.dispose();
   });

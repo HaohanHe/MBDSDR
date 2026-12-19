@@ -1177,6 +1177,8 @@
   "usbGnssStopFailed": "USB GNSS close failed · hardware release not confirmed",
   "usbGnssStopped": "USB GNSS stopped",
   "usbGnssIdle": "USB GNSS not started",
+  "usbGnssErrorDetail": "USB GNSS serial error: replug the module or try another USB port",
+  "usbGnssLimitationDetail": "USB serial chip is unrecognized or unconfigured; data is passed through at the module baud rate (NMEA parsing unaffected)",
   "statusLiveAudioFailed": "Live audio output failed",
   "sMeterNoSignal": "No signal",
   "taskStepsTitle": "Steps",

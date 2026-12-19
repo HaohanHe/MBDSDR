@@ -1610,6 +1610,8 @@
   "usbGnssStopFailed": "USB GNSS 关闭失败 · 硬件未确认释放",
   "usbGnssStopped": "USB GNSS 已停止",
   "usbGnssIdle": "USB GNSS 未启动",
+  "usbGnssErrorDetail": "USB GNSS 串口出错：请重新插拔模块或换一个 USB 口",
+  "usbGnssLimitationDetail": "USB 串口芯片未识别或未配置，仅按模块当前速率透传数据（不影响 NMEA 解析）",
   "statusLiveAudioFailed": "实时音频输出失败",
   "sMeterNoSignal": "无信号",
   "taskStepsTitle": "执行步骤",

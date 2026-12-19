@@ -1073,23 +1073,23 @@ class _SkyPageState extends State<SkyPage> {
             onPressed: _c.refreshing ? null : _c.refresh,
           ),
         ],
-        bottom: widget.usbGnss == null
-            ? null
-            : PreferredSize(
-                preferredSize: const Size.fromHeight(28),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppTokens.spacingM,
-                    vertical: AppTokens.spacingS,
-                  ),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: UsbGnssStatusLine(controller: widget.usbGnss),
-                  ),
-                ),
-              ),
       ),
-      body: _buildBody(t),
+      body: Column(
+        children: <Widget>[
+          // 状态行可展开详情/带重试按钮，不能塞进固定 28dp 的 AppBar.bottom。
+          if (widget.usbGnss != null)
+            Container(
+              width: double.infinity,
+              color: AppTokens.bgBar,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTokens.spacingM,
+                vertical: AppTokens.spacingS,
+              ),
+              child: UsbGnssStatusLine(controller: widget.usbGnss),
+            ),
+          Expanded(child: _buildBody(t)),
+        ],
+      ),
     );
   }
 

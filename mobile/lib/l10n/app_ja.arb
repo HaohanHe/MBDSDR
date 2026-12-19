@@ -1177,6 +1177,8 @@
   "usbGnssStopFailed": "USB GNSS の停止に失敗 · ハードウェアの解放が未確認です",
   "usbGnssStopped": "USB GNSS 停止済み",
   "usbGnssIdle": "USB GNSS 未起動",
+  "usbGnssErrorDetail": "USB GNSS シリアルエラー：モジュールを再接続するか、別の USB ポートをお試しください",
+  "usbGnssLimitationDetail": "USB シリアルチップが未認識または未設定のため、モジュールの現在のボーレートでデータをそのまま転送します（NMEA 解析には影響しません）",
   "statusLiveAudioFailed": "リアルタイム音声出力に失敗しました",
   "sMeterNoSignal": "信号なし",
   "taskStepsTitle": "実行ステップ",

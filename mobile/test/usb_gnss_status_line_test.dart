@@ -219,4 +219,46 @@ void main() {
     controller.dispose();
     await port.dispose();
   });
+
+  testWidgets('英文界面下串口错误与限制说明本地化，不混入中文原文', (tester) async {
+    final port = FakeUsbSerialPort(
+      supportsUsbHost: true,
+      devices: const [
+        UsbDeviceInfo(
+          deviceId: 1,
+          productName: 'GNSS',
+          manufacturerName: '',
+          vidPid: '',
+          hasBulkIn: true,
+          serialCandidate: true,
+        ),
+      ],
+    );
+    final controller = UsbGnssController(port: port)..start();
+    await tester.pump();
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: UsbGnssStatusLine(controller: controller)),
+      ),
+    );
+    expect(find.text('USB GNSS connected · waiting for a fix'), findsOneWidget);
+    await tester.tap(find.text('USB GNSS connected · waiting for a fix'));
+    await tester.pump();
+    expect(find.textContaining('USB serial chip'), findsOneWidget);
+    expect(find.textContaining('未识别'), findsNothing);
+
+    port.fail(
+      kind: UsbSerialFailureKind.readFailed,
+      reason: '串口读失败：中文原始原因',
+    );
+    await tester.pump();
+    expect(find.text('USB GNSS read failed · reconnecting'), findsOneWidget);
+    expect(find.textContaining('USB GNSS serial error'), findsOneWidget);
+    expect(find.textContaining('中文原始原因'), findsNothing);
+    controller.dispose();
+    await port.dispose();
+  });
 }

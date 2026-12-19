@@ -103,12 +103,14 @@ class _UsbGnssStatusLineState extends State<UsbGnssStatusLine> {
           ),
         };
         final details = <String>[
-          if (source.error != null && source.error!.isNotEmpty) source.error!,
+          if (source.error != null && source.error!.isNotEmpty)
+            l10n?.usbGnssErrorDetail ?? source.error!,
           if (source.noDataReason != null)
             l10n?.usbGnssNoDataDetail ?? source.noDataReason!,
           if (source.stallReason != null)
             l10n?.usbGnssStallDetail ?? source.stallReason!,
-          if (source.session?.limitation != null) source.session!.limitation!,
+          if (source.session?.limitation != null)
+            l10n?.usbGnssLimitationDetail ?? source.session!.limitation!,
         ].join('\n');
         // 错误详情不能只藏在 Tooltip 里（手机长按难发现）：点一下展开/收起。
         final hasDetails = details.isNotEmpty;
@@ -150,11 +152,10 @@ class _UsbGnssStatusLineState extends State<UsbGnssStatusLine> {
                   TextButton(
                     onPressed: source.onAppResumed,
                     style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 36),
+                      minimumSize: const Size(0, AppTokens.touchMin),
                       padding: const EdgeInsets.symmetric(
                         horizontal: AppTokens.spacingS,
                       ),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     child: Text(
                       l10n?.emptyRetry ?? '重试',

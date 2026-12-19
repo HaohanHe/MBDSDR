@@ -18,6 +18,12 @@ void main() {
     expect(toggle.contains('selected: selected'), isTrue);
     expect(toggle.contains('button: true'), isTrue);
 
+    expect(skyPage.contains('Size.fromHeight(28)'), isFalse);
+    final usbGnssStatus = File('lib/widgets/usb_gnss_status_line.dart').readAsStringSync();
+    expect(usbGnssStatus.contains('minimumSize: const Size(0, AppTokens.touchMin)'), isTrue);
+    expect(usbGnssStatus.contains('Size(0, 36)'), isFalse);
+    expect(usbGnssStatus.contains('MaterialTapTargetSize.shrinkWrap'), isFalse);
+    expect(usbGnssStatus.contains('l10n?.usbGnssErrorDetail'), isTrue);
     final chat = File('lib/pages/chat_page.dart').readAsStringSync();
     expect(chat.contains('minimumSize: const Size(0, AppTokens.touchMin)'), isTrue);
     expect(chat.contains('minimumSize: const Size(0, 28)'), isFalse);
