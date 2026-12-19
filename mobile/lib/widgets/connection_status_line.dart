@@ -4,6 +4,7 @@ import '../app/tokens.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../models/radio_state.dart';
 import '../services/radio_controller.dart';
+import '../services/reconnect_copy.dart';
 
 // ============================================================================
 // 安静的连接状态行：小字号次要文字 + 中性微点。
@@ -63,9 +64,12 @@ class ConnectionStatusLine extends StatelessWidget {
     final String rawReason = (radio.errorMessage ?? '')
         .replaceAll('\n', ' ')
         .trim();
+    final String? reconnectDetail = localizedReconnectDetail(l10n, radio);
     final String? fullReason = switch (radio.status) {
       ConnectionStatus.error => _fullError(l10n, radio.errorMessage),
-      ConnectionStatus.reconnecting when rawReason.isNotEmpty => rawReason,
+      ConnectionStatus.reconnecting
+          when (reconnectDetail ?? rawReason).isNotEmpty =>
+        reconnectDetail ?? rawReason,
       _ => null,
     };
     final Widget primaryLabel = Text(

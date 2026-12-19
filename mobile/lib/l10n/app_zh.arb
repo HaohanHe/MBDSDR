@@ -122,6 +122,24 @@
   "statusReconnecting": "连接中断，自动重连中",
   "statusDisconnected": "rtl_tcp 未连接",
   "statusConnectFailed": "连接失败",
+  "radioReconnectReasonConnectFailed": "连接失败",
+  "radioReconnectReasonTransportLost": "传输中断",
+  "radioReconnectReasonIqTimeout": "10 秒未收到 IQ 数据",
+  "radioReconnectReasonReconnectFailed": "重连失败",
+  "radioReconnectRetryDetail": "{reason}；{delay}s 后第 {attempt} 次自动重连",
+  "@radioReconnectRetryDetail": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      },
+      "delay": {
+        "type": "int"
+      },
+      "attempt": {
+        "type": "int"
+      }
+    }
+  },
   "guideTitle": "第一次用？三步连上电脑",
   "guideStep1": "电脑打开 MBDSDR，确认 rtl_tcp / GNSS 已插好，手机和电脑连同一个 Wi-Fi",
   "guideStep2": "点「去设置」：点「发现电脑（局域网）」自动填入地址，或手动填 rtl_tcp 地址和端口",

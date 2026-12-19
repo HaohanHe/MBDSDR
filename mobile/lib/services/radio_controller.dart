@@ -178,6 +178,16 @@ abstract interface class ReconnectRetrySource {
   Future<void> retryReconnectNow();
 }
 
+/// 重连/连接失败的结构化原因（供界面按当前语言渲染人话，错误日志仍保留原文）。
+enum ReconnectCause { connectFailed, transportLost, iqTimeout, reconnectFailed }
+
+/// 可选能力：暴露结构化重连状态（原因类别、第几次、退避秒数）。
+abstract interface class ReconnectStatusSource {
+  ReconnectCause? get reconnectCause;
+  int get reconnectAttempt;
+  int get reconnectDelaySeconds;
+}
+
 /// 可选能力：后端报告的可用采样率档位（Hz）。
 ///
 /// 单独成接口而不是并入 [RadioApi]，是为了不打破现有 `implements RadioApi`
@@ -271,7 +281,8 @@ class RadioController extends ChangeNotifier
         RadioApi,
         SampleRateCapabilitySource,
         LiveAudioStatusSource,
-        ReconnectRetrySource {
+        ReconnectRetrySource,
+        ReconnectStatusSource {
   RadioController({
     PcmSink? sink,
     RtlTcpClient Function()? clientFactory,
@@ -372,6 +383,8 @@ class RadioController extends ChangeNotifier
 
   /// 已连续失败的重连次数（用于指数退避）。
   int _reconnectAttempts = 0;
+  ReconnectCause? _reconnectCause;
+  int _reconnectDelaySeconds = 0;
   Timer? _reconnectTimer;
 
   /// 握手成功后首帧与后续静默共用的看门狗；真实 IQ 块会重新计时。
@@ -481,6 +494,12 @@ class RadioController extends ChangeNotifier
   @override
   String? get errorMessage => _errorMessage;
   @override
+  ReconnectCause? get reconnectCause => _reconnectCause;
+  @override
+  int get reconnectAttempt => _reconnectAttempts;
+  @override
+  int get reconnectDelaySeconds => _reconnectDelaySeconds;
+  @override
   String? get liveAudioErrorMessage => _liveAudioErrorMessage;
   @override
   int get freqHz => _freqHz;
@@ -538,6 +557,8 @@ class RadioController extends ChangeNotifier
     _teardownClient();
     _userDisconnected = false;
     _reconnectAttempts = 0;
+    _reconnectCause = null;
+    _reconnectDelaySeconds = 0;
     _lastHost = host;
     _lastPort = port;
     _establishError = null;
@@ -552,7 +573,8 @@ class RadioController extends ChangeNotifier
       return;
     }
     if (!_isCurrentIntent(generation, host, port)) return;
-    _beginReconnect('连接失败: ${_establishError ?? '未知错误'}');
+    _beginReconnect('连接失败: ${_establishError ?? '未知错误'}',
+        cause: ReconnectCause.connectFailed);
   }
 
   bool _isCurrentIntent(int generation, String host, int port) {
@@ -684,7 +706,7 @@ class RadioController extends ChangeNotifier
           _status != ConnectionStatus.connected) {
         return;
       }
-      _beginReconnect('10 秒未收到 IQ 数据');
+      _beginReconnect('10 秒未收到 IQ 数据', cause: ReconnectCause.iqTimeout);
     });
   }
 
@@ -696,11 +718,11 @@ class RadioController extends ChangeNotifier
         _status == ConnectionStatus.reconnecting) {
       return;
     }
-    _beginReconnect('传输中断: $e');
+    _beginReconnect('传输中断: $e', cause: ReconnectCause.transportLost);
   }
 
   /// 进入重连：拆掉旧连接，按指数退避调度下一次尝试。
-  void _beginReconnect(String reason) {
+  void _beginReconnect(String reason, {ReconnectCause? cause}) {
     // 先同步停止接收帧，再异步收尾；文件 IO 不得阻塞重连，后续重连也不得
     // 继续写入同一 sink。收尾失败时保留 _recSink，供 stop/dispose 重试。
     _invalidateRecordingStart();
@@ -708,6 +730,8 @@ class RadioController extends ChangeNotifier
     _teardownClient();
     _reconnectAttempts += 1;
     final delay = _backoffDelay(_reconnectAttempts);
+    _reconnectCause = cause ?? ReconnectCause.transportLost;
+    _reconnectDelaySeconds = delay.inSeconds;
     _reconnectTimer?.cancel();
     final generation = _sessionGeneration;
     _reconnectTimer = Timer(delay, () => _reconnectTick(generation));
@@ -735,12 +759,15 @@ class RadioController extends ChangeNotifier
       if (_isCurrentIntent(generation, host, port) &&
           identical(_client, client)) {
         _reconnectAttempts = 0;
+        _reconnectCause = null;
+        _reconnectDelaySeconds = 0;
         _setStatus(ConnectionStatus.connected);
       }
       return;
     }
     if (!_isCurrentIntent(generation, host, port)) return;
-    _beginReconnect('重连失败: ${_establishError ?? '无法连接'}');
+    _beginReconnect('重连失败: ${_establishError ?? '无法连接'}',
+        cause: ReconnectCause.reconnectFailed);
   }
 
   /// 退后台/被冻结后回到前台：若正处于退避重连，取消等待立即重试一次
@@ -1035,6 +1062,8 @@ class RadioController extends ChangeNotifier
     _cancelIqWatchdog();
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
+    _reconnectCause = null;
+    _reconnectDelaySeconds = 0;
     try {
       // 断连前若在录制，先收尾落盘（避免断流留下半写的 .wav）。
       if (_recSink != null) {

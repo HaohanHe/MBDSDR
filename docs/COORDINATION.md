@@ -5982,6 +5982,15 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mbdsdr_ai/audio_out.py` | 冲刺线/6fc90c2d（桌面收听健康：声卡流中途停止如实提示并切回静音解调；管线信号连接兼容旧 fake） | 2026-12-19 21:50 | 本笔 |
 | `desktop/main_window.py` | 冲刺线/6fc90c2d（桌面收听健康：声卡流中途停止如实提示并切回静音解调；管线信号连接兼容旧 fake） | 2026-12-19 21:50 | 本笔 |
 | `tests/test_audio_stream_health.py` | 冲刺线/6fc90c2d（桌面收听健康：声卡流中途停止如实提示并切回静音解调；管线信号连接兼容旧 fake） | 2026-12-19 21:50 | 本笔 |
+| `mobile/lib/services/radio_controller.dart` | 冲刺线/6fc90c2d（重连详情三语化：控制器暴露结构化原因/次数/退避秒数，频谱页与状态行按语言渲染） | 2026-12-19 22:03 | 本笔 |
+| `mobile/lib/services/reconnect_copy.dart` | 冲刺线/6fc90c2d（重连详情三语化：控制器暴露结构化原因/次数/退避秒数，频谱页与状态行按语言渲染） | 2026-12-19 22:03 | 本笔 |
+| `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（重连详情三语化：控制器暴露结构化原因/次数/退避秒数，频谱页与状态行按语言渲染） | 2026-12-19 22:03 | 本笔 |
+| `mobile/lib/widgets/connection_status_line.dart` | 冲刺线/6fc90c2d（重连详情三语化：控制器暴露结构化原因/次数/退避秒数，频谱页与状态行按语言渲染） | 2026-12-19 22:03 | 本笔 |
+| `mobile/test/reconnect_copy_test.dart` | 冲刺线/6fc90c2d（重连详情三语化：控制器暴露结构化原因/次数/退避秒数，频谱页与状态行按语言渲染） | 2026-12-19 22:03 | 本笔 |
+| `mobile/test/spectrum_display_test.dart` | 冲刺线/6fc90c2d（重连详情三语化：控制器暴露结构化原因/次数/退避秒数，频谱页与状态行按语言渲染） | 2026-12-19 22:03 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（重连详情三语化：控制器暴露结构化原因/次数/退避秒数，频谱页与状态行按语言渲染） | 2026-12-19 22:03 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（重连详情三语化：控制器暴露结构化原因/次数/退避秒数，频谱页与状态行按语言渲染） | 2026-12-19 22:03 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（重连详情三语化：控制器暴露结构化原因/次数/退避秒数，频谱页与状态行按语言渲染） | 2026-12-19 22:03 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

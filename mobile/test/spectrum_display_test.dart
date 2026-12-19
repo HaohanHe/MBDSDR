@@ -13,6 +13,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/app/tokens.dart';
 import 'package:mbdsdr_mobile/dsp/fft_processor.dart';
+import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/models/radio_state.dart';
 import 'package:mbdsdr_mobile/models/recording.dart';
 import 'package:mbdsdr_mobile/pages/spectrum_page.dart';
@@ -258,6 +259,52 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('SpectrumPage: 英文界面重连原因/次数为英文，不显示中文 errorMessage', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final radio = _FakeLocalizedReconnectRadio()
+      ..status = ConnectionStatus.reconnecting
+      ..errorMessage = '传输中断: socket closed；4s 后第 3 次自动重连';
+    Widget pageFor(_FakeRadio r) => MaterialApp(
+      locale: const Locale('en'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(
+        body: SpectrumPage(
+          controller: r,
+          rtlHost: '127.0.0.1',
+          rtlPort: 1234,
+        ),
+      ),
+    );
+    await tester.pumpWidget(pageFor(radio));
+    await tester.pump();
+    expect(
+      find.textContaining('Transport interrupted; automatic retry #3 in 4s'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('传输中断'), findsNothing);
+
+    final initial = _FakeLocalizedReconnectRadio()
+      ..status = ConnectionStatus.reconnecting
+      ..reconnectCause = ReconnectCause.connectFailed
+      ..reconnectAttempt = 1
+      ..reconnectDelaySeconds = 1
+      ..errorMessage = '连接失败: raw；1s 后第 1 次自动重连';
+    await tester.pumpWidget(pageFor(initial));
+    await tester.pump();
+    expect(find.text('Connection error'), findsOneWidget);
+    expect(
+      find.textContaining('Connection failed; automatic retry #1 in 1s'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('连接失败'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('SpectrumPage: 录音收尾失败显示明确错误', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -316,6 +363,17 @@ class _FakeReconnectRadio extends _FakeRadio implements ReconnectRetrySource {
   Future<void> disconnect() async {
     disconnectCalls++;
   }
+}
+
+/// 带结构化重连信息的 fake：验证英文界面按接口渲染人话。
+class _FakeLocalizedReconnectRadio extends _FakeReconnectRadio
+    implements ReconnectStatusSource {
+  @override
+  ReconnectCause? reconnectCause = ReconnectCause.transportLost;
+  @override
+  int reconnectAttempt = 3;
+  @override
+  int reconnectDelaySeconds = 4;
 }
 
 /// 最小可控 fake：仅用于空态渲染，不产生任何假频谱流。

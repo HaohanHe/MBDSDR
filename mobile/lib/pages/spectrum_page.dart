@@ -18,6 +18,7 @@ import '../models/bookmark.dart';
 import '../models/radio_state.dart';
 import '../services/control_hub_client.dart';
 import '../services/radio_controller.dart';
+import '../services/reconnect_copy.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/remote_decoder_panel.dart';
@@ -596,9 +597,17 @@ class _DisplayArea extends StatelessWidget {
       case ConnectionStatus.reconnecting:
         final bool isReconnect =
             controller.status == ConnectionStatus.reconnecting;
-        final String? detail = controller.errorMessage?.trim();
+        final String? localizedDetail =
+            localizedReconnectDetail(l10n, controller);
+        final String? detail =
+            localizedDetail ?? controller.errorMessage?.trim();
         final bool initialFailure =
-            isReconnect && (detail?.startsWith('连接失败') ?? false);
+            isReconnect &&
+            (localizedDetail != null
+                ? controller is ReconnectStatusSource &&
+                      (controller as ReconnectStatusSource).reconnectCause ==
+                          ReconnectCause.connectFailed
+                : (detail?.startsWith('连接失败') ?? false));
         final bool canRetryNow = controller is ReconnectRetrySource;
         return Center(
           child: SingleChildScrollView(
