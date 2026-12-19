@@ -167,4 +167,40 @@ void main() {
     expect(find.text('已锁定'), findsOneWidget);
     expect(find.textContaining('XYZ'), findsOneWidget);
   });
+
+  testWidgets('已加载后轮询失败：显式标注旧数据并自动重试，恢复后撤销', (tester) async {
+    var fail = false;
+    final client = _fakeClient((uri) async {
+      if (fail) throw const SocketException('Connection refused');
+      return _bodyFor(uri.path);
+    });
+    await tester.pumpWidget(_wrap(RemoteDecoderPanel(
+      client: client,
+      pollInterval: const Duration(milliseconds: 100),
+    )));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('hello alpha'), findsOneWidget);
+    expect(find.textContaining('远程解码刷新失败'), findsNothing);
+
+    fail = true;
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump(const Duration(milliseconds: 50));
+    // 刷新失败不再让旧卡片冒充实时：顶部明确标旧数据 + 自动重试。
+    expect(find.textContaining('远程解码刷新失败'), findsOneWidget);
+    expect(find.textContaining('旧数据'), findsOneWidget);
+    expect(find.textContaining('自动重试'), findsOneWidget);
+    // 不退回全屏错误把已有上下文吞掉，旧内容仍在横幅下方。
+    expect(find.text('无法连接远程解码引擎'), findsNothing);
+    expect(find.text('hello alpha'), findsOneWidget);
+
+    fail = false;
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.textContaining('远程解码刷新失败'), findsNothing);
+    expect(find.text('hello alpha'), findsOneWidget);
+
+    // 卸载面板，取消周期轮询定时器。
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

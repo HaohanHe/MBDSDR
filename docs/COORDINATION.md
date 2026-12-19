@@ -5951,6 +5951,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（GNSS 实时在线：USB GNSS 会话中数据中断 10 s 看门狗 + 状态行「数据中断」三语提示） | 2026-12-19 21:07 | 本笔 |
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（GNSS 实时在线：USB GNSS 会话中数据中断 10 s 看门狗 + 状态行「数据中断」三语提示） | 2026-12-19 21:07 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（GNSS 实时在线：USB GNSS 会话中数据中断 10 s 看门狗 + 状态行「数据中断」三语提示） | 2026-12-19 21:07 | 本笔 |
+| `mobile/lib/widgets/remote_decoder_panel.dart` | 冲刺线/6fc90c2d（远程解码面板：轮询失败显式标注旧数据+自动重试，恢复后撤销（三语）） | 2026-12-19 21:10 | 本笔 |
+| `mobile/test/remote_decoder_panel_test.dart` | 冲刺线/6fc90c2d（远程解码面板：轮询失败显式标注旧数据+自动重试，恢复后撤销（三语）） | 2026-12-19 21:10 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（远程解码面板：轮询失败显式标注旧数据+自动重试，恢复后撤销（三语）） | 2026-12-19 21:10 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（远程解码面板：轮询失败显式标注旧数据+自动重试，恢复后撤销（三语）） | 2026-12-19 21:10 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（远程解码面板：轮询失败显式标注旧数据+自动重试，恢复后撤销（三语）） | 2026-12-19 21:10 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -59,6 +59,8 @@ class _RemoteDecoderPanelState extends State<RemoteDecoderPanel> {
   List<M17Call> _m17 = const <M17Call>[];
   VorRadial _vor = VorRadial.unlocked;
   bool _refreshing = false;
+  bool _refreshFailed = false;
+  DateTime? _lastOkAt;
 
   @override
   void initState() {
@@ -90,6 +92,8 @@ class _RemoteDecoderPanelState extends State<RemoteDecoderPanel> {
     _m17 = const <M17Call>[];
     _vor = VorRadial.unlocked;
     _refreshing = false;
+    _refreshFailed = false;
+    _lastOkAt = null;
     if (newC == null) {
       _phase = _Phase.error;
       _error = null;
@@ -121,6 +125,7 @@ class _RemoteDecoderPanelState extends State<RemoteDecoderPanel> {
         c.fetchVorRadial(),
       ]);
       if (!mounted) return;
+      final DateTime okAt = DateTime.now();
       setState(() {
         final dynamic p = results[1];
         _pocsag = p is List<PocsagMessage> ? p : const <PocsagMessage>[];
@@ -131,12 +136,15 @@ class _RemoteDecoderPanelState extends State<RemoteDecoderPanel> {
         _phase = _Phase.ready;
         _error = null;
         _refreshing = false;
+        _refreshFailed = false;
+        _lastOkAt = okAt;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _refreshing = false;
-        // 已有真实数据时不回退成全屏错误，仅在顶部标注；首次失败才进错误空态。
+        // 已有真实数据时不回退成全屏错误，但在顶部显式标「旧数据 + 自动重试」；
+        // 首次失败才进错误空态。旧卡片绝不能在刷新失败时继续冒充实时。
         if (_phase != _Phase.ready) {
           _phase = _Phase.error;
           // ControlHubException 保留服务端原因；网络/超时等异常不暴露原始类名，
@@ -145,10 +153,18 @@ class _RemoteDecoderPanelState extends State<RemoteDecoderPanel> {
           if (e is! ControlHubException) {
             debugPrint('RemoteDecoderPanel: refresh failed: $e');
           }
+        } else {
+          _refreshFailed = true;
+          debugPrint('RemoteDecoderPanel: refresh failed, showing stale data: $e');
         }
       });
     }
   }
+
+  static String _clockLabel(DateTime t) =>
+      '${t.hour.toString().padLeft(2, '0')}:'
+      '${t.minute.toString().padLeft(2, '0')}:'
+      '${t.second.toString().padLeft(2, '0')}';
 
   @override
   Widget build(BuildContext context) {
@@ -187,6 +203,42 @@ class _RemoteDecoderPanelState extends State<RemoteDecoderPanel> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
+            if (_refreshFailed)
+              Container(
+                margin: const EdgeInsets.only(bottom: AppTokens.spacingM),
+                padding: const EdgeInsets.all(AppTokens.spacingM),
+                decoration: BoxDecoration(
+                  color: AppTokens.warning.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(AppTokens.radiusSmall),
+                  border: Border.all(
+                    color: AppTokens.warning.withValues(alpha: 0.5),
+                  ),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      size: AppTokens.iconSizeInline,
+                      color: AppTokens.warning,
+                    ),
+                    const SizedBox(width: AppTokens.spacingS),
+                    Expanded(
+                      child: Text(
+                        _lastOkAt == null
+                            ? (l10n?.remoteDecoderStaleUnknown ??
+                                  '远程解码刷新失败 · 以下可能是旧数据，正在自动重试')
+                            : (l10n?.remoteDecoderStale(
+                                    _clockLabel(_lastOkAt!)) ??
+                                  '远程解码刷新失败 · 以下为 '
+                                      '${_clockLabel(_lastOkAt!)} 的旧数据，正在自动重试'),
+                        style: AppTokens.auxiliary.copyWith(
+                          color: AppTokens.warning,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             _SourceCard(
               source: l10n?.remoteDecoderSource('POCSAG') ?? '远程引擎 · POCSAG',
               child: PocsagMessageList(messages: _pocsag),

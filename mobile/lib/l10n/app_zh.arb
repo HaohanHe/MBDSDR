@@ -1613,6 +1613,15 @@
   "remoteDecoderConnectFailedHint": "请确认桌面 ControlHub 已启动并检查地址后重试",
   "remoteDecoderViewerNote": "解码在桌面引擎进行，移动端仅为查看器。",
   "remoteDecoderSource": "远程引擎 · {name}",
+  "remoteDecoderStale": "远程解码刷新失败 · 以下为 {time} 的旧数据，正在自动重试",
+  "@remoteDecoderStale": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteDecoderStaleUnknown": "远程解码刷新失败 · 以下可能是旧数据，正在自动重试",
   "@remoteDecoderSource": {
     "placeholders": {
       "name": {

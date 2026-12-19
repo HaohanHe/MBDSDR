@@ -1185,6 +1185,8 @@
   "remoteDecoderConnectFailedHint": "Make sure the desktop ControlHub is running and the address is correct, then retry",
   "remoteDecoderViewerNote": "Decoding runs on the desktop engine; the phone is a viewer only.",
   "remoteDecoderSource": "Remote engine · {name}",
+  "remoteDecoderStale": "Remote decoder refresh failed · showing stale data from {time}; retrying automatically",
+  "remoteDecoderStaleUnknown": "Remote decoder refresh failed · data below may be stale; retrying automatically",
   "pocsagEmpty": "No pager messages (desktop engine has no POCSAG decoding)",
   "pocsagFunction": "Function {fn}",
   "m17Empty": "No M17 calls (desktop engine has no M17 decoding)",

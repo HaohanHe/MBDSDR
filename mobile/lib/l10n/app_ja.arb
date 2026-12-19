@@ -1185,6 +1185,8 @@
   "remoteDecoderConnectFailedHint": "デスクトップの ControlHub が起動していることとアドレスを確認して再試行してください",
   "remoteDecoderViewerNote": "復調はデスクトップエンジンで行われ、スマホはビューアーとしてのみ動作します。",
   "remoteDecoderSource": "リモートエンジン · {name}",
+  "remoteDecoderStale": "リモートデコードの更新に失敗しました · {time} 時点の古いデータを表示中（自動再試行中）",
+  "remoteDecoderStaleUnknown": "リモートデコードの更新に失敗しました · 表示中のデータは古い可能性があります（自動再試行中）",
   "pocsagEmpty": "ページャーメッセージはありません（デスクトップエンジンに POCSAG 復調なし）",
   "pocsagFunction": "機能 {fn}",
   "m17Empty": "M17 呼び出しはありません（デスクトップエンジンに M17 復調なし）",
