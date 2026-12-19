@@ -157,11 +157,13 @@ class _ChatPageState extends State<ChatPage> {
 
   StreamSubscription<ChatStreamEvent>? _sub;
   bool _busy = false;
+  bool _showScrollToBottom = false;
   int? _handledAgentPromptId;
 
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onChatScroll);
     _loadCurrentSession();
     _applyExternalDraft();
     WidgetsBinding.instance.addPostFrameCallback((_) => _dispatchAgentPrompt());
@@ -203,6 +205,7 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void dispose() {
     _sub?.cancel();
+    _scrollController.removeListener(_onChatScroll);
     _controller.dispose();
     _sessionSearchCtrl.dispose();
     _inputFocus.dispose();
@@ -746,6 +749,15 @@ class _ChatPageState extends State<ChatPage> {
     return l10n?.chatSendFailedHint ?? '发送失败，请检查网络或网关后重试';
   }
 
+  void _onChatScroll() {
+    if (!_scrollController.hasClients) return;
+    final ScrollPosition pos = _scrollController.position;
+    final bool show = pos.pixels < pos.maxScrollExtent - 160;
+    if (show != _showScrollToBottom && mounted) {
+      setState(() => _showScrollToBottom = show);
+    }
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scrollController.hasClients) return;
@@ -783,6 +795,19 @@ class _ChatPageState extends State<ChatPage> {
     }
     return Scaffold(
       backgroundColor: AppTokens.bgMain,
+      floatingActionButton: _showScrollToBottom && _messages.isNotEmpty
+          ? FloatingActionButton.small(
+              key: const ValueKey<String>('chat-scroll-to-bottom'),
+              tooltip: AppLocalizations.of(context)!.chatScrollToBottomTooltip,
+              backgroundColor: AppTokens.accent,
+              foregroundColor: AppTokens.bgMain,
+              onPressed: () {
+                _scrollToBottom();
+                setState(() => _showScrollToBottom = false);
+              },
+              child: const Icon(Icons.keyboard_arrow_down),
+            )
+          : null,
       drawer: _store == null ? null : _buildSessionDrawer(),
       body: SafeArea(
         child: Column(

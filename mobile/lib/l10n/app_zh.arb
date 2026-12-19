@@ -2112,5 +2112,6 @@
   "toolsCatalogDetailTitle": "工具详情",
   "toolsCatalogCopyName": "复制工具名",
   "toolsCatalogNameCopied": "已复制工具名",
-  "agentActionFailedHint": "请确认 rtl_tcp 地址已保存、接收机或桌面端在线后重试。"
+  "agentActionFailedHint": "请确认 rtl_tcp 地址已保存、接收机或桌面端在线后重试。",
+  "chatScrollToBottomTooltip": "回到底部"
 }

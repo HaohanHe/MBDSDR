@@ -1444,5 +1444,6 @@
   "toolsCatalogDetailTitle": "Tool details",
   "toolsCatalogCopyName": "Copy tool name",
   "toolsCatalogNameCopied": "Tool name copied",
-  "agentActionFailedHint": "Check that the rtl_tcp address is saved and the receiver or desktop is online, then try again."
+  "agentActionFailedHint": "Check that the rtl_tcp address is saved and the receiver or desktop is online, then try again.",
+  "chatScrollToBottomTooltip": "Jump to bottom"
 }

@@ -5910,6 +5910,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/station_sync.py` | 冲刺线/6fc90c2d（站址镜像备份/写入失败改中文原因+路径+下一步（不再附异常类名原文）） | 2026-12-19 12:31 | 本笔 |
 | `desktop/ai_panel.py` | 冲刺线/6fc90c2d（端点体检兜底失败改固定中文+下一步（不再附异常类名原文）） | 2026-12-19 12:33 | 本笔 |
 | `desktop/main_window.py` | 冲刺线/6fc90c2d（回放/发射预偏/安全网关/授权/恢复接收/构造后端/回放处理失败状态栏文案去异常原文改人话+下一步（行数保持 18958）） | 2026-12-19 12:36 | 本笔 |
+| `mobile/lib/pages/chat_page.dart` | 冲刺线/6fc90c2d（聊天长会话滚动后显示「回到底部」小 FAB，点击平滑滚到底并隐藏（滚动监听阈值 160px）） | 2026-12-19 12:41 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 chatScrollToBottomTooltip 键（ARB 829→830）） | 2026-12-19 12:41 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（同步 1 键英文） | 2026-12-19 12:41 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（同步 1 键日文） | 2026-12-19 12:41 | 本笔 |
+| `mobile/test/chat_scroll_to_bottom_test.dart` | 冲刺线/6fc90c2d（新增长会话回到底部用例（含 chat_page_test 21 passed）） | 2026-12-19 12:41 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

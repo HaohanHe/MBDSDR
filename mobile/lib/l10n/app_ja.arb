@@ -1444,5 +1444,6 @@
   "toolsCatalogDetailTitle": "ツール詳細",
   "toolsCatalogCopyName": "ツール名をコピー",
   "toolsCatalogNameCopied": "ツール名をコピーしました",
-  "agentActionFailedHint": "rtl_tcp のアドレスが保存されていること、受信機またはデスクトップがオンラインであることを確認して再試行してください。"
+  "agentActionFailedHint": "rtl_tcp のアドレスが保存されていること、受信機またはデスクトップがオンラインであることを確認して再試行してください。",
+  "chatScrollToBottomTooltip": "一番下へ"
 }
