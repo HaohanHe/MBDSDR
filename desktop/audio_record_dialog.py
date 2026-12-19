@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import QThread, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
     QLineEdit, QPushButton, QVBoxLayout,
@@ -61,6 +62,10 @@ class AudioRecordDialog(QDialog):
         self._worker: _RecordThread | None = None
         self._stop_event: threading.Event | None = None
         self._last_result: dict | None = None
+        self._started_mono = 0.0
+        self._tick = QTimer(self)
+        self._tick.setInterval(200)
+        self._tick.timeout.connect(self._on_tick)
         self.setWindowTitle("声卡输入录音")
         self.setMinimumWidth(480)
         self._build_ui()
@@ -193,12 +198,21 @@ class AudioRecordDialog(QDialog):
         }
         self.record_btn.setEnabled(False)
         self.stop_btn.setEnabled(True)
-        self._set_status("正在录音…（可点「停止」提前结束）")
+        self._started_mono = time.monotonic()
+        self._tick.start()
+        self._set_status("正在录音… 已录 0.0 秒（可点「停止」提前结束）")
         worker = _RecordThread(self._record_fn, kwargs, self)
         worker.finished_result.connect(self._on_result)
         worker.finished.connect(self._on_worker_finished)
         self._worker = worker
         worker.start()
+
+    def _on_tick(self) -> None:
+        if self._worker is None or not self._worker.isRunning():
+            self._tick.stop()
+            return
+        elapsed = max(0.0, time.monotonic() - self._started_mono)
+        self._set_status(f"正在录音… 已录 {elapsed:.1f} 秒（可点「停止」提前结束）")
 
     def _on_stop(self) -> None:
         if self._stop_event is not None:
@@ -218,6 +232,7 @@ class AudioRecordDialog(QDialog):
                 error=True)
 
     def _on_worker_finished(self) -> None:
+        self._tick.stop()
         worker = self._worker
         self._worker = None
         if worker is not None:
@@ -227,6 +242,7 @@ class AudioRecordDialog(QDialog):
 
     # ------------------------------------------------------------ lifecycle
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
+        self._tick.stop()
         if self._stop_event is not None:
             self._stop_event.set()
         worker = self._worker

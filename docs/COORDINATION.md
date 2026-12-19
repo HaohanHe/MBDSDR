@@ -5915,6 +5915,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（同步 1 键英文） | 2026-12-19 12:41 | 本笔 |
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（同步 1 键日文） | 2026-12-19 12:41 | 本笔 |
 | `mobile/test/chat_scroll_to_bottom_test.dart` | 冲刺线/6fc90c2d（新增长会话回到底部用例（含 chat_page_test 21 passed）） | 2026-12-19 12:41 | 本笔 |
+| `desktop/audio_record_dialog.py` | 冲刺线/6fc90c2d（记录中每 200ms 更新状态为「正在录音… 已录 X.X 秒」，结束/关闭停表） | 2026-12-19 20:12 | 本笔 |
+| `tests/test_audio_record_dialog.py` | 冲刺线/6fc90c2d（新增计时状态测试（5 passed）） | 2026-12-19 20:12 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

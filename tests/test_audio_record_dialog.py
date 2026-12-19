@@ -86,6 +86,27 @@ def test_record_success_updates_status_and_result():
     dlg.close()
 
 
+def test_recording_status_shows_elapsed_timer():
+    import threading
+
+    gate = threading.Event()
+
+    def slow_record(**kwargs):
+        gate.wait(timeout=2.0)
+        return {"ok": True, "path": "/tmp/slow.wav", "frames": 1,
+                "sample_rate": 48000, "duration_s": 0.1, "error": ""}
+
+    dlg = AudioRecordDialog(devices_fn=_devices, record_fn=slow_record)
+    dlg.record_btn.click()
+    time.sleep(0.25)
+    app.processEvents()
+    text = dlg.status_label.text()
+    assert "正在录音" in text and "已录" in text, text
+    gate.set()
+    _wait_done(dlg)
+    dlg.close()
+
+
 def test_record_failure_and_exception_are_humanized():
     dlg = AudioRecordDialog(
         devices_fn=_devices,
