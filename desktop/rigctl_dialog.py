@@ -107,6 +107,10 @@ class RigCtlDialog(QDialog):
         self.set_mode_btn.setToolTip("连接后可用：经 rigctld 写模式并检查 RPRT")
         self.set_mode_btn.clicked.connect(self._on_set_mode)
         mode_row.addWidget(self.set_mode_btn)
+        self.read_ptt_btn = QPushButton("读取 PTT", self)
+        self.read_ptt_btn.setToolTip("连接后可用：读取电台当前发射状态并同步按钮")
+        self.read_ptt_btn.clicked.connect(self._on_read_ptt)
+        mode_row.addWidget(self.read_ptt_btn)
         self.ptt_btn = QPushButton("发射（PTT 开）", self)
         self.ptt_btn.setToolTip("连接后可用：切 PTT；断开或关窗会尝试释放")
         self.ptt_btn.clicked.connect(self._on_toggle_ptt)
@@ -125,8 +129,8 @@ class RigCtlDialog(QDialog):
     def _apply_connected_ui(self, connected: bool) -> None:
         self.connect_btn.setText("断开" if connected else "连接")
         for w in (self.read_freq_btn, self.set_freq_btn, self.read_mode_btn,
-                  self.set_mode_btn, self.ptt_btn, self.freq_spin,
-                  self.mode_combo):
+                  self.set_mode_btn, self.read_ptt_btn, self.ptt_btn,
+                  self.freq_spin, self.mode_combo):
             w.setEnabled(connected)
         for w in (self.host_edit, self.port_spin):
             w.setEnabled(not connected)
@@ -241,6 +245,19 @@ class RigCtlDialog(QDialog):
             self._set_status("设置模式失败：" + self._err_text(exc), error=True)
             return
         self._set_status(f"已请求模式 {mode}")
+
+    def _on_read_ptt(self) -> None:
+        if not self._need_client():
+            return
+        try:
+            on = bool(self._client.get_ptt())
+        except Exception as exc:  # noqa: BLE001
+            self._set_status("读取 PTT 失败：" + self._err_text(exc), error=True)
+            return
+        self._set_ptt_button(on)
+        self._set_status(
+            "当前 PTT：发射（TX）——测试后请立即松开" if on else "当前 PTT：接收（RX）",
+            error=on)
 
     def _on_toggle_ptt(self) -> None:
         if not self._need_client():

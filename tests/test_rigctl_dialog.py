@@ -34,6 +34,8 @@ class FakeClient:
         self.mode = "CW"
         self.passband = 500
         self.mode_error = None
+        self.ptt_state = False
+        self.ptt_read_error = None
         self.set_freq_error = None
         self.set_mode_error = None
         self.ptt_error = None
@@ -68,6 +70,12 @@ class FakeClient:
         if self.set_mode_error:
             raise self.set_mode_error
 
+    def get_ptt(self):
+        self.calls.append(("get_ptt",))
+        if self.ptt_read_error:
+            raise self.ptt_read_error
+        return self.ptt_state
+
     def set_ptt(self, on):
         self.calls.append(("set_ptt", on))
         if self.ptt_error:
@@ -91,6 +99,7 @@ def test_initial_state_disables_controls_with_reason_tooltips():
     assert not dlg.set_freq_btn.isEnabled()
     assert not dlg.read_mode_btn.isEnabled()
     assert not dlg.set_mode_btn.isEnabled()
+    assert not dlg.read_ptt_btn.isEnabled()
     assert not dlg.ptt_btn.isEnabled()
     assert dlg.read_freq_btn.toolTip()
     dlg.close()
@@ -142,6 +151,14 @@ def test_connect_and_operations():
     dlg.set_mode_btn.click()
     assert ("set_mode", "CW", 0) in c.calls
     assert "已请求模式 CW" in dlg.status_label.text()
+
+    c.ptt_state = True
+    dlg.read_ptt_btn.click()
+    assert ("get_ptt",) in c.calls
+    assert dlg.ptt_btn.text().startswith("停止发射")
+    assert "当前 PTT：发射" in dlg.status_label.text()
+    dlg.ptt_btn.click()  # 从读取到的发射态切回接收
+    assert ("set_ptt", False) in c.calls
 
     dlg.ptt_btn.click()
     assert ("set_ptt", True) in c.calls

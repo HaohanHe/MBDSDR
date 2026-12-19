@@ -5924,6 +5924,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_audio_record_dialog.py` | 冲刺线/6fc90c2d（计时用例补录音中禁用/结束恢复断言（5 passed）） | 2026-12-19 20:28 | 本笔 |
 | `mobile/lib/pages/chat_page.dart` | 冲刺线/6fc90c2d（打开有历史的会话首帧后自动滚到底部（回到底部按钮初始隐藏）） | 2026-12-19 20:30 | 本笔 |
 | `mobile/test/chat_scroll_to_bottom_test.dart` | 冲刺线/6fc90c2d（适配从底部开始的手势方向（21 passed）） | 2026-12-19 20:30 | 本笔 |
+| `desktop/rigctl_dialog.py` | 冲刺线/6fc90c2d（新增「读取 PTT」按钮：读取当前发射状态同步按钮并提示（发射态标红）） | 2026-12-19 20:34 | 本笔 |
+| `tests/test_rigctl_dialog.py` | 冲刺线/6fc90c2d（FakeClient.get_ptt + 读取 PTT 断言（含 UI 守卫 10 passed）） | 2026-12-19 20:34 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
