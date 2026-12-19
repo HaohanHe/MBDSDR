@@ -62,6 +62,16 @@ def test_satellite_decode_failure_has_next_step():
     p.close()
 
 
+def test_settings_start_failure_permission_is_chinese():
+    import errno
+    from settings_panel import ServiceSettingsPanel
+
+    text = ServiceSettingsPanel._start_failure_text(
+        "Web 服务", OSError(errno.EACCES, "Permission denied"), 8080)
+    assert "Permission denied" not in text, text
+    assert "无权限绑定该端口" in text and "8080" in text, text
+
+
 def test_weather_decode_error_dialog_has_next_step(monkeypatch):
     from desktop import weather_panel as wp
 
