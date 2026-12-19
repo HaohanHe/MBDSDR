@@ -11526,7 +11526,7 @@ class MainWindow(QMainWindow):
         pipe.record_failed.connect(
             lambda reason, source=pipe: self._on_pipeline_record_failed(
                 source, reason))
-        pipe.start()
+        pipe.demod_failed.connect(lambda reason, source=pipe: self._on_pipeline_demod_failed(source, reason)); pipe.squelch_state.connect(lambda label, source=pipe: self._on_pipeline_squelch_state(source, label)); pipe.start()
         self._pipeline = pipe
         # 首帧到来前给设备一段宽限，之后再按数据新鲜度判掉线（S8）
         self._health_grace_until = time.monotonic() + HEALTH_GRACE_S
@@ -18967,6 +18967,51 @@ class MainWindow(QMainWindow):
             return bool(is_enabled())
         except Exception:  # noqa: BLE001 - 菜单构建不许因启动项查询失败而崩
             return False
+
+    def _on_pipeline_demod_failed(self, pipeline, reason: str) -> None:
+        """单帧解调/写卡失败（worker 已限流）：状态栏给人话 + 下一步，不甩异常类名。"""
+        if pipeline is not self._pipeline:
+            return
+        now = time.monotonic()
+        last = getattr(self, "_last_demod_failed_notice_at", 0.0)
+        if now - last < 3.0:
+            return
+        self._last_demod_failed_notice_at = now
+        raw = str(reason or "").strip()
+        head = raw.split("：", 1)[0].strip() if raw else ""
+        if not head:
+            head = "解调出现异常（音频可能断续）"
+        logger.warning("解调单帧失败（状态栏已提示）：%s", raw)
+        try:
+            self.statusBar().showMessage(
+                f"{head}；下一步：检查声卡是否被占用/USB 是否松动，或降低增益、重选解调模式后重试。",
+                MSG_IMPORTANT)
+        except RuntimeError:
+            pass
+
+    def _on_pipeline_squelch_state(self, pipeline, label: str) -> None:
+        """静噪基线标定状态：失败必须可见；从失败恢复时也给一句确认。"""
+        if pipeline is not self._pipeline:
+            return
+        text = str(label or "").strip()
+        if not text:
+            return
+        failed = "失败" in text
+        if failed:
+            self._squelch_fail_shown = True
+            try:
+                self.statusBar().showMessage(
+                    f"{text}；下一步：先确认接收机有信号/声卡未静音，再切换模式或手动重标静噪基线。",
+                    MSG_IMPORTANT)
+            except RuntimeError:
+                pass
+            return
+        if getattr(self, "_squelch_fail_shown", False) and "已标定" in text:
+            self._squelch_fail_shown = False
+            try:
+                self.statusBar().showMessage(f"静噪基线已恢复：{text}", MSG_NORMAL)
+            except RuntimeError:
+                pass
 
     def _on_toggle_autostart(self, checked: bool) -> None:
         """菜单勾选/取消「开机自动启动」；失败则把勾选回退并给出下一步。"""
