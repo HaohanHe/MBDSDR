@@ -130,7 +130,7 @@ class _HomeShellState extends State<HomeShell>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _maybeRead<RadioController>()?.retryReconnectNow();
+      _maybeRead<RadioController>()?.retryReconnectNow(); _maybeRead<DeviceGatewayStatusController>()?.refresh();
       _connectSavedReceiverIfDisconnected();
     }
   }

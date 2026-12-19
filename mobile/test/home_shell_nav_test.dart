@@ -477,6 +477,51 @@ void main() {
     expect(statusRequests, 1);
   });
 
+  testWidgets('回前台立即刷新桌面网关状态，不等 3 秒轮询', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final radio = RadioController();
+    int statusRequests = 0;
+    final statusController = DeviceGatewayStatusController(
+      settings: settings,
+      clock: () => DateTime.utc(2026, 11, 26, 7),
+      clientBuilder: (String host, int port) => DeviceGatewayClient(
+        host: host,
+        port: port,
+        transport:
+            (
+              Uri url,
+              String method,
+              Map<String, String> headers,
+              String? body,
+            ) async {
+              statusRequests += 1;
+              return GatewayHttpResponse(200, _statusPayload(fix: true));
+            },
+      ),
+    );
+    addTearDown(statusController.dispose);
+
+    await tester.pumpWidget(
+      _wrap(settings, radio, statusController: statusController),
+    );
+    await tester.pump();
+    expect(statusRequests, 0);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(statusRequests, 1, reason: '回前台应立即补拉一次，不等 3s 轮询周期');
+  });
+
   testWidgets('桌面状态快照超过 TTL 自动陈旧，刷新成功恢复', (tester) async {
     final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await settings.load();
