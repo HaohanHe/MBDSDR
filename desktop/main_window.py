@@ -5745,7 +5745,7 @@ class MainWindow(QMainWindow):
             except Exception as exc:
                 if replay_loaded:
                     self._apply_listen_state("idle")
-                    self.statusBar().showMessage(f"回放音频启动失败：{exc}", MSG_IMPORTANT)
+                    self.statusBar().showMessage("回放音频启动失败：请检查输出设备是否可用后重试（详情见日志）", MSG_IMPORTANT)
                     return
         self._listen_state = state
         self._set_listen_combo(state)
@@ -6811,8 +6811,8 @@ class MainWindow(QMainWindow):
             logger.warning("发射预偏裁决失败: %s", e)
             self._set_tx_button_checked(False)
             self.tx_readout.setText("发射: " + format_tx_doppler(
-                None, failed_reason=f"预偏裁决失败：{e}"))
-            self.statusBar().showMessage(f"未发射（预偏裁决失败：{e}）", MSG_IMPORTANT)
+                None, failed_reason="预偏裁决失败，请检查目标与时间后重试"))
+            self.statusBar().showMessage("未发射（预偏裁决失败，请检查目标与时间后重试）", MSG_IMPORTANT)
             return
         self.tx_readout.setText("发射: " + format_tx_doppler(note))
         args = {"nominal_hz": round(nominal_hz, 3),
@@ -6841,7 +6841,7 @@ class MainWindow(QMainWindow):
         except Exception as e:  # noqa: BLE001
             logger.warning("发射安全网关不可用: %s", e)
             self._set_tx_button_checked(False)
-            self.statusBar().showMessage(f"未发射（安全网关不可用：{e}）", MSG_IMPORTANT)
+            self.statusBar().showMessage("未发射（发射安全网关不可用，请检查授权与网关后重试）", MSG_IMPORTANT)
             return
         # desktop 后端的能力源是 SDRDevice；hal 后端才用 hal 版推导
         caps = (capabilities_from_device(getattr(backend, "device", None))
@@ -6861,7 +6861,7 @@ class MainWindow(QMainWindow):
         except Exception as e:  # noqa: BLE001
             logger.warning("签发发射 token 失败: %s", e)
             self._set_tx_button_checked(False)
-            self.statusBar().showMessage(f"未发射（签发授权失败：{e}）", MSG_IMPORTANT)
+            self.statusBar().showMessage("未发射（签发授权失败，请稍后重试）", MSG_IMPORTANT)
             return
         session = TxSession(backend)
         self._tx_session = session
@@ -6916,7 +6916,7 @@ class MainWindow(QMainWindow):
                 self._start_iq_streams()
         except Exception as e:  # noqa: BLE001
             logger.warning("发射结束后恢复接收失败: %s", e)
-            self.statusBar().showMessage(f"恢复接收失败：{e}", MSG_IMPORTANT)
+            self.statusBar().showMessage("恢复接收失败：请重新点「连接」或检查设备是否被占用后重试", MSG_IMPORTANT)
         state = str(info.get("state") or "")
         reason = str(info.get("reason") or "")
         if state == "cancelled":
@@ -14029,7 +14029,7 @@ class MainWindow(QMainWindow):
             from mbdsdr_ai.sdr_backend import build_backend_for_device
             backend = build_backend_for_device(dev)
         except Exception as e:  # noqa: BLE001
-            self.statusBar().showMessage(f"构造后端失败: {e}", MSG_NORMAL)
+            self.statusBar().showMessage("构造后端失败：请确认设备驱动/依赖完整后重试（详情见日志）", MSG_NORMAL)
             return
         if backend is None:
             self.statusBar().showMessage("无法构造该设备后端", MSG_NORMAL)
@@ -16284,7 +16284,7 @@ class MainWindow(QMainWindow):
                     self._demod_and_play(seg, sr)
                 except Exception as exc:
                     self._stop_replay()
-                    self.statusBar().showMessage(f"回放处理失败：{exc}", MSG_IMPORTANT)
+                    self.statusBar().showMessage("回放处理失败：请检查录音文件完整性后重试（详情见日志）", MSG_IMPORTANT)
                     return
                 self._replay_pos += int(seg.size)
         # 消费到边界后也应用事件，包括文件最后一个样本之后的停止事件。
