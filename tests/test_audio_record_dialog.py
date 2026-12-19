@@ -22,6 +22,14 @@ app = QApplication.instance() or QApplication(sys.argv)
 from desktop.audio_record_dialog import AudioRecordDialog, open_audio_record_dialog  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _reset_audio_choices():
+    from desktop import audio_record_dialog as ard
+    ard._LAST_AUDIO.update(device=-1, rate="48000", seconds=5.0, channels=1, path="")
+    yield
+    ard._LAST_AUDIO.update(device=-1, rate="48000", seconds=5.0, channels=1, path="")
+
+
 def _wait_done(dlg: AudioRecordDialog, timeout: float = 3.0) -> None:
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -136,6 +144,23 @@ def test_record_failure_and_exception_are_humanized():
     assert "录音失败" in text and "下一步" in text
     assert "portaudio exploded" not in text
     dlg.close()
+
+
+def test_choices_remembered_between_dialogs():
+    dlg = AudioRecordDialog(devices_fn=_devices)
+    dlg.device_combo.setCurrentIndex(2)  # USB PnP Sound Device #5
+    dlg.rate_combo.setCurrentText("44100")
+    dlg.seconds_spin.setValue(12.5)
+    dlg.channels_combo.setCurrentIndex(1)  # 双声道
+    dlg.path_edit.setText("/tmp/fixed.wav")
+    dlg.close()
+    dlg2 = AudioRecordDialog(devices_fn=_devices)
+    assert dlg2.device_combo.currentData() == 5
+    assert dlg2.rate_combo.currentText() == "44100"
+    assert dlg2.seconds_spin.value() == 12.5
+    assert dlg2.channels_combo.currentData() == 2
+    assert dlg2.path_edit.text() == "/tmp/fixed.wav"
+    dlg2.close()
 
 
 def test_open_helper_attaches_to_parent():

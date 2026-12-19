@@ -24,6 +24,10 @@ __all__ = ["AudioRecordDialog", "open_audio_record_dialog"]
 
 _SAMPLE_RATES = ("48000", "44100", "96000", "192000")
 
+#: 本次运行内记住上次使用的设备/采样率/时长/声道/路径，重开对话框回填。
+_LAST_AUDIO = {"device": -1, "rate": "48000", "seconds": 5.0,
+               "channels": 1, "path": ""}
+
 
 class _RecordThread(QThread):
     """后台录音线程：调用注入的 record_fn(**kwargs)，结果经信号回 GUI。"""
@@ -70,6 +74,7 @@ class AudioRecordDialog(QDialog):
         self.setMinimumWidth(480)
         self._build_ui()
         self._refresh_devices(initial=True)
+        self._restore_last_choices()
 
     # ------------------------------------------------------------------ UI
     def _build_ui(self) -> None:
@@ -138,6 +143,25 @@ class AudioRecordDialog(QDialog):
         root.addWidget(self.status_label)
 
     # ------------------------------------------------------------- helpers
+    def _restore_last_choices(self) -> None:
+        idx = self.device_combo.findData(int(_LAST_AUDIO["device"]))
+        if idx >= 0:
+            self.device_combo.setCurrentIndex(idx)
+        self.rate_combo.setCurrentText(_LAST_AUDIO["rate"])
+        self.seconds_spin.setValue(float(_LAST_AUDIO["seconds"]))
+        cidx = self.channels_combo.findData(int(_LAST_AUDIO["channels"]))
+        if cidx >= 0:
+            self.channels_combo.setCurrentIndex(cidx)
+        self.path_edit.setText(_LAST_AUDIO["path"])
+
+    def _remember_choices(self) -> None:
+        data = self.device_combo.currentData()
+        _LAST_AUDIO["device"] = int(data if data is not None else -1)
+        _LAST_AUDIO["rate"] = self.rate_combo.currentText()
+        _LAST_AUDIO["seconds"] = float(self.seconds_spin.value())
+        _LAST_AUDIO["channels"] = int(self.channels_combo.currentData() or 1)
+        _LAST_AUDIO["path"] = self.path_edit.text().strip()
+
     def _set_status(self, text: str, *, error: bool = False) -> None:
         self.status_label.setText(text)
         self.status_label.setStyleSheet("color: #d9534f;" if error else "")
@@ -196,6 +220,7 @@ class AudioRecordDialog(QDialog):
             "out_path": self.path_edit.text().strip() or None,
             "stop_event": self._stop_event,
         }
+        self._remember_choices()
         self._set_recording_ui(True)
         self._started_mono = time.monotonic()
         self._tick.start()
@@ -247,6 +272,7 @@ class AudioRecordDialog(QDialog):
 
     # ------------------------------------------------------------ lifecycle
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
+        self._remember_choices()
         self._tick.stop()
         if self._stop_event is not None:
             self._stop_event.set()
