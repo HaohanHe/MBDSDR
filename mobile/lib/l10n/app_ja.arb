@@ -54,6 +54,7 @@
   "statusConnected": "rtl_tcp 接続済み",
   "statusConnecting": "接続中…",
   "statusReconnecting": "接続が切れました。自動再接続中",
+  "statusConnectRetrying": "接続に失敗しました。自動再接続中",
   "statusDisconnected": "rtl_tcp 未接続",
   "statusConnectFailed": "接続に失敗しました",
   "radioReconnectReasonConnectFailed": "接続に失敗しました",

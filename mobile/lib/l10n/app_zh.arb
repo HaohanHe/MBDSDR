@@ -120,6 +120,7 @@
   "statusConnected": "rtl_tcp 已连接",
   "statusConnecting": "连接中…",
   "statusReconnecting": "连接中断，自动重连中",
+  "statusConnectRetrying": "连接失败，自动重试中",
   "statusDisconnected": "rtl_tcp 未连接",
   "statusConnectFailed": "连接失败",
   "radioReconnectReasonConnectFailed": "连接失败",

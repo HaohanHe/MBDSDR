@@ -54,6 +54,7 @@
   "statusConnected": "rtl_tcp connected",
   "statusConnecting": "Connecting…",
   "statusReconnecting": "Connection lost, reconnecting automatically",
+  "statusConnectRetrying": "Connection failed, retrying automatically",
   "statusDisconnected": "rtl_tcp not connected",
   "statusConnectFailed": "Connection failed",
   "radioReconnectReasonConnectFailed": "Connection failed",

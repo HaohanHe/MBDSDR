@@ -35,6 +35,11 @@ class ConnectionStatusLine extends StatelessWidget {
     final hasLiveAudioError =
         radio.status == ConnectionStatus.connected &&
         liveAudioErrorMessage != null;
+    final bool connectFailureRetry =
+        radio.status == ConnectionStatus.reconnecting &&
+        radio is ReconnectStatusSource &&
+        (radio as ReconnectStatusSource).reconnectCause ==
+            ReconnectCause.connectFailed;
     // Audio output health is not transport health. Always derive the primary line from
     // transport; a connected stream may add a separate warning without replacing it.
     final (String text, Color dotColor) = switch (radio.status) {
@@ -47,7 +52,9 @@ class ConnectionStatusLine extends StatelessWidget {
         AppTokens.textSecondary,
       ),
       ConnectionStatus.reconnecting => (
-        l10n.statusReconnecting,
+        connectFailureRetry
+            ? l10n.statusConnectRetrying
+            : l10n.statusReconnecting,
         AppTokens.textSecondary,
       ),
       ConnectionStatus.error => (

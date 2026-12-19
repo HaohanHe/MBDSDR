@@ -126,6 +126,25 @@ void main() {
     expect(tooltip.message, contains('4s 后第 3 次自动重连'));
   });
 
+  testWidgets('首次连接失败进入重试：状态行写连接失败自动重试中而非连接中断', (
+    tester,
+  ) async {
+    final radio = _ConnectFailRetryRadio();
+    await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
+    expect(find.text('连接失败，自动重试中'), findsOneWidget);
+    expect(find.text('连接中断，自动重连中'), findsNothing);
+    final tip = tester.widget<Tooltip>(
+      find
+          .descendant(
+            of: find.byType(ConnectionStatusLine),
+            matching: find.byType(Tooltip),
+          )
+          .first,
+    );
+    expect(tip.message, contains('1s 后第 1 次自动重连'));
+    expect(tip.message, contains('连接失败'));
+  });
+
   testWidgets('失败无 message 时回退通用「连接失败」', (tester) async {
     final radio = FakeRadioApi(status: ConnectionStatus.error);
     await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
@@ -239,4 +258,20 @@ void main() {
     await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
     expect(find.text('连接中…'), findsOneWidget);
   });
+}
+
+class _ConnectFailRetryRadio extends FakeRadioApi
+    implements ReconnectStatusSource {
+  _ConnectFailRetryRadio()
+      : super(
+          status: ConnectionStatus.reconnecting,
+          errorMessage: '连接失败: raw；1s 后第 1 次自动重连',
+        );
+
+  @override
+  ReconnectCause? get reconnectCause => ReconnectCause.connectFailed;
+  @override
+  int get reconnectAttempt => 1;
+  @override
+  int get reconnectDelaySeconds => 1;
 }

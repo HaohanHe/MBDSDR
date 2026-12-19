@@ -6042,6 +6042,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/location_panel.py` | 冲刺线/6fc90c2d（地点检索失败文案经 clean_exc 整形，不直出异常类名；钉扎测试同步） | 2026-12-19 23:25 | 本笔 |
 | `tests/test_location_panel.py` | 冲刺线/6fc90c2d（地点检索失败文案经 clean_exc 整形，不直出异常类名；钉扎测试同步） | 2026-12-19 23:25 | 本笔 |
 | `tests/test_desktop_clean_error_copy.py` | 冲刺线/6fc90c2d（地点检索失败文案经 clean_exc 整形，不直出异常类名；钉扎测试同步） | 2026-12-19 23:25 | 本笔 |
+| `mobile/lib/widgets/connection_status_line.dart` | 冲刺线/6fc90c2d（状态行首次连接失败重试显示「连接失败，自动重试中」三语） | 2026-12-19 23:29 | 本笔 |
+| `mobile/test/connection_status_line_test.dart` | 冲刺线/6fc90c2d（状态行首次连接失败重试显示「连接失败，自动重试中」三语） | 2026-12-19 23:29 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（状态行首次连接失败重试显示「连接失败，自动重试中」三语） | 2026-12-19 23:29 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（状态行首次连接失败重试显示「连接失败，自动重试中」三语） | 2026-12-19 23:29 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（状态行首次连接失败重试显示「连接失败，自动重试中」三语） | 2026-12-19 23:29 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
