@@ -534,6 +534,10 @@ class SerialGNSSReader:
         # GSA 的定位维度（1/2/3）有自己的一份观测时刻：GSA 停止更新后
         # 维度必须跟着失鲜，不能拿十秒前的「3D」给当前的 2D 解背书。
         self._gsa_time: Optional[float] = None
+        # GSV/GSA 按 talker 各自记墙钟：GGA/RMC 等其他语句继续到达时，
+        # 停发的某星座星图/用星标记也必须跟着过期，不能被别的语句续命。
+        self._gsv_times: Dict[str, float] = {}
+        self._gsa_times: Dict[str, float] = {}
         self._rmc_time: Optional[float] = None
         self._motion_time: Optional[float] = None
         self._rmc_utc_time: Optional[float] = None
@@ -861,6 +865,8 @@ class SerialGNSSReader:
             self._fix = self._empty_fix()
             self._gga_time = None
             self._gsa_time = None
+            self._gsv_times.clear()
+            self._gsa_times.clear()
             self._rmc_time = None
             self._motion_time = None
             self._rmc_utc_time = None
@@ -1138,6 +1144,7 @@ class SerialGNSSReader:
                 talker = rec.get("talker")
                 if talker:
                     self._latest_gsv[talker] = dict(rec)
+                    self._gsv_times[talker] = now
             elif s == "GSA":
                 # 按 talker 分别存储：GP GSA 是 GPS 用星，BD GSA 是北斗用星……
                 # 不同星座的 GSA 互不覆盖，get_gsa() 再合并 used PRN。
@@ -1145,9 +1152,10 @@ class SerialGNSSReader:
                 if talker:
                     self._latest_gsa[talker] = dict(rec)
                     self._gsa_time = now
+                    self._gsa_times[talker] = now
                     # 维度取「最能代表当前定位」的一档（3D>2D>无），与
                     # get_gsa() 顶层 fix_type 同一份实现，不另写一条比较链。
-                    best = self._best_fix_type_locked()
+                    best = self._best_fix_type_locked(now)
                     f["fix_type"] = best or None
             elif s == "TXT":
                 # 天线状态以**最新一条**带状态词的 GPTXT 为准：
@@ -1157,14 +1165,18 @@ class SerialGNSSReader:
                     f["antenna"] = antenna
                     f["antenna_text"] = rec.get("antenna_text")
 
-    def _best_fix_type_locked(self) -> int:
-        """GSA 维度取最高精度：3D(3) > 2D(2) > 无(1/0)；没有 GSA 返回 0。
+    def _best_fix_type_locked(self, now: Optional[float] = None) -> int:
+        """GSA 维度取最高精度：3D(3) > 2D(2) > 无(1/0)；没有新鲜 GSA 返回 0。
 
-        调用方必须已持有 ``self._lock``。``get_gsa()`` 的顶层 ``fix_type``
-        与 fix 快照里的 ``fix_type`` 都走这一份比较，避免两处各写一套优先级。
+        调用方必须已持有 ``self._lock``。只统计按 talker 仍新鲜的 GSA：
+        某星座停发 GSA 后，它的旧维度不得给当前定位背书。
         """
+        if now is None:
+            now = time.time()
         best = 0
-        for rec in self._latest_gsa.values():
+        for talker, rec in self._latest_gsa.items():
+            if not self._fresh(self._gsa_times.get(talker), now):
+                continue
             ft = rec.get("fix_type", 0) or 0
             if ft > best:
                 best = ft
@@ -1195,6 +1207,10 @@ class SerialGNSSReader:
             if not self._fresh(self._gsa_time, now):
                 # GSA 停更 → 维度未知（None），不沿用上一次的 2D/3D 结论。
                 fix["fix_type"] = None
+            else:
+                # 某个星座的 GSA 停发时，不能拿它的旧维度代表当前定位。
+                best = self._best_fix_type_locked(now)
+                fix["fix_type"] = best or None
             if not gga_fresh:
                 fix["altitude_m"] = None
                 fix["satellites"] = None
@@ -1225,9 +1241,11 @@ class SerialGNSSReader:
             return fix
 
     def _gsv_stale(self) -> bool:
-        """天空图数据新鲜度：仅当“读线程在跑但连续 >10s 无新 NMEA”才视为过期。
+        """天空图整体新鲜度：读线程在跑但连续 >10s 无任何合法 NMEA 时过期。
 
-        未启动线程时不算 stale（兼容直接 _merge 的单元测试/喂数据场景）。
+        每个 talker 的 GSV/GSA 另有独立墙钟（``_gsv_times`` / ``_gsa_times``），
+        即使 GGA/RMC 持续到达，停发的星座也会单独过期。未启动线程时不算
+        stale（兼容直接 _merge 的单元测试/喂数据场景）。
         """
         return (self._running.is_set() and self._fix["timestamp"] is not None
                 and not self._fresh(self._fix["timestamp"], time.time()))
@@ -1257,7 +1275,9 @@ class SerialGNSSReader:
         with self._lock:
             if self._gsv_stale():
                 return []
-            return [dict(fr) for fr in self._latest_gsv.values()]
+            now = time.time()
+            return [dict(fr) for talker, fr in self._latest_gsv.items()
+                    if self._fresh(self._gsv_times.get(talker), now)]
 
     def get_gsa(self) -> Dict[str, Any]:
         """返回按 talker ID 分组的 GSA 数据，供天空图标记“定位中”卫星。
@@ -1279,9 +1299,16 @@ class SerialGNSSReader:
         with self._lock:
             if self._gsv_stale() or not self._latest_gsa:
                 return {}
+            now = time.time()
+            fresh_gsa = {
+                talker: rec for talker, rec in self._latest_gsa.items()
+                if self._fresh(self._gsa_times.get(talker), now)
+            }
+            if not fresh_gsa:
+                return {}
             out: Dict[str, Any] = {}
             used: List[int] = []
-            for talker, rec in self._latest_gsa.items():
+            for talker, rec in fresh_gsa.items():
                 g = dict(rec)
                 prns = list(rec.get("satellites_used", []) or [])
                 g["prns"] = prns  # 任务约定的字段名别名
@@ -1295,7 +1322,7 @@ class SerialGNSSReader:
                     seen.add(p)
                     merged_used.append(p)
             out["satellites_used"] = merged_used
-            out["fix_type"] = self._best_fix_type_locked()
+            out["fix_type"] = self._best_fix_type_locked(now)
             return out
 
 

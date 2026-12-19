@@ -475,6 +475,42 @@ def test_reader_freshness_gsv_does_not_revive_position_or_utc(gnss_clock):
         reader._running.clear()
 
 
+def test_reader_stale_talker_gsv_and_gsa_expire_while_other_nmea_continues(gnss_clock):
+    """GGA 继续但某星座 GSV/GSA 停发：旧星图与用星标记单独过期，不冒充实时。"""
+    t0 = gnss_clock.now
+    reader = SerialGNSSReader()
+    _merge_body(reader, GGA_BODY)
+    _merge_body(reader, GSV_GL_BODY)
+    _merge_body(reader, GSV_GB_BODY)
+    _merge_body(reader, GSA_BODY)
+    assert {fr["talker"] for fr in reader.get_gsv_frames()} == {"GL", "GB"}
+    assert reader.get_gsa()
+    assert reader.get_fix()["fix_type"] == 3
+
+    # GL 停发、GB 与 GGA 继续：过了 10s 窗口后旧 GL 星图必须消失。
+    gnss_clock.now = t0 + 11.0
+    _merge_body(reader, GGA_BODY)
+    _merge_body(reader, GSV_GB_BODY)
+    assert [fr["talker"] for fr in reader.get_gsv_frames()] == ["GB"]
+    # GSA 没有新语句：旧「3D / used PRN」不得继续给当前定位背书。
+    assert reader.get_gsa() == {}
+    assert reader.get_fix()["fix_type"] is None
+
+    # 新 GSA 到达后恢复。
+    _merge_body(reader, GSA_BODY)
+    gsa = reader.get_gsa()
+    assert gsa.get("fix_type") == 3
+    assert gsa.get("satellites_used")
+
+    # 再过 11s 只有 GGA：旧 GSV/GSA 再次全部过期。
+    gnss_clock.now = t0 + 23.0
+    _merge_body(reader, GGA_BODY)
+    assert reader.get_gsv_frames() == []
+    assert reader.get_gsa() == {}
+    assert reader.get_fix()["fix_type"] is None
+    reader._running.clear()
+
+
 def test_reader_session_close_clears_observations_before_new_gsv(gnss_clock):
     """会话边界后，新 GSV 只证明新会话有真实 NMEA，不能复萌旧观测。"""
     reader = SerialGNSSReader()
