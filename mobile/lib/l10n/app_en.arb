@@ -1434,5 +1434,11 @@
   "aboutTagline": "AI-defined radio · MIT-licensed open source",
   "aboutVersion": "Version {version}",
   "aboutEggTitle": "73! A little easter egg from deep space",
-  "aboutEggBody": "Thanks for riding along and letting MBDSDR be heard:\n\nBI4MIB · BG2MKF · BG2NPH\n\n73! (ham radio for \"best regards\")"
+  "aboutEggBody": "Thanks for riding along and letting MBDSDR be heard:\n\nBI4MIB · BG2MKF · BG2NPH\n\n73! (ham radio for \"best regards\")",
+  "recordingsEditNoteTooltip": "Edit note",
+  "recordingsEditNoteTitle": "Edit recording note",
+  "recordingsEditNoteHint": "e.g. NOAA-19 / satellite name / frequency note",
+  "recordingsNoteSave": "Save",
+  "recordingsNoteSaved": "Note saved",
+  "recordingsNoteSaveFailed": "Failed to save note. Check storage and try again."
 }

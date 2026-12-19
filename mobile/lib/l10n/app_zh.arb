@@ -2102,5 +2102,11 @@
     }
   },
   "aboutEggTitle": "73！来自深空的小彩蛋",
-  "aboutEggBody": "感谢一路同行，让 MBDSDR 被听见：\n\nBI4MIB · BG2MKF · BG2NPH\n\n73！（业余无线电里的「致以最美好的祝愿」）"
+  "aboutEggBody": "感谢一路同行，让 MBDSDR 被听见：\n\nBI4MIB · BG2MKF · BG2NPH\n\n73！（业余无线电里的「致以最美好的祝愿」）",
+  "recordingsEditNoteTooltip": "编辑备注",
+  "recordingsEditNoteTitle": "编辑录音备注",
+  "recordingsEditNoteHint": "例如：NOAA-19 / 卫星名 / 频率说明",
+  "recordingsNoteSave": "保存",
+  "recordingsNoteSaved": "备注已保存",
+  "recordingsNoteSaveFailed": "备注保存失败：请检查存储后重试"
 }

@@ -55,6 +55,39 @@ class RecordingStore {
     return out;
   }
 
+  /// 更新本库 sidecar JSON 中的备注（不改 WAV；身份校验同 delete）。
+  Future<void> updateNote(RecordingMeta m, String note) async {
+    final fileName = m.wavFileName;
+    if (fileName == null ||
+        fileName.isEmpty ||
+        !RegExp(r'^[^/\\]+\.wav$').hasMatch(fileName)) {
+      return; // 无本库配对文件（旧索引项）：只由 SettingsService 更新索引。
+    }
+    final dir = await recordingsDir();
+    final sidecar = File(
+      '${dir.path}/${fileName.substring(0, fileName.length - 4)}.json',
+    );
+    if (!await sidecar.exists()) return;
+    final RecordingMeta? stored;
+    try {
+      stored = RecordingMeta.fromJson(
+        jsonDecode(await sidecar.readAsString()),
+      );
+    } catch (error) {
+      throw FormatException('录音 sidecar 损坏，未改备注：$error');
+    }
+    if (stored == null ||
+        stored.startedAtEpochMs != m.startedAtEpochMs ||
+        stored.frequencyHz != m.frequencyHz ||
+        stored.wavFileName != fileName ||
+        (m.sessionId != null &&
+            stored.sessionId != null &&
+            stored.sessionId != m.sessionId)) {
+      throw StateError('录音 sidecar 与索引身份不一致，未改备注');
+    }
+    await sidecar.writeAsString(jsonEncode(stored.copyWithNote(note.trim())));
+  }
+
   /// 删除索引条目对应的本库 WAV 与 sidecar JSON。
   ///
   /// 文件名必须是库内 basename，防止损坏索引把删除引到目录外。sidecar 存在时

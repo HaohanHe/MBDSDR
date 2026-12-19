@@ -769,6 +769,23 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 更新单条录音备注（按时刻+频率定位；未命中静默返回）。
+  void updateRecordingNote(RecordingMeta meta, String note) {
+    final String trimmed = note.trim();
+    bool changed = false;
+    _recordings = List<RecordingMeta>.of(_recordings).map((r) {
+      if (r.startedAtEpochMs == meta.startedAtEpochMs &&
+          r.frequencyHz == meta.frequencyHz) {
+        changed = true;
+        return r.copyWithNote(trimmed);
+      }
+      return r;
+    }).toList();
+    if (!changed) return;
+    _persistRecordings();
+    notifyListeners();
+  }
+
   /// 删除单条录音元数据（按时刻+频率定位；未命中静默返回）。
   void removeRecording(RecordingMeta meta) {
     final before = _recordings.length;

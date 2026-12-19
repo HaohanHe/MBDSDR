@@ -5860,6 +5860,14 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_about_dialog.py` | 冲刺线/6fc90c2d（新增 3 项关于对话框测试（与主窗口/UI守卫 32 passed）） | 2026-12-19 09:34 | 本笔 |
 | `mbdsdr_ai/orchestrator.py` | 冲刺线/6fc90c2d（execute 新增 cancel_event/cancel_check：取消后剩余任务标 CANCELLED、重试退避可打断、OrchestrationResult 增 cancelled/cancelled_tasks 且取消时 success=False） | 2026-12-19 10:01 | 本笔 |
 | `mbdsdr_ai/tests/test_orchestrator_cancel.py` | 冲刺线/6fc90c2d（新增 4 项取消测试（预取消/中途取消/退避取消/正常仍成功）） | 2026-12-19 10:01 | 本笔 |
+| `mobile/lib/models/recording.dart` | 冲刺线/6fc90c2d（RecordingMeta 新增 copyWithNote） | 2026-12-19 10:35 | 本笔 |
+| `mobile/lib/services/settings_service.dart` | 冲刺线/6fc90c2d（新增 updateRecordingNote（按时刻+频率定位，持久化并通知）） | 2026-12-19 10:35 | 本笔 |
+| `mobile/lib/services/recording_store.dart` | 冲刺线/6fc90c2d（新增 updateNote：校验 sidecar 身份后写回备注（不改 WAV）） | 2026-12-19 10:35 | 本笔 |
+| `mobile/lib/pages/recordings_page.dart` | 冲刺线/6fc90c2d（录音行新增编辑备注按钮与弹窗（_EditNoteDialog），保存同步 store+索引并 toast） | 2026-12-19 10:35 | 本笔 |
+| `mobile/test/recordings_page_test.dart` | 冲刺线/6fc90c2d（新增编辑备注用例（recordings tests 15 passed）） | 2026-12-19 10:35 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 6 个录音备注键（ARB 819→825）） | 2026-12-19 10:35 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（同步 6 键英文） | 2026-12-19 10:35 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（同步 6 键日文） | 2026-12-19 10:35 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

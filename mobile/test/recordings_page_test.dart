@@ -365,4 +365,33 @@ void main() {
     final tile = tester.widget<ListTile>(find.byType(ListTile).first);
     expect(tile.onTap, isNull);
   });
+
+  testWidgets('编辑备注：弹窗预填原备注，保存后列表与索引更新', (tester) async {
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    final meta = RecordingMeta(
+      startedAtEpochMs: DateTime.utc(2024, 6, 1, 10, 30).millisecondsSinceEpoch,
+      frequencyHz: 137100000,
+      mode: 'wfm',
+      note: '旧备注',
+      wavFileName: 'note-edit.wav',
+    );
+    settings.addRecording(meta);
+    await tester.pumpWidget(
+      _wrap(RecordingsPage(radio: _StatusRadio(), settings: settings)),
+    );
+    expect(find.byIcon(Icons.edit_note_outlined), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.edit_note_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('编辑录音备注'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('recordings-note-field')),
+      'NOAA-19',
+    );
+    await tester.tap(find.byKey(const ValueKey<String>('recordings-note-save')));
+    await tester.pumpAndSettle();
+    expect(settings.recordings.single.note, 'NOAA-19');
+    expect(find.textContaining('NOAA-19'), findsWidgets);
+    expect(find.textContaining('旧备注'), findsNothing);
+  });
 }

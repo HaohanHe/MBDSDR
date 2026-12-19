@@ -97,6 +97,24 @@ class RecordingMeta {
   /// 非正常中断原因；仅 [complete] 为 false 时有意义。
   final String? abortedReason;
 
+  /// 只改备注，其余字段原样保留（用于录音列表编辑备注）。
+  RecordingMeta copyWithNote(String newNote) => RecordingMeta(
+        startedAtEpochMs: startedAtEpochMs,
+        frequencyHz: frequencyHz,
+        mode: mode,
+        note: newNote,
+        sessionId: sessionId,
+        sampleRateHz: sampleRateHz,
+        channels: channels,
+        bitsPerSample: bitsPerSample,
+        sampleCount: sampleCount,
+        durationMs: durationMs,
+        wavFileName: wavFileName,
+        deviceSource: deviceSource,
+        complete: complete,
+        abortedReason: abortedReason,
+      );
+
   /// 开始时刻（本地显示用）。
   DateTime get startedAt =>
       DateTime.fromMillisecondsSinceEpoch(startedAtEpochMs, isUtc: true)

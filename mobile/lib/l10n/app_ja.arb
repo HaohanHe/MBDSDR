@@ -1434,5 +1434,11 @@
   "aboutTagline": "AI が定義する無線 · MIT ライセンスのオープンソース",
   "aboutVersion": "バージョン {version}",
   "aboutEggTitle": "73！深宇宙からの小さなイースターエッグ",
-  "aboutEggBody": "いつもありがとうございます。MBDSDR を届けられることに感謝します：\n\nBI4MIB · BG2MKF · BG2NPH\n\n73！（アマチュア無線の「よきに計らえ」）"
+  "aboutEggBody": "いつもありがとうございます。MBDSDR を届けられることに感謝します：\n\nBI4MIB · BG2MKF · BG2NPH\n\n73！（アマチュア無線の「よきに計らえ」）",
+  "recordingsEditNoteTooltip": "メモを編集",
+  "recordingsEditNoteTitle": "録音のメモを編集",
+  "recordingsEditNoteHint": "例：NOAA-19 / 衛星名 / 周波数のメモ",
+  "recordingsNoteSave": "保存",
+  "recordingsNoteSaved": "メモを保存しました",
+  "recordingsNoteSaveFailed": "メモの保存に失敗しました。ストレージを確認して再試行してください。"
 }

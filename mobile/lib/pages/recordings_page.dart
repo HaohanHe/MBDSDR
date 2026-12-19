@@ -123,6 +123,28 @@ class RecordingsPage extends StatelessWidget {
     }
   }
 
+  Future<void> _editNote(BuildContext context, RecordingMeta meta) async {
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
+    final String? result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => _EditNoteDialog(initial: meta.note),
+    );
+    if (result == null || !context.mounted) return;
+    final String note = result.trim();
+    try {
+      final recordingStore = store;
+      if (recordingStore != null) {
+        await recordingStore.updateNote(meta, note);
+      }
+      settings.updateRecordingNote(meta, note);
+      if (!context.mounted) return;
+      _showMessage(context, l10n.recordingsNoteSaved);
+    } catch (error) {
+      if (!context.mounted) return;
+      _showMessage(context, l10n.recordingsNoteSaveFailed, error: true);
+    }
+  }
+
   Future<void> _confirmClear(
     BuildContext context,
     List<RecordingMeta> recordings,
@@ -253,6 +275,7 @@ class RecordingsPage extends StatelessWidget {
                     : _RecordingList(
                         recordings: recordings,
                         onDelete: (m) => _confirmDelete(context, m),
+                        onEditNote: (m) => _editNote(context, m),
                         onPlay: onPlay,
                         onStop: onStop,
                         playing: playing,
@@ -364,6 +387,55 @@ class _AudioRoutingStatus extends StatelessWidget {
   }
 }
 
+class _EditNoteDialog extends StatefulWidget {
+  const _EditNoteDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_EditNoteDialog> createState() => _EditNoteDialogState();
+}
+
+class _EditNoteDialogState extends State<_EditNoteDialog> {
+  late final TextEditingController _ctrl = TextEditingController(
+    text: widget.initial,
+  );
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
+    return AlertDialog(
+      backgroundColor: AppTokens.bgBar,
+      title: Text(l10n.recordingsEditNoteTitle, style: AppTokens.sectionTitle),
+      content: TextField(
+        key: const ValueKey<String>('recordings-note-field'),
+        controller: _ctrl,
+        autofocus: true,
+        maxLength: 80,
+        style: AppTokens.body,
+        decoration: InputDecoration(hintText: l10n.recordingsEditNoteHint),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l10n.chatCancel),
+        ),
+        TextButton(
+          key: const ValueKey<String>('recordings-note-save'),
+          onPressed: () => Navigator.pop(context, _ctrl.text),
+          child: Text(l10n.recordingsNoteSave),
+        ),
+      ],
+    );
+  }
+}
+
 /// 录音列表排序方式；默认 [newest] 保持 settings.recordings 既有顺序（新录制在前）。
 enum _RecordingSort { newest, oldest, frequency }
 
@@ -371,6 +443,7 @@ class _RecordingList extends StatefulWidget {
   const _RecordingList({
     required this.recordings,
     required this.onDelete,
+    this.onEditNote,
     this.onPlay,
     this.onStop,
     this.playing,
@@ -378,6 +451,7 @@ class _RecordingList extends StatefulWidget {
 
   final List<RecordingMeta> recordings;
   final void Function(RecordingMeta meta) onDelete;
+  final void Function(RecordingMeta meta)? onEditNote;
   final void Function(RecordingMeta meta)? onPlay;
   final void Function()? onStop;
   final RecordingMeta? playing;
@@ -654,13 +728,31 @@ class _RecordingListState extends State<_RecordingList> {
             '${r.complete == false && r.abortedReason != null ? ' · ${l10n.recordingsAbortedReason(r.abortedReason!)}' : ''}',
             style: AppTokens.auxiliary,
           ),
-          trailing: IconButton(
-            tooltip: l10n.recordingsDeleteAction,
-            icon: const Icon(
-              Icons.delete_outline,
-              size: AppTokens.iconSizeInlineLg,
-            ),
-            onPressed: () => widget.onDelete(r),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              IconButton(
+                key: ValueKey<String>(
+                  'recordings-edit-note-${r.startedAtEpochMs}',
+                ),
+                tooltip: l10n.recordingsEditNoteTooltip,
+                icon: const Icon(
+                  Icons.edit_note_outlined,
+                  size: AppTokens.iconSizeInlineLg,
+                ),
+                onPressed: widget.onEditNote == null
+                    ? null
+                    : () => widget.onEditNote!(r),
+              ),
+              IconButton(
+                tooltip: l10n.recordingsDeleteAction,
+                icon: const Icon(
+                  Icons.delete_outline,
+                  size: AppTokens.iconSizeInlineLg,
+                ),
+                onPressed: () => widget.onDelete(r),
+              ),
+            ],
           ),
         );
         return FadeSlideIn(
