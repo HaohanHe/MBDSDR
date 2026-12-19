@@ -35,6 +35,7 @@ class RecordingsPage extends StatelessWidget {
     this.onStop,
     this.playing,
     this.playbackError,
+    this.onDismissPlaybackError,
     this.onOpenConnect,
   });
 
@@ -56,6 +57,9 @@ class RecordingsPage extends StatelessWidget {
 
   /// 最近一次回放失败原因；为空时不展示错误，不改变录音列表的空态。
   final String? playbackError;
+
+  /// 关闭回放错误条（外壳清空 playbackError）；为空时不显示关闭按钮。
+  final VoidCallback? onDismissPlaybackError;
 
   void _showMessage(
     BuildContext context,
@@ -262,6 +266,18 @@ class RecordingsPage extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (onDismissPlaybackError != null)
+                        IconButton(
+                          key: const ValueKey<String>(
+                            'recordings-playback-error-dismiss',
+                          ),
+                          tooltip: l10n.spectrumClear,
+                          icon: const Icon(
+                            Icons.close,
+                            size: AppTokens.iconSizeInline,
+                          ),
+                          onPressed: onDismissPlaybackError,
+                        ),
                     ],
                   ),
                 ),

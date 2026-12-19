@@ -806,6 +806,8 @@ class _HomeShellState extends State<HomeShell>
                   : null,
               playing: _playing,
               playbackError: _playbackError,
+              onDismissPlaybackError: () =>
+                  setState(() => _playbackError = null),
             ),
             const ActivityLogPage(),
             widget.settingsPageBuilder?.call(settings, radio) ??

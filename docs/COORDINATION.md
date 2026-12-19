@@ -5901,6 +5901,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/main_window.py` | 冲刺线/6fc90c2d（工具菜单新增「Hamlib rigctld 控制...」入口（菜单块内压缩保持既有锚点；文件尾追加 _open_rigctl_dialog）） | 2026-12-19 12:13 | 本笔 |
 | `desktop/shortcuts.py` | 冲刺线/6fc90c2d（登记 tools.rigctl（key=None + 原因）） | 2026-12-19 12:13 | 本笔 |
 | `docs/shortcuts.md` | 冲刺线/6fc90c2d（重新生成快捷键表（57 条）） | 2026-12-19 12:13 | 本笔 |
+| `mobile/lib/pages/recordings_page.dart` | 冲刺线/6fc90c2d（回放错误条新增关闭按钮（onDismissPlaybackError 回调，复用关闭图标 tooltip）） | 2026-12-19 12:20 | 本笔 |
+| `mobile/lib/app/home_shell.dart` | 冲刺线/6fc90c2d（向 RecordingsPage 传 onDismissPlaybackError 清空 _playbackError） | 2026-12-19 12:20 | 本笔 |
+| `mobile/test/recordings_page_test.dart` | 冲刺线/6fc90c2d（新增回放错误条关闭用例（recordings + home_shell_nav 30 passed）） | 2026-12-19 12:20 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

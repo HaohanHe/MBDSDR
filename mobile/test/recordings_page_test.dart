@@ -366,6 +366,30 @@ void main() {
     expect(tile.onTap, isNull);
   });
 
+  testWidgets('回放错误条可点关闭回调清除', (tester) async {
+    final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
+    await settings.load();
+    var dismissed = 0;
+    await tester.pumpWidget(
+      _wrap(
+        RecordingsPage(
+          radio: _StatusRadio(),
+          settings: settings,
+          playbackError: 'decode failed',
+          onDismissPlaybackError: () => dismissed++,
+        ),
+      ),
+    );
+    expect(find.textContaining('回放失败'), findsOneWidget);
+    final Finder close = find.byKey(
+      const ValueKey<String>('recordings-playback-error-dismiss'),
+    );
+    expect(close, findsOneWidget);
+    await tester.tap(close);
+    await tester.pump();
+    expect(dismissed, 1);
+  });
+
   testWidgets('编辑备注：弹窗预填原备注，保存后列表与索引更新', (tester) async {
     final settings = SettingsService(kv: _MemKv(), secure: _MemSecure());
     await settings.load();
