@@ -81,6 +81,10 @@ SHORTCUTS: Tuple[Shortcut, ...] = (
              note="载入本地导览文件，低频操作，不占快捷键"),
     Shortcut("tools.pointing", None, "望远镜指向闭环...",
              note="会驱动真实机械且需两次人工确认，必须显式点击，不配快捷键"),
+    Shortcut("tools.radio_cat", None, "电台 CAT 控制...",
+             note="会打开串口/电台控制并可能触发 PTT，必须显式点击，不配快捷键"),
+    Shortcut("tools.audio_record", None, "声卡输入录音...",
+             note="录音会落盘 WAV 并占用声卡设备，低频操作，不配快捷键"),
     Shortcut("tools.about", "F1", "关于 MBDSDR"),
     # ---- 帮助菜单 ----
     # 可发现性入口：内容由本表与注册表实时生成，不另抄一份键位/能力清单。

@@ -5892,6 +5892,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_rigctl_dialog.py` | 冲刺线/6fc90c2d（新增 5 项对话框测试） | 2026-12-19 11:56 | 本笔 |
 | `desktop/radio_cat_dialog.py` | 冲刺线/6fc90c2d（CAT 对话框加「Hamlib rigctld...」入口按钮） | 2026-12-19 11:56 | 本笔 |
 | `tests/test_radio_cat_dialog.py` | 冲刺线/6fc90c2d（新增 rigctl 入口用例（radio_cat 9 passed）） | 2026-12-19 11:56 | 本笔 |
+| `desktop/shortcuts.py` | 冲刺线/6fc90c2d（登记 tools.radio_cat / tools.audio_record（key=None + 原因）） | 2026-12-19 12:02 | 本笔 |
+| `docs/shortcuts.md` | 冲刺线/6fc90c2d（重新生成快捷键表（58 条）） | 2026-12-19 12:02 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
