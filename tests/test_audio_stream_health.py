@@ -112,3 +112,28 @@ def test_player_without_is_playing_keeps_legacy_behavior():
 def test_health_tick_invokes_audio_health_check():
     src = (_ROOT / "desktop" / "main_window.py").read_text(encoding="utf-8")
     assert "self._check_audio_stream_health(); backend = self._active_sdr_backend" in src
+
+def test_audio_output_switch_failure_is_reported_not_swallowed():
+    class _FailSwitchPlayer:
+        def __init__(self):
+            self.preferred_device = None
+            self._stream = object()  # 已播放态会触发 stop/start 热切换
+            self.stop_calls = 0
+
+        def stop(self):
+            self.stop_calls += 1
+            raise RuntimeError("device busy")
+
+        def start(self):
+            raise AssertionError("stop 抛错后不应继续 start")
+
+    w = _W(_FailSwitchPlayer())
+    mw.MainWindow._on_audio_output_changed(w, 7)
+    assert w._audio_player.stop_calls == 1
+    assert w._audio_output_device == 7
+    assert len(w._bar.messages) == 1
+    msg, timeout = w._bar.messages[0]
+    assert "切换音频输出失败" in msg and "下一步" not in msg
+    assert "详情见日志" in msg
+    assert timeout == mw.MSG_IMPORTANT
+
