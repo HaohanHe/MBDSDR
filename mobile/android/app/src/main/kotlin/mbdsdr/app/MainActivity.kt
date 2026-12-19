@@ -159,6 +159,32 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        // ---- mbdsdr/gnss_keepalive：USB GNSS 后台守护前台服务 ----
+        val keepAliveChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, "mbdsdr/gnss_keepalive"
+        )
+        keepAliveChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    try {
+                        GnssKeepAliveService.start(this)
+                        result.success(true)
+                    } catch (t: Throwable) {
+                        result.error("keepalive_start_failed", t.message, null)
+                    }
+                }
+                "stop" -> {
+                    try {
+                        GnssKeepAliveService.stop(this)
+                        result.success(true)
+                    } catch (t: Throwable) {
+                        result.error("keepalive_stop_failed", t.message, null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         // ---- mbdsdr/camera：系统相机拍照 → 缩放/重编码/摘要 ----
         cameraCapture = CameraCapture(this)
         val cameraChannel = MethodChannel(

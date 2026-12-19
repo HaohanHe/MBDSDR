@@ -15,6 +15,7 @@ import 'services/chat_session_store.dart';
 import 'services/device_gateway_status_controller.dart';
 import 'services/radio_controller.dart';
 import 'services/recording_store.dart';
+import 'services/usb_gnss_keepalive.dart';
 import 'services/settings_service.dart';
 
 // ============================================================================
@@ -71,6 +72,7 @@ Future<void> main() async {
         : null,
   );
   usbGnssController.start();
+  UsbGnssKeepAlive().attach(usbGnssController);
   final RadioController radioController = RadioController(
     sink: pcmSink,
     recordingsDirProvider: () => recordingStore.recordingsDir(),

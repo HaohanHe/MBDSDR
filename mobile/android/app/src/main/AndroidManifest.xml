@@ -5,6 +5,9 @@
          debug/profile 清单只在开发构建里带 INTERNET；release 必须在主清单声明，否则
          正式包连不上任何网络端点（2026-12-17 真机 release 实测：连接 rtl_tcp 直接中断）。 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- USB GNSS 后台守护前台服务（connectedDevice 类型）：退后台仍读串口并自动重连。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <!-- 内置定位（geolocator）：过境预测测站坐标需要高精度定位；
          geolocator_android 合并清单只带 FOREGROUND_SERVICE_LOCATION，需显式声明本权限。 -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -46,6 +49,11 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- USB GNSS 后台守护前台服务：仅在 USB GNSS 连上后启用，常驻通知如实标注。 -->
+        <service
+            android:name=".GnssKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
         <!-- 系统相机拍照输出：把 cacheDir/captures 下的临时 JPEG 授权给相机应用。 -->
         <provider
             android:name="androidx.core.content.FileProvider"
