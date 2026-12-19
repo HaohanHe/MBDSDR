@@ -6105,6 +6105,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/remote_sky_page_test.dart` | 冲刺线/6fc90c2d（远程天空过境提醒权限复检/开关门控与主动通知撤销） | 2026-12-20 01:29 | 本笔 |
 | `mobile/test/proactive_notifier_test.dart` | 冲刺线/6fc90c2d（远程天空过境提醒权限复检/开关门控与主动通知撤销） | 2026-12-20 01:29 | 本笔 |
 | `mobile/test/home_shell_nav_test.dart` | 冲刺线/6fc90c2d（远程天空过境提醒权限复检/开关门控与主动通知撤销） | 2026-12-20 01:29 | 本笔 |
+| `docs/limitations-register.md` | 冲刺线/6fc90c2d（重定位 proactive_notifier 文档行号锚点 145→154） | 2026-12-20 01:31 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
