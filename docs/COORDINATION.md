@@ -6019,6 +6019,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（桌面网关异常三语化：DeviceGatewayException 结构化 kind + 设置/远程天空页本地化提示） | 2026-12-19 22:32 | 本笔 |
 | `desktop/main_window.py` | 冲刺线/6fc90c2d（SDR 关闭未知态：5s 周期重试关闭，确认释放后恢复自动重连；失败提示 30s 限流） | 2026-12-19 22:40 | 本笔 |
 | `tests/test_sdr_disconnect_retry.py` | 冲刺线/6fc90c2d（SDR 关闭未知态：5s 周期重试关闭，确认释放后恢复自动重连；失败提示 30s 限流） | 2026-12-19 22:40 | 本笔 |
+| `docs/always-on-20261216.md` | 冲刺线/6fc90c2d（追加 SDR 关闭未知态周期重试落地记录（7ba10502）） | 2026-12-19 22:41 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
