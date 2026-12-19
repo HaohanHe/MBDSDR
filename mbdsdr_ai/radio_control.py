@@ -8,6 +8,12 @@ Morse 码编解码、文本转CW音频、CW解码（过零检测）。
 
 电台 CAT 控制：真实串口命令，参考 Hamlib 源码实现。
 - ICOM  CI-V 二进制帧 (FE FE ... FD)
+- XIEGU G106C（走 ICOM CI-V 子集；手册 V1.4 仅说明后置 3.5mm COMM 口输出
+  CI-V 子集，未给地址/完整命令表；也可经 DE-19 USB 适配器（内置声卡，
+  音频输入/输出需分别选 DE-19 设备）连接；数字模式请选 MODE U-D/L-D，
+  电台会静音手咪并从 ACC AF IN 取发射音频；第三方控制软件中型号选
+  "XIEGU G90"。CI-V 地址按 XIEGU CI-V Reference Guide 候选探测 0x88/0xE0，
+  也可用 civ_addr 显式覆盖。注意：仅为协议兼容实现，未在真实硬件上验证。）
 - Yaesu NewCAT  ASCII 命令 (FA<9位>;)
 - Kenwood       ASCII 命令 (FA<11位>;)
 
@@ -346,7 +352,7 @@ class RadioCAT:
       - set_frequency/set_mode/set_ptt 在未连接时返回 False
 
     协议族：
-      - ICOM CI-V  (model 以 ic 开头)
+      - ICOM CI-V  (model 以 ic 开头；Xiegu G106C 兼容 CI-V 子集，见 g106c)
       - Yaesu NewCAT ASCII (model 以 ft 开头, 如 ft818/ft891/ft991a)
       - Kenwood ASCII     (model 以 ts 开头, 如 ts590/ts480)
     """
@@ -357,6 +363,14 @@ class RadioCAT:
         "ic7300":     {"brand": "icom",     "desc": "ICOM IC-7300",  "civ": 0x94},
         "ic7610":     {"brand": "icom",     "desc": "ICOM IC-7610",  "civ": 0x76},
         "ic7600":     {"brand": "icom",     "desc": "ICOM IC-7600",  "civ": 0x7A},
+        # XIEGU G106C：手册 V1.4 未给出 CI-V 地址，按 XIEGU CI-V Reference Guide
+        # （G90/G106/X6100 的通用 CI-V 子集：0x03 读频 / 0x05 写频 / 0x04/0x06 模式 /
+        # 0x07 选 VFO / 0x1C 0x00 PTT；不支持的 CI-V 命令不回应）取候选地址。
+        # 协议兼容实现，未在真实硬件上验证；可用 civ_addr 显式覆盖。
+        "g106c":      {"brand": "icom",     "desc": "Xiegu G106C",
+                       "civ": None, "civ_candidates": (0x88, 0xE0)},
+        "xiegu_g106c": {"brand": "icom",    "desc": "Xiegu G106C (alias)",
+                        "civ": None, "civ_candidates": (0x88, 0xE0)},
         "ft991a":     {"brand": "yaesu",    "desc": "Yaesu FT-991A"},
         "ft891":      {"brand": "yaesu",    "desc": "Yaesu FT-891"},
         "ft818":      {"brand": "yaesu",    "desc": "Yaesu FT-818"},
@@ -484,7 +498,7 @@ class RadioCAT:
         m = (model or "auto").lower()
         if m in self.RADIO_MODELS:
             return self.RADIO_MODELS[m]["brand"]
-        if m.startswith("ic"):
+        if m.startswith("ic") or m.startswith("g106") or m.startswith("xiegu"):
             return "icom"
         if m.startswith("ft") or m.startswith("ftdx") or m.startswith("ftx"):
             return "yaesu"
@@ -492,22 +506,63 @@ class RadioCAT:
             return "kenwood"
         return "auto"
 
+    def _model_cfg(self) -> Dict[str, Any]:
+        """当前型号配置（大小写不敏感；未知型号返回空 dict）。"""
+        return self.RADIO_MODELS.get((self.model or "").lower(), {})
+
+    def _civ_candidates(self) -> Tuple[int, ...]:
+        """
+        CI-V 地址探测顺序：显式 civ_addr 覆盖 > 型号固定 civ > 型号 civ_candidates。
+        返回空元组表示型号未声明地址，由调用方回退到通用 ICOM 地址。
+        """
+        if self._civ_addr is not None:
+            return (int(self._civ_addr),)
+        cfg = self._model_cfg()
+        civ = cfg.get("civ")
+        if isinstance(civ, int):
+            return (civ,)
+        return tuple(int(a) for a in (cfg.get("civ_candidates") or ()))
+
+    def _resolve_civ_addr(self) -> int:
+        """
+        实际发帧使用的 CI-V 地址：显式覆盖 > 型号固定 civ > 已探测地址 > 候选首项 > 0xE0。
+        （探测成功后 _civ_addr 已写回，故已探测地址优先于候选列表。）
+        """
+        cands = self._civ_candidates()
+        if cands:
+            return cands[0]
+        return 0xE0
+
     def _probe(self) -> bool:
         """
         发识别命令，看是否有应答。
-        ICOM: 发 C_RD_FREQ (0x03)
+        ICOM/Xiegu: 发 C_RD_FREQ (0x03)；型号无固定 CI-V 地址时按 _civ_candidates()
+                    顺序探测（显式覆盖 > 固定地址 > 候选列表），首个有效应答的
+                    地址写回 self._civ_addr 并解析回读频率。
         Yaesu: 发 "FA;" 读 VFO-A 频率
         Kenwood: 发 "FA;" 读主 VFO 频率
         """
         try:
             if self._brand == "icom":
-                addr = self._civ_addr or self.RADIO_MODELS.get(self.model, {}).get("civ", 0xE0)
-                frame = _civ_frame(addr, CIV_CMD_RD_FREQ)
-                self._serial.reset_input_buffer()
-                self._serial.write(frame)
-                # 等应答：以 FE FE ... FD 结束，至少 9 字节
-                resp = self._read_until(0xFD, timeout=self._timeout)
-                if resp and len(resp) >= 5 and resp[-1] == CIV_EOM:
+                cfg = self._model_cfg()
+                candidates = self._civ_candidates() or (0xE0,)
+                # 型号未固定/未显式给定地址（如 Xiegu G106C）：只接受完整的 0x03
+                # 读频应答，避免把 NAK/残缺帧当作「电台在线」。
+                strict = self._civ_addr is None and not isinstance(cfg.get("civ"), int)
+                for addr in candidates:
+                    frame = _civ_frame(addr, CIV_CMD_RD_FREQ)
+                    self._serial.reset_input_buffer()
+                    self._serial.write(frame)
+                    # 等应答：以 FE FE ... FD 结束
+                    resp = self._read_until(0xFD, timeout=self._timeout)
+                    if not (resp and resp[-1] == CIV_EOM):
+                        continue
+                    if strict:
+                        # 有效读频应答: FE FE <ctrl> <rig> 03 <5字节BCD> FD
+                        if len(resp) < 10 or resp[4] != CIV_CMD_RD_FREQ:
+                            continue
+                    elif len(resp) < 5:
+                        continue
                     # 解析回读频率（数据从索引 5 开始，5 字节 BCD）
                     try:
                         self._freq = _from_bcd_le(resp[5:10])
@@ -515,7 +570,18 @@ class RadioCAT:
                         # 回读频率解析失败不影响「电台在线」这个判断，
                         # 但频率会停在旧值：必须留痕，否则调谐显示会静默说谎。
                         logger.debug("CI-V 回读频率解析失败，沿用旧值: %s", e)
+                    if self._civ_addr != addr:
+                        logger.info("CI-V 地址探测成功: 0x%02X (model=%s)",
+                                    addr, self.model)
+                        self._civ_addr = addr
                     return True
+                if strict:
+                    tried = ", ".join(f"0x{a:02X}" for a in candidates)
+                    logger.warning(
+                        "CI-V 探测失败: 型号 %s 无固定 CI-V 地址，已尝试候选地址 %s "
+                        "均无有效应答；请在电台菜单确认 CI-V 地址后用 civ_addr 显式指定"
+                        "（Xiegu G106C 为协议兼容实现，未在真实硬件上验证）",
+                        self.model, tried)
                 return False
 
             elif self._brand in ("yaesu", "kenwood"):
@@ -625,6 +691,12 @@ class RadioCAT:
         """
         return f"F{vfo}{int(round(freq_hz)):011d};".encode("ascii")
 
+    @staticmethod
+    def _civ_ack_ok(resp: bytes) -> bool:
+        """CI-V 写命令应答是否成功：非空、以 EOM/ACK 结束且不含 NAK (0xFA)。"""
+        return (bool(resp) and resp[-1] in (CIV_EOM, CIV_ACK)
+                and CIV_NAK not in resp)
+
     def set_frequency(self, freq_hz: int) -> bool:
         """
         设置频率。未连接返回 False。
@@ -636,14 +708,14 @@ class RadioCAT:
 
         try:
             if self._brand == "icom":
-                addr = self._civ_addr or self.RADIO_MODELS.get(self.model, {}).get("civ", 0xE0)
+                addr = self._resolve_civ_addr()
                 frame = self.build_icom_set_freq_frame(freq_hz, rig_addr=addr)
                 self._serial.reset_input_buffer()
                 self._serial.write(frame)
                 # ICOM 对 set_freq 会回 ACK (0xFB) 或 NAK (0xFA)
                 # 来源: rigs/icom/frame.c:459 if (FI != buf[frm_len-1] && ACK != ...)
                 resp = self._read_until(CIV_EOM, timeout=self._timeout)
-                if resp and resp[-1] in (CIV_EOM, CIV_ACK):
+                if self._civ_ack_ok(resp):
                     self._freq = int(freq_hz)
                     return True
                 logger.warning("ICOM set_freq 无 ACK, resp=%s", resp.hex() if resp else "<empty>")
@@ -687,7 +759,7 @@ class RadioCAT:
             return None
         try:
             if self._brand == "icom":
-                addr = self._civ_addr or self.RADIO_MODELS.get(self.model, {}).get("civ", 0xE0)
+                addr = self._resolve_civ_addr()
                 self._serial.reset_input_buffer()
                 self._serial.write(_civ_frame(addr, CIV_CMD_RD_FREQ))
                 resp = self._read_until(CIV_EOM, timeout=self._timeout)
@@ -712,6 +784,20 @@ class RadioCAT:
     # ------------------------------------------------------------------
     # 模式
     # ------------------------------------------------------------------
+    @staticmethod
+    def build_icom_set_mode_frame(mode: str, rig_addr: int = 0x94,
+                                  my_addr: int = CIV_CTRL_ID) -> Optional[bytes]:
+        """
+        构建 ICOM CI-V 写模式帧：FE FE <rig> E0 06 <mode> 00 FD（filter=0 普通）。
+        来源: rigs/icom/icom.c:2227 icom_transaction(rig, C_SET_MODE, icmode, ...)
+        未知模式返回 None（不写入、不伪造）；Xiegu G106C 走同一套标准 CI-V 模式字节。
+        """
+        sub = RadioCAT.ICOM_MODES.get(mode.upper())
+        if sub is None:
+            return None
+        return _civ_frame(rig_addr, CIV_CMD_SET_MODE, subcmd=sub,
+                          data=bytes([0x00]), my_addr=my_addr)
+
     def set_mode(self, mode: str) -> bool:
         """设置模式 USB/LSB/CW/AM/FM/DIG。未连接返回 False。"""
         if not self._connected or self._serial is None:
@@ -721,17 +807,16 @@ class RadioCAT:
         try:
             if self._brand == "icom":
                 # 来源: rigs/icom/icom.c:2227 icom_transaction(rig, C_SET_MODE, icmode, ...)
-                sub = self.ICOM_MODES.get(mode)
-                if sub is None:
+                addr = self._resolve_civ_addr()
+                # 模式字节: [mode, filter]，filter=0 普通；未知模式返回 None
+                frame = self.build_icom_set_mode_frame(mode, rig_addr=addr)
+                if frame is None:
+                    logger.warning("set_mode: 未知模式 %s，拒绝下发", mode)
                     return False
-                addr = self._civ_addr or self.RADIO_MODELS.get(self.model, {}).get("civ", 0xE0)
-                # 模式字节: [mode, filter]，filter=0 普通
-                frame = _civ_frame(addr, CIV_CMD_SET_MODE, subcmd=sub,
-                                   data=bytes([0x00]))
                 self._serial.reset_input_buffer()
                 self._serial.write(frame)
                 resp = self._read_until(CIV_EOM, timeout=self._timeout)
-                if resp and resp[-1] in (CIV_EOM, CIV_ACK):
+                if self._civ_ack_ok(resp):
                     self._mode = mode
                     return True
                 return False
@@ -782,13 +867,13 @@ class RadioCAT:
             return False
         try:
             if self._brand == "icom":
-                addr = self._civ_addr or self.RADIO_MODELS.get(self.model, {}).get("civ", 0xE0)
+                addr = self._resolve_civ_addr()
                 frame = _civ_frame(addr, CIV_CMD_CTL_PTT, subcmd=CIV_SUB_PTT,
                                    data=bytes([1 if on else 0]))
                 self._serial.reset_input_buffer()
                 self._serial.write(frame)
                 resp = self._read_until(CIV_EOM, timeout=self._timeout)
-                if resp and resp[-1] in (CIV_EOM, CIV_ACK):
+                if self._civ_ack_ok(resp):
                     self._ptt = on
                     return True
                 return False

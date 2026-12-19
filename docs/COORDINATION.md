@@ -5782,6 +5782,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/adsb_panel.py` | 冲刺线/6fc90c2d（ADS-B 飞机列表加搜索框（呼号/ICAO 十六进制/航班/注册号/应答机），缓存最近快照重渲染，无匹配独立空态+清除，表头计数仅筛选时加「显示 X / Y」） | 2026-12-19 07:41 | 本笔 |
 | `tests/test_adsb_panel_search_filter.py` | 冲刺线/6fc90c2d（新增 ADS-B 搜索过滤 4 项测试（匹配/清除/无匹配/零飞机/刷新保持）） | 2026-12-19 07:41 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 ADS-B 搜索批协调行） | 2026-12-19 07:41 | 本笔 |
+| `mbdsdr_ai/radio_control.py` | 冲刺线/6fc90c2d（RadioCAT 新增 g106c/xiegu_g106c 型号（brand=icom、civ_candidates 0x88/0xE0、显式 civ_addr 优先），CI-V 地址解析/按候选探测并写回、0x06 组帧、NAK 不当成功、未知模式拒写） | 2026-12-19 08:02 | 本笔 |
+| `mbdsdr_ai/tests/test_xiegu_g106c_cat.py` | 冲刺线/6fc90c2d（新增 21 项 G106C CAT 测试（探测/覆盖/无应答/写频/模式/PTT/未知模式）） | 2026-12-19 08:02 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 G106C CAT 接入协调行） | 2026-12-19 08:02 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
