@@ -5858,6 +5858,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/about_dialog.py` | 冲刺线/6fc90c2d（新增「关于 MBDSDR」对话框（保留原说明文字 + 图标点 9 下鸣谢彩蛋）） | 2026-12-19 09:34 | 本笔 |
 | `desktop/main_window.py` | 冲刺线/6fc90c2d（_show_about 改调 AboutDialog（块内 17 行等长替换，文件仍 18942 行）） | 2026-12-19 09:34 | 本笔 |
 | `tests/test_about_dialog.py` | 冲刺线/6fc90c2d（新增 3 项关于对话框测试（与主窗口/UI守卫 32 passed）） | 2026-12-19 09:34 | 本笔 |
+| `mbdsdr_ai/orchestrator.py` | 冲刺线/6fc90c2d（execute 新增 cancel_event/cancel_check：取消后剩余任务标 CANCELLED、重试退避可打断、OrchestrationResult 增 cancelled/cancelled_tasks 且取消时 success=False） | 2026-12-19 10:01 | 本笔 |
+| `mbdsdr_ai/tests/test_orchestrator_cancel.py` | 冲刺线/6fc90c2d（新增 4 项取消测试（预取消/中途取消/退避取消/正常仍成功）） | 2026-12-19 10:01 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

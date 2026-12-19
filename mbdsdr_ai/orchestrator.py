@@ -119,6 +119,8 @@ class OrchestrationResult:
     total_duration_ms: float
     results: Dict[str, Any] = field(default_factory=dict)
     errors: List[str] = field(default_factory=list)
+    cancelled_tasks: int = 0
+    cancelled: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -127,6 +129,8 @@ class OrchestrationResult:
             "completed_tasks": self.completed_tasks,
             "failed_tasks": self.failed_tasks,
             "skipped_tasks": self.skipped_tasks,
+            "cancelled_tasks": self.cancelled_tasks,
+            "cancelled": self.cancelled,
             "total_duration_ms": self.total_duration_ms,
             "results": self.results,
             "errors": self.errors,
@@ -241,16 +245,52 @@ class Orchestrator:
 
         return order
 
+    @staticmethod
+    def _is_cancelled(cancel_event=None, cancel_check=None) -> bool:
+        """取消信号：threading.Event.is_set() 或外部可调用检查，任一为真即取消。"""
+        try:
+            if cancel_event is not None and cancel_event.is_set():
+                return True
+        except Exception:  # noqa: BLE001 - 坏掉的取消源不能拖垮执行
+            return True
+        if cancel_check is not None:
+            try:
+                return bool(cancel_check())
+            except Exception:  # noqa: BLE001
+                return True
+        return False
+
+    @classmethod
+    def _sleep_or_cancel(cls, delay: float, cancel_event=None,
+                         cancel_check=None) -> bool:
+        """可被取消打断的退避等待；返回 True 表示等待期间被取消。"""
+        if cancel_event is not None:
+            try:
+                if cancel_event.wait(delay):
+                    return True
+            except Exception:  # noqa: BLE001
+                return True
+        deadline = time.time() + max(0.0, delay)
+        while time.time() < deadline:
+            if cls._is_cancelled(None, cancel_check):
+                return True
+            time.sleep(0.02)
+        return cls._is_cancelled(None, cancel_check)
+
     def execute(
         self,
         order: List[str] = None,
         stop_on_failure: bool = False,
+        cancel_event=None,
+        cancel_check: Optional[Callable[[], bool]] = None,
     ) -> OrchestrationResult:
         """
         执行所有任务。
 
         order: 执行顺序（None 时自动规划）
         stop_on_failure: 失败时是否停止
+        cancel_event / cancel_check: 取消信号（threading.Event 或返回 bool 的检查）；
+            触发后剩余任务标 CANCELLED，results.success 为 False。
         """
         if order is None:
             order = self.plan()
@@ -261,10 +301,20 @@ class Orchestrator:
         completed = 0
         failed = 0
         skipped = 0
+        cancelled = 0
+        was_cancelled = False
 
         for task_id in order:
             task = self.tasks.get(task_id)
             if not task:
+                continue
+
+            if self._is_cancelled(cancel_event, cancel_check):
+                was_cancelled = True
+                task.status = TaskStatus.CANCELLED
+                task.error = "已取消：尚未执行"
+                cancelled += 1
+                errors.append(f"任务 {task.name} 已取消（未执行）")
                 continue
 
             # 惰性依赖检查：执行到这里才看上游真实状态，不预先求值。
@@ -289,9 +339,15 @@ class Orchestrator:
                 continue
 
             # 执行任务
-            success = self._execute_task(task)
+            success = self._execute_task(
+                task, cancel_event=cancel_event, cancel_check=cancel_check)
             results[task_id] = task.result
 
+            if task.status == TaskStatus.CANCELLED:
+                was_cancelled = True
+                cancelled += 1
+                errors.append(f"任务 {task.name} 已取消: {task.error}")
+                continue
             if success:
                 completed += 1
             else:
@@ -303,7 +359,7 @@ class Orchestrator:
         total_duration = (time.time() - start_time) * 1000
 
         return OrchestrationResult(
-            success=failed == 0,
+            success=failed == 0 and cancelled == 0 and not was_cancelled,
             total_tasks=len(order),
             completed_tasks=completed,
             failed_tasks=failed,
@@ -311,9 +367,12 @@ class Orchestrator:
             total_duration_ms=round(total_duration, 2),
             results=results,
             errors=errors,
+            cancelled_tasks=cancelled,
+            cancelled=was_cancelled,
         )
 
-    def _execute_task(self, task: Task) -> bool:
+    def _execute_task(self, task: Task, cancel_event=None,
+                      cancel_check: Optional[Callable[[], bool]] = None) -> bool:
         """执行单个任务（含重试）。
 
         依赖结果在执行时惰性收集：只有当上游任务真正 COMPLETED 且有输出时，
@@ -324,6 +383,12 @@ class Orchestrator:
         task.started_at = time.time()
 
         for attempt in range(task.max_retries + 1):
+            if self._is_cancelled(cancel_event, cancel_check):
+                task.status = TaskStatus.CANCELLED
+                task.error = "已取消：执行前收到取消信号"
+                task.completed_at = time.time()
+                task.duration_ms = (task.completed_at - task.started_at) * 1000
+                return False
             try:
                 task.retries = attempt
 
@@ -377,7 +442,14 @@ class Orchestrator:
             except Exception as e:
                 task.error = f"{type(e).__name__}: {str(e)}"
                 if attempt < task.max_retries:
-                    time.sleep(0.5 * (attempt + 1))  # 指数退避
+                    if self._sleep_or_cancel(
+                            0.5 * (attempt + 1), cancel_event, cancel_check):
+                        task.status = TaskStatus.CANCELLED
+                        task.error = "已取消：重试退避期间收到取消信号"
+                        task.completed_at = time.time()
+                        task.duration_ms = (
+                            task.completed_at - task.started_at) * 1000
+                        return False
                     continue
                 else:
                     task.status = TaskStatus.FAILED
