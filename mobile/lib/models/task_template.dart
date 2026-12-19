@@ -4,6 +4,8 @@
 // 台名/呼号/频率偏好；真正的调谐仍由用户改完草稿后发送，走既有异步工具链。
 // 所有示例参数都是中性占位，提示用户自行修改。
 
+import '../l10n/gen/app_localizations.dart';
+
 /// 一个任务模板的静态定义。
 class TaskTemplate {
   /// 入口 chip 上的短标题。
@@ -50,5 +52,24 @@ List<TaskTemplate> builtinTaskTemplates() => <TaskTemplate>[
             '请把接收机调到 145.000 MHz，解调模式设为 nfm，'
             '用 set_frequency / set_mode 调谐后调用 get_status 确认，'
             '然后告诉我当前是否收到信号。（频率与模式可修改。）',
+      ),
+    ];
+
+/// 按当前语言生成内置模板（en/ja 不再显示中文标题/提示/草稿）。
+List<TaskTemplate> localizedTaskTemplates(AppLocalizations l10n) => <TaskTemplate>[
+      TaskTemplate(
+        title: l10n.taskTplTelescopeTitle,
+        hint: l10n.taskTplTelescopeHint,
+        buildDraft: () => l10n.taskTplTelescopeDraft,
+      ),
+      TaskTemplate(
+        title: l10n.taskTplScanTitle,
+        hint: l10n.taskTplScanHint,
+        buildDraft: () => l10n.taskTplScanDraft,
+      ),
+      TaskTemplate(
+        title: l10n.taskTplMonitorTitle,
+        hint: l10n.taskTplMonitorHint,
+        buildDraft: () => l10n.taskTplMonitorDraft,
       ),
     ];

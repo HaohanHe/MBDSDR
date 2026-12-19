@@ -5841,6 +5841,12 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（已连接未收帧时显示等待首帧提示（去空白画布），收帧后切 SpectrumDisplay） | 2026-12-19 09:17 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（锚点维护 L92 spectrum_page InkWell 1608→1620） | 2026-12-19 09:18 | 本笔 |
 | `docs/parameter-unification.md` | 冲刺线/6fc90c2d（锚点维护 spectrum_page sampleRatesHz 1292→1304） | 2026-12-19 09:18 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 9 个 taskTpl* 模板键（ARB 805→814）） | 2026-12-19 09:23 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（同步模板标题/提示/草稿英文） | 2026-12-19 09:23 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（同步模板标题/提示/草稿日文） | 2026-12-19 09:23 | 本笔 |
+| `mobile/lib/models/task_template.dart` | 冲刺线/6fc90c2d（新增 localizedTaskTemplates(l10n)（保留 builtinTaskTemplates 中文兜底）） | 2026-12-19 09:23 | 本笔 |
+| `mobile/lib/widgets/task_templates_bar.dart` | 冲刺线/6fc90c2d（TaskTemplatesBar 有 l10n 时用本地化模板） | 2026-12-19 09:23 | 本笔 |
+| `mobile/test/task_template_test.dart` | 冲刺线/6fc90c2d（新增 en 模板本地化用例（6 passed）） | 2026-12-19 09:23 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -2081,5 +2081,14 @@
   "skyTleErrEmpty": "获取卫星轨道数据失败（返回内容为空），请稍后重试",
   "skyTleErrParse": "获取卫星轨道数据失败（内容无法解析），请稍后重试",
   "skyTleErrNetwork": "获取卫星轨道数据失败，请检查网络后重试",
-  "spectrumWaitingFrames": "已连接，正在等待第一帧频谱数据…若长时间无数据，请检查 rtl_tcp 是否在推流或点断开后重连。"
+  "spectrumWaitingFrames": "已连接，正在等待第一帧频谱数据…若长时间无数据，请检查 rtl_tcp 是否在推流或点断开后重连。",
+  "taskTplTelescopeTitle": "手机架望远镜",
+  "taskTplTelescopeHint": "只读指导当前一步，不连接或转动硬件",
+  "taskTplTelescopeDraft": "请用 telescope_setup_guide 教我当前一步：我要把手机架上望远镜。当前阶段先按 prepare，目标与真实视场未知时不要编造；只给一个动作和做完会看到什么。（阶段、目标、视场可按我的实际需要修改。）",
+  "taskTplScanTitle": "扫频找信号",
+  "taskTplScanHint": "从起始频率步进扫描，发现强信号点",
+  "taskTplScanDraft": "请帮我扫频找信号：从 144.000 MHz 开始，以 0.500 MHz 为步进，逐步用 set_frequency 调谐并用 get_status 观察；遇到明显强信号的频点，列出来告诉我。（起始频率、步进可按我的实际需要修改。）",
+  "taskTplMonitorTitle": "监听目标频率",
+  "taskTplMonitorHint": "调到指定频率并确认是否收到信号",
+  "taskTplMonitorDraft": "请把接收机调到 145.000 MHz，解调模式设为 nfm，用 set_frequency / set_mode 调谐后调用 get_status 确认，然后告诉我当前是否收到信号。（频率与模式可修改。）"
 }

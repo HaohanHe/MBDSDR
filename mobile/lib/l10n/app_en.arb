@@ -1420,5 +1420,14 @@
   "skyTleErrEmpty": "Failed to fetch satellite orbit data (empty response). Try again later.",
   "skyTleErrParse": "Failed to fetch satellite orbit data (could not parse the response). Try again later.",
   "skyTleErrNetwork": "Failed to fetch satellite orbit data. Check the network and try again.",
-  "spectrumWaitingFrames": "Connected; waiting for the first spectrum frames… If nothing arrives, check that rtl_tcp is streaming or reconnect."
+  "spectrumWaitingFrames": "Connected; waiting for the first spectrum frames… If nothing arrives, check that rtl_tcp is streaming or reconnect.",
+  "taskTplTelescopeTitle": "Phone on telescope",
+  "taskTplTelescopeHint": "Read-only guidance for the current step; does not connect to or move hardware",
+  "taskTplTelescopeDraft": "Use telescope_setup_guide to teach me the current step: I want to mount my phone on a telescope. Start with the prepare stage; do not invent the target or true field of view when unknown; give only one action and what I should see after it. (Adjust stage, target, and field of view as needed.)",
+  "taskTplScanTitle": "Scan for signals",
+  "taskTplScanHint": "Step-scan from a start frequency to find strong signals",
+  "taskTplScanDraft": "Help me scan for signals: start at 144.000 MHz with a 0.500 MHz step, tune step by step with set_frequency and observe with get_status; list any frequencies with clearly strong signals. (Adjust the start frequency and step as needed.)",
+  "taskTplMonitorTitle": "Monitor a target frequency",
+  "taskTplMonitorHint": "Tune to a target frequency and check whether a signal is present",
+  "taskTplMonitorDraft": "Tune the receiver to 145.000 MHz with demodulation mode nfm; use set_frequency / set_mode to tune, confirm with get_status, then tell me whether a signal is currently present. (Frequency and mode can be changed.)"
 }

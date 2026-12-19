@@ -22,7 +22,8 @@ class TaskTemplatesBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations? l10n = AppLocalizations.of(context);
-    final List<TaskTemplate> list = templates ?? builtinTaskTemplates();
+    final List<TaskTemplate> list = templates ??
+        (l10n == null ? builtinTaskTemplates() : localizedTaskTemplates(l10n));
     if (list.isEmpty) return const SizedBox.shrink();
     return Container(
       width: double.infinity,

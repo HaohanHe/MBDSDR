@@ -1420,5 +1420,14 @@
   "skyTleErrEmpty": "衛星軌道データの取得に失敗しました（応答が空です）。しばらくしてから再試行してください。",
   "skyTleErrParse": "衛星軌道データの取得に失敗しました（内容を解析できません）。しばらくしてから再試行してください。",
   "skyTleErrNetwork": "衛星軌道データの取得に失敗しました。ネットワークを確認して再試行してください。",
-  "spectrumWaitingFrames": "接続済み。最初のスペクトラムデータを待っています…届かない場合は rtl_tcp の配信を確認するか再接続してください。"
+  "spectrumWaitingFrames": "接続済み。最初のスペクトラムデータを待っています…届かない場合は rtl_tcp の配信を確認するか再接続してください。",
+  "taskTplTelescopeTitle": "スマホを望遠鏡へ",
+  "taskTplTelescopeHint": "現在のステップを読み取り専用で案内（ハードウェアの接続や操作はしません）",
+  "taskTplTelescopeDraft": "telescope_setup_guide で現在のステップを教えてください：スマホを望遠鏡に取り付けたいです。現在の段階はまず prepare とし、目標や実際の視野が不明なときは推測せず、1 つの動作と、終わったら何が見えるかだけを教えてください。（段階・目標・視野は必要に応じて変更できます。）",
+  "taskTplScanTitle": "周波数スキャンで信号探し",
+  "taskTplScanHint": "開始周波数からステップ走査して強い信号を探す",
+  "taskTplScanDraft": "信号をスキャンして探してください：144.000 MHz から 0.500 MHz ステップで、set_frequency で順にチューニングし get_status で観測します。明らかに強い信号の周波数を挙げてください。（開始周波数とステップは必要に応じて変更できます。）",
+  "taskTplMonitorTitle": "目標周波数をモニター",
+  "taskTplMonitorHint": "指定周波数に合わせて信号の有無を確認",
+  "taskTplMonitorDraft": "受信機を 145.000 MHz、復調モード nfm に合わせてください。set_frequency / set_mode でチューニングし get_status で確認したうえで、現在信号を受信できているか教えてください。（周波数とモードは変更できます。）"
 }

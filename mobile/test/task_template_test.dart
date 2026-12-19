@@ -1,6 +1,7 @@
 // 任务模板入口测试：草稿生成、参数中性（不硬编码台名）、chips 渲染与空态。
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/models/task_template.dart';
 import 'package:mbdsdr_mobile/widgets/task_templates_bar.dart';
 
@@ -58,6 +59,25 @@ void main() {
     await tester.tap(find.text('手机架望远镜'));
     await tester.pump();
     expect(picked, contains('telescope_setup_guide'));
+  });
+
+  testWidgets('en 界面下模板标题/提示/草稿走 l10n（不再显示中文）', (tester) async {
+    String? picked;
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      locale: const Locale('en'),
+      home: Scaffold(
+        body: TaskTemplatesBar(onSelect: (d) => picked = d),
+      ),
+    ));
+    expect(find.text('Scan for signals'), findsOneWidget);
+    expect(find.text('扫频找信号'), findsNothing);
+    await tester.tap(find.text('Scan for signals'));
+    await tester.pump();
+    expect(picked, contains('set_frequency'));
+    expect(picked, contains('Adjust'));
+    expect(find.text('Phone on telescope'), findsOneWidget);
   });
 
   testWidgets('空模板清单 → 不渲染（诚实空态）', (tester) async {
