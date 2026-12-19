@@ -5995,6 +5995,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/parameter-unification.md` | 冲刺线/6fc90c2d（重定位 spectrum_page.dart 锚点（1662→1671、1346→1355）） | 2026-12-19 22:06 | 本笔 |
 | `mobile/lib/widgets/remote_decoder_panel.dart` | 冲刺线/6fc90c2d（远程解码面板：回前台立即补拉一次，不等轮询周期） | 2026-12-19 22:09 | 本笔 |
 | `mobile/test/remote_decoder_panel_test.dart` | 冲刺线/6fc90c2d（远程解码面板：回前台立即补拉一次，不等轮询周期） | 2026-12-19 22:09 | 本笔 |
+| `mobile/lib/pages/chat_page.dart` | 冲刺线/6fc90c2d（聊天折叠提示三语化；聊天原始异常不直出 UI；频谱 toast 去异常类名前缀） | 2026-12-19 22:14 | 本笔 |
+| `mobile/lib/pages/spectrum_page.dart` | 冲刺线/6fc90c2d（聊天折叠提示三语化；聊天原始异常不直出 UI；频谱 toast 去异常类名前缀） | 2026-12-19 22:14 | 本笔 |
+| `mobile/test/chat_error_copy_test.dart` | 冲刺线/6fc90c2d（聊天折叠提示三语化；聊天原始异常不直出 UI；频谱 toast 去异常类名前缀） | 2026-12-19 22:14 | 本笔 |
+| `mobile/test/spectrum_display_test.dart` | 冲刺线/6fc90c2d（聊天折叠提示三语化；聊天原始异常不直出 UI；频谱 toast 去异常类名前缀） | 2026-12-19 22:14 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（聊天折叠提示三语化；聊天原始异常不直出 UI；频谱 toast 去异常类名前缀） | 2026-12-19 22:14 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（聊天折叠提示三语化；聊天原始异常不直出 UI；频谱 toast 去异常类名前缀） | 2026-12-19 22:14 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（聊天折叠提示三语化；聊天原始异常不直出 UI；频谱 toast 去异常类名前缀） | 2026-12-19 22:14 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

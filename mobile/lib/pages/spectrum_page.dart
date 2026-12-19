@@ -34,6 +34,18 @@ int bandwidthForMode(DemodMode mode) => switch (mode) {
 
 /// 频谱页文案束：纯模型默认中文（与历史钉扎字面量逐字一致），
 /// widget 侧从 AppLocalizations 注入其他语言；无 l10n 祖先时回落中文。
+final RegExp _errorPrefixLike = RegExp(
+  r'^[A-Za-z_$][A-Za-z0-9_$.]*( [A-Za-z]+)?:\s+',
+);
+
+/// 频谱 toast 的短原因：去掉异常类名前缀（如 `Bad state:` / `SocketException:`），
+/// 保留人能看懂的原因部分；为空时回退中性文案。
+String shortSpectrumError(Object error) {
+  final String raw = error.toString().trim();
+  final String text = raw.replaceFirst(_errorPrefixLike, '').trim();
+  return text.isEmpty ? '未知错误' : text;
+}
+
 class SpectrumStrings {
   const SpectrumStrings({
     required this.unknownError,
@@ -358,7 +370,8 @@ Future<void> _setFrequencyOrReport(
     await controller.setFrequencyHz(hz);
   } catch (e) {
     if (!context.mounted) return;
-    AppToast.show(context, t.tuneFailed('$e'), error: true);
+    debugPrint('SpectrumPage: tune failed: $e');
+    AppToast.show(context, t.tuneFailed(shortSpectrumError(e)), error: true);
   }
 }
 
@@ -943,7 +956,12 @@ class _ControlPanel extends StatelessWidget {
         unawaited(AppHaptics.recordToggle());
       } catch (e) {
         if (!context.mounted) return;
-        AppToast.show(context, t.recordingFailed('$e'), error: true);
+        debugPrint('SpectrumPage: recording action failed: $e');
+        AppToast.show(
+          context,
+          t.recordingFailed(shortSpectrumError(e)),
+          error: true,
+        );
       }
     };
   }

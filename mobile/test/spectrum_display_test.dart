@@ -322,6 +322,8 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.textContaining('录音操作失败'), findsOneWidget);
     expect(find.textContaining('sidecar write failed'), findsOneWidget);
+    // 异常类名前缀不进用户 toast（详情留日志）。
+    expect(find.textContaining('Bad state'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

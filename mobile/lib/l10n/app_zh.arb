@@ -910,6 +910,20 @@
   "chatInputHint": "输入消息…",
   "chatRetry": "重试",
   "chatFoldMarker": "〔已折叠 {count} 轮早期对话为占位；原文仍可在上下回看，未删除〕",
+  "chatCompactionNotice": "已折叠 {compressedTurns} 轮早期对话为占位（占用约 {charsUsed} / 预算 {budgetChars} 字符；完整原文仍在本会话记录中，可回看，未删除）",
+  "@chatCompactionNotice": {
+    "placeholders": {
+      "compressedTurns": {
+        "type": "int"
+      },
+      "charsUsed": {
+        "type": "int"
+      },
+      "budgetChars": {
+        "type": "int"
+      }
+    }
+  },
   "@chatFoldMarker": {
     "description": "上下文折叠占位说明；count 为真实被折走的 user 轮次数",
     "placeholders": {

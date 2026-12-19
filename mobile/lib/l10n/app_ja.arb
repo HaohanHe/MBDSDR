@@ -748,6 +748,7 @@
   "chatInputHint": "メッセージを入力…",
   "chatRetry": "再試行",
   "chatFoldMarker": "〔初期の {count} ターンをプレースホルダーに折りたたみました。原文は上下で確認でき、削除されていません〕",
+  "chatCompactionNotice": "初期の {compressedTurns} ターンをプレースホルダーに折りたたみました（使用約 {charsUsed} / 予算 {budgetChars} 文字；原文は本セッションの履歴に残っており、削除されていません）",
   "calibrationTitle": "2星キャリブレーション",
   "calibrationNorth": "北",
   "calibrationEast": "東",

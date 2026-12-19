@@ -32,6 +32,26 @@ import '../widgets/task_templates_bar.dart';
 import 'tools_catalog_page.dart';
 
 /// UI 层的工具调用 chip。
+final RegExp _rawErrorLike = RegExp(
+  r'(^|:\s)([A-Za-z_$][A-Za-z0-9_$]*)?(Exception|Error)\b|'
+  r'Failed host lookup|Connection refused|Connection closed|timed out|Bad state:',
+  caseSensitive: false,
+);
+
+/// 聊天流错误事件 → 用户可见文案：原始异常（SocketException 等）只进日志，
+/// 界面给本地化发送失败提示；正常业务/AiException 文案原样保留。
+String friendlyChatEventMessage(String message, AppLocalizations? l10n) {
+  final String hint =
+      l10n?.chatSendFailedHint ?? '发送失败，请检查网络或网关后重试';
+  final String trimmed = message.trim();
+  if (trimmed.isEmpty) return hint;
+  if (_rawErrorLike.hasMatch(trimmed)) {
+    debugPrint('ChatPage: raw error hidden from UI: $trimmed');
+    return hint;
+  }
+  return trimmed;
+}
+
 class _UiToolCall {
   final String name;
   final String argumentsPreview;
@@ -721,18 +741,29 @@ class _ChatPageState extends State<ChatPage> {
       ):
         // 自动压缩真实发生：与手动压缩共用统一纯函数出文案，弹一次瞬态提示。
         // 不动 _history 本体（下一次 send 仍按阈值自动折）；这里只做可观测告知。
+        final AppLocalizations? l10n = mounted
+            ? AppLocalizations.of(context)
+            : null;
         AppToast.show(
           context,
-          compactionStatusText(
-            compressedTurns: compressedUserTurns,
-            charsUsed: charsUsed,
-            budgetChars: budgetChars,
-          ),
+          l10n?.chatCompactionNotice(
+                compressedUserTurns,
+                charsUsed,
+                budgetChars,
+              ) ??
+              compactionStatusText(
+                compressedTurns: compressedUserTurns,
+                charsUsed: charsUsed,
+                budgetChars: budgetChars,
+              ),
           duration: AppTokens.kAiCompactionNotice,
         );
       case AiErrorEvent(:final String message):
         assistantMsg.streaming = false;
-        assistantMsg.error = message;
+        assistantMsg.error = friendlyChatEventMessage(
+          message,
+          mounted ? AppLocalizations.of(context) : null,
+        );
         // 流内错误事件：保留已流式 partial 并固化（不擦除）。
         // 与 .listen(onError:) 互斥——本路径触发时 onError 回调不触发。
         _finalizeAssistantOnError(assistantMsg);

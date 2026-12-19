@@ -748,6 +748,7 @@
   "chatInputHint": "Type a message…",
   "chatRetry": "Retry",
   "chatFoldMarker": "〔{count} early turns folded into a placeholder; originals are still above and below, not deleted〕",
+  "chatCompactionNotice": "{compressedTurns} early turns folded into placeholders (~{charsUsed} / budget {budgetChars} chars used; full originals remain in this session's history and are not deleted)",
   "calibrationTitle": "Two-star calibration",
   "calibrationNorth": "N",
   "calibrationEast": "E",
