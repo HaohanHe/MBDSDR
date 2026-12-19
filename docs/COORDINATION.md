@@ -5873,6 +5873,11 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（同步 3 键日文） | 2026-12-19 11:00 | 本笔 |
 | `mobile/lib/pages/tools_catalog_page.dart` | 冲刺线/6fc90c2d（工具行可点弹详情弹层（完整说明/读写与接入标记/复制工具名/关闭）） | 2026-12-19 11:01 | 本笔 |
 | `mobile/test/tools_catalog_test.dart` | 冲刺线/6fc90c2d（新增详情弹层用例（9 passed）） | 2026-12-19 11:01 | 本笔 |
+| `mobile/lib/widgets/proactive_briefing_panel.dart` | 冲刺线/6fc90c2d（主动值守失败 Snackbar/卡片/审计行的错误改本地化提示（原始错误仍留 controller/审计）） | 2026-12-19 11:19 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 agentActionFailedHint（ARB 828→829）） | 2026-12-19 11:19 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（同步英文提示） | 2026-12-19 11:19 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（同步日文提示） | 2026-12-19 11:19 | 本笔 |
+| `desktop/control_panel.py` | 冲刺线/6fc90c2d（观测档案/元数据错误补下一步（检查元数据 JSON 或重新导出）） | 2026-12-19 11:19 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

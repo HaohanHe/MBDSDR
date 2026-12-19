@@ -1542,7 +1542,9 @@ class ControlPanel(QWidget):
             messages.append(f"观测档案已保存 {archive_count} 份；回放前仍需校验站址等上下文。")
         if has_products:
             messages.append("仅回放录音不会重演观测上下文；文件或元数据不可用的产物不能回看。")
-        messages.extend(f"观测档案/元数据错误：{error}" for error in errors)
+        messages.extend(
+            f"观测档案/元数据错误：{error}。下一步：到观测产物目录检查元数据 JSON "
+            "是否存在且可读，或重新导出后再选。" for error in errors)
         self.record_products_status.setText("\n".join(messages))
         self.record_products_status.setVisible(bool(messages))
         self._sync_record_product()

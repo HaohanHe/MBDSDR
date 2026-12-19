@@ -1443,5 +1443,6 @@
   "recordingsNoteSaveFailed": "メモの保存に失敗しました。ストレージを確認して再試行してください。",
   "toolsCatalogDetailTitle": "ツール詳細",
   "toolsCatalogCopyName": "ツール名をコピー",
-  "toolsCatalogNameCopied": "ツール名をコピーしました"
+  "toolsCatalogNameCopied": "ツール名をコピーしました",
+  "agentActionFailedHint": "rtl_tcp のアドレスが保存されていること、受信機またはデスクトップがオンラインであることを確認して再試行してください。"
 }

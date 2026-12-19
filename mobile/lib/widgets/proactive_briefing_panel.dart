@@ -12,6 +12,12 @@ import '../l10n/gen/app_localizations.dart';
 import '../services/proactive_agent.dart';
 import '../services/satellite_capture.dart';
 
+/// 主动值守动作失败的用户可读原因：底层英文异常不直接糊到界面，
+/// 原始错误仍保留在 controller.actionError / 审计记录里。
+String friendlyAgentError(AppLocalizations l10n, String? raw) {
+  return l10n.agentActionFailedHint;
+}
+
 class ProactiveBriefingPanel extends StatelessWidget {
   const ProactiveBriefingPanel({
     super.key,
@@ -234,7 +240,7 @@ class _AuditSectionState extends State<_AuditSection> {
       case ProactiveAuditKind.succeeded:
         return l10n.agentAuditSucceeded;
       case ProactiveAuditKind.failed:
-        return l10n.agentAuditFailed(e.error ?? '');
+        return l10n.agentAuditFailed(friendlyAgentError(l10n, e.error));
     }
   }
 
@@ -493,7 +499,11 @@ class _SuggestionCard extends StatelessWidget {
       );
       messenger?.showSnackBar(
         SnackBar(
-          content: Text(l10n.agentActionFailed(controller.actionError!)),
+          content: Text(
+            l10n.agentActionFailed(
+              friendlyAgentError(l10n, controller.actionError!),
+            ),
+          ),
         ),
       );
     }
@@ -575,7 +585,7 @@ class _SuggestionCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: AppTokens.spacingS),
               child: Text(
-                l10n.agentActionFailed(error),
+                l10n.agentActionFailed(friendlyAgentError(l10n, error)),
                 style: AppTokens.auxiliary.copyWith(color: AppTokens.danger),
               ),
             ),

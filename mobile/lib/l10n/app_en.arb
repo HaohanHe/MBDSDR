@@ -1443,5 +1443,6 @@
   "recordingsNoteSaveFailed": "Failed to save note. Check storage and try again.",
   "toolsCatalogDetailTitle": "Tool details",
   "toolsCatalogCopyName": "Copy tool name",
-  "toolsCatalogNameCopied": "Tool name copied"
+  "toolsCatalogNameCopied": "Tool name copied",
+  "agentActionFailedHint": "Check that the rtl_tcp address is saved and the receiver or desktop is online, then try again."
 }
