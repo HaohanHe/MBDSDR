@@ -5966,6 +5966,8 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/test/spectrum_display_test.dart` | 冲刺线/6fc90c2d（频谱页重连态：显示失败原因与重连次数，提供立即重试/停止重连） | 2026-12-19 21:16 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（重定位 spectrum_page.dart 行号锚点（1620→1662、1304→1346）） | 2026-12-19 21:20 | 本笔 |
 | `docs/parameter-unification.md` | 冲刺线/6fc90c2d（重定位 spectrum_page.dart 行号锚点（1620→1662、1304→1346）） | 2026-12-19 21:20 | 本笔 |
+| `mobile/lib/widgets/connection_status_line.dart` | 冲刺线/6fc90c2d（状态行：截断错误/重连原因可点按看完整原文；按码点截断不劈 emoji） | 2026-12-19 21:22 | 本笔 |
+| `mobile/test/connection_status_line_test.dart` | 冲刺线/6fc90c2d（状态行：截断错误/重连原因可点按看完整原文；按码点截断不劈 emoji） | 2026-12-19 21:22 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

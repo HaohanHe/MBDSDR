@@ -59,6 +59,26 @@ class ConnectionStatusLine extends StatelessWidget {
       ),
     };
 
+    // 状态行被截断时，完整原因仍须可读：失败/重连把原文放进点按可见的 Tooltip。
+    final String rawReason = (radio.errorMessage ?? '')
+        .replaceAll('\n', ' ')
+        .trim();
+    final String? fullReason = switch (radio.status) {
+      ConnectionStatus.error => _fullError(l10n, radio.errorMessage),
+      ConnectionStatus.reconnecting when rawReason.isNotEmpty => rawReason,
+      _ => null,
+    };
+    final Widget primaryLabel = Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: AppTokens.auxiliary.copyWith(
+        fontSize: AppTokens.annotationFontSize,
+        color: radio.status == ConnectionStatus.disconnected
+            ? AppTokens.textAt(AppTokens.textAlphaTertiary)
+            : AppTokens.textSecondary,
+      ),
+    );
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
@@ -69,17 +89,14 @@ class ConnectionStatusLine extends StatelessWidget {
         ),
         const SizedBox(width: AppTokens.statusDotSize),
         Flexible(
-          child: Text(
-            text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTokens.auxiliary.copyWith(
-              fontSize: AppTokens.annotationFontSize,
-              color: radio.status == ConnectionStatus.disconnected
-                  ? AppTokens.textAt(AppTokens.textAlphaTertiary)
-                  : AppTokens.textSecondary,
-            ),
-          ),
+          child: fullReason == null
+              ? primaryLabel
+              : Tooltip(
+                  message: fullReason,
+                  triggerMode: TooltipTriggerMode.tap,
+                  showDuration: const Duration(seconds: 6),
+                  child: primaryLabel,
+                ),
         ),
         if (hasLiveAudioError) ...<Widget>[
           const SizedBox(width: AppTokens.spacingM),
@@ -116,8 +133,10 @@ class ConnectionStatusLine extends StatelessWidget {
   String _trimmedError(AppLocalizations l10n, String? msg, {String? fallback}) {
     if (msg == null || msg.isEmpty) return fallback ?? l10n.statusConnectFailed;
     final String oneLine = msg.replaceAll('\n', ' ').trim();
-    return oneLine.length > _errorMaxChars
-        ? '${oneLine.substring(0, _errorMaxChars)}…'
+    // 按 Unicode 码点截断，不把 emoji 等代理对劈成半个字符。
+    final List<int> runes = oneLine.runes.toList(growable: false);
+    return runes.length > _errorMaxChars
+        ? '${String.fromCharCodes(runes.take(_errorMaxChars))}…'
         : oneLine;
   }
 }

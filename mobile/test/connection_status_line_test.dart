@@ -77,6 +77,55 @@ void main() {
     expect(find.textContaining('Connection refused'), findsOneWidget);
   });
 
+  testWidgets('失败长原因截断后仍可点按查看完整原文，且不劈开 emoji', (tester) async {
+    final longError = '连接失败: ${'地址不可达' * 15} 😀😀😀';
+    final radio = FakeRadioApi(
+      status: ConnectionStatus.error,
+      errorMessage: longError,
+    );
+    await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
+    final text = tester.widget<Text>(find.textContaining('连接失败:'));
+    expect(text.data, endsWith('…'));
+    final tipFinder = find.descendant(
+      of: find.byType(ConnectionStatusLine),
+      matching: find.byType(Tooltip),
+    );
+    final tooltip = tester.widget<Tooltip>(tipFinder.first);
+    expect(tooltip.message, longError);
+    // 点一下即可展开完整原因（手机上长按难发现）。
+    await tester.tap(tipFinder.first);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text(longError), findsOneWidget);
+
+    // emoji 是代理对：截断后仍是完整码点，不出现半个字符。
+    final emojiError = '连接失败: ${'😀' * 60}';
+    radio.errorMessage = emojiError;
+    await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
+    final trimmed = tester.widget<Text>(
+      find.textContaining('连接失败:').first,
+    );
+    expect(trimmed.data!.runes.length, 48 + 1);
+    expect(trimmed.data!.runes.last, '…'.runes.first);
+  });
+
+  testWidgets('重连中可点按查看完整重连原因与次数', (tester) async {
+    final radio = FakeRadioApi(
+      status: ConnectionStatus.reconnecting,
+      errorMessage: '传输中断: socket closed；4s 后第 3 次自动重连',
+    );
+    await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
+    expect(find.text('连接中断，自动重连中'), findsOneWidget);
+    final tooltip = tester.widget<Tooltip>(
+      find
+          .descendant(
+            of: find.byType(ConnectionStatusLine),
+            matching: find.byType(Tooltip),
+          )
+          .first,
+    );
+    expect(tooltip.message, contains('4s 后第 3 次自动重连'));
+  });
+
   testWidgets('失败无 message 时回退通用「连接失败」', (tester) async {
     final radio = FakeRadioApi(status: ConnectionStatus.error);
     await tester.pumpWidget(_wrap(ConnectionStatusLine(radio: radio)));
