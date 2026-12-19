@@ -73,7 +73,7 @@ def _call(reg: ToolRegistry, name: str, args=None):
 def test_all_write_tools_are_graded(agent):
     writes = {name for name, tool in agent.tool_registry.tools.items()
               if tool.get("write")}
-    assert len(writes) == 108, "写工具总数变化时需同步补分级并更新此断言"
+    assert len(writes) == 109, "写工具总数变化时需同步补分级并更新此断言"
 
     missing = sorted(writes - set(WRITE_TOOL_GRADES))
     assert missing == [], f"未分级写工具必须列名：{missing}"
@@ -143,6 +143,17 @@ def test_confirm_grade_requires_token():
     ok = _call(reg, "switch_model", dict(args, confirm_token=token))
     assert ok.success is True
     assert hits == [{"model": "x"}]
+
+
+def test_audio_record_is_confirm_write_tool(agent):
+    assert write_tool_grade("audio_record") == WRITE_TOOL_GRADE_CONFIRM
+    assert agent.tool_registry.is_write_tool("audio_record") is True
+    reg, hits = _registry_with("audio_record")
+    refused = _call(reg, "audio_record", {"seconds": 1})
+    assert refused.success is False
+    assert refused.data.get("gated") is True
+    assert refused.data.get("grade") == WRITE_TOOL_GRADE_CONFIRM
+    assert hits == []
 
 
 def test_low_risk_runs_without_token():

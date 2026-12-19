@@ -350,6 +350,7 @@ WRITE_TOOL_NAME_PATTERNS = (
     "tc_uplink_transmit", "doppler_orbit_determine", "lro_track",
     # ── 电台 CAT / 云台 / VFO ──
     "radio_connect", "radio_ptt", "radio_send_*", "radio_set_*",
+    "audio_record",
     "gimbal_connect", "gimbal_move", "gimbal_point", "gimbal_stop",
     "gimbal_track_*", "gimbal_rssi_sweep",
     # 2026-11-19：agent.py 的 `_register_mount_tools` 新增两个写工具
@@ -465,6 +466,7 @@ WRITE_TOOL_GRADES = {
     "r2cloud_schedule": (WRITE_TOOL_GRADE_CONFIRM, "生成过境录制任务队列，不发射但会持续落盘"),
     "sdr_aprs_send_position": (WRITE_TOOL_GRADE_CONFIRM, "生成 APRS 发射音频并落盘，内容面向外发"),
     "sdr_record_start": (WRITE_TOOL_GRADE_CONFIRM, "开始录制会持续占用设备并写大文件"),
+    "audio_record": (WRITE_TOOL_GRADE_CONFIRM, "把声卡输入录音写入 WAV 文件，会落盘且可能覆盖 out_path 同名文件，需确认输入设备与输出路径"),
     "baseband_save": (WRITE_TOOL_GRADE_CONFIRM, "把大段 IQ 落盘，需确认目标路径与容量"),
     "satdump_live": (WRITE_TOOL_GRADE_CONFIRM, "启动 SatDump 实时接收，长时间占用 SDR 并落盘"),
     "satdump_process": (WRITE_TOOL_GRADE_CONFIRM, "调用外部程序批量解码 IQ，产生大量输出文件"),

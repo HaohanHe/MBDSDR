@@ -5800,6 +5800,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加声卡输入录音批协调行） | 2026-12-19 08:30 | 本笔 |
 | `docs/limitations-register.md` | 冲刺线/6fc90c2d（sdr_tools 行漂移：站址提醒锚点 5600→5639） | 2026-12-19 08:31 | 本笔 |
 | `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 sdr_tools 锚点重定位协调行） | 2026-12-19 08:31 | 本笔 |
+| `mbdsdr_ai/tool_registry.py` | 冲刺线/6fc90c2d（WRITE_TOOL_NAME_PATTERNS 加 audio_record；WRITE_TOOL_GRADES 登记为 confirm（落盘可能覆盖 out_path）） | 2026-12-19 08:35 | 本笔 |
+| `tests/test_write_tool_grading.py` | 冲刺线/6fc90c2d（写工具总数 108→109；新增 audio_record confirm 分级门测试） | 2026-12-19 08:35 | 本笔 |
+| `docs/COORDINATION.md` | 冲刺线/6fc90c2d（追加 audio_record 写分级协调行） | 2026-12-19 08:35 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
