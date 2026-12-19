@@ -986,7 +986,7 @@ def main():
     # 参数校验；不要把它改回 main() 内处理，否则会重新走到 Qt/日志初始化。
     parser.add_argument("--import-probe", type=str, default=None, metavar="MOD1,MOD2",
                         help="只做导入自检（逗号分隔模块名），打印结果后退出，不建窗口")
-    args = parser.parse_args()
+    args = parser.parse_args(); from single_instance import ensure_single_instance_or_exit as _ensure_single_instance; _single_instance_guard = _ensure_single_instance(message_box=_show_native_message)
 
     # 高 DPI 支持
     QApplication.setHighDpiScaleFactorRoundingPolicy(

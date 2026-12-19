@@ -6006,6 +6006,9 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `docs/parameter-unification.md` | 冲刺线/6fc90c2d（重定位 spectrum_page.dart 锚点（1671→1689、1355→1373）） | 2026-12-19 22:16 | 本笔 |
 | `mobile/lib/pages/settings_page.dart` | 冲刺线/6fc90c2d（设置页端口越界 toast 改本地化文案（不直出 FormatException.message）） | 2026-12-19 22:22 | 本笔 |
 | `mobile/test/settings_page_commit_test.dart` | 冲刺线/6fc90c2d（设置页端口越界 toast 改本地化文案（不直出 FormatException.message）） | 2026-12-19 22:22 | 本笔 |
+| `desktop/single_instance.py` | 冲刺线/6fc90c2d（桌面单实例保护：登录自启与手动启动不双开抢占 SDR/GNSS 设备） | 2026-12-19 22:27 | 本笔 |
+| `desktop/main.py` | 冲刺线/6fc90c2d（桌面单实例保护：登录自启与手动启动不双开抢占 SDR/GNSS 设备） | 2026-12-19 22:27 | 本笔 |
+| `tests/test_single_instance.py` | 冲刺线/6fc90c2d（桌面单实例保护：登录自启与手动启动不双开抢占 SDR/GNSS 设备） | 2026-12-19 22:27 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是
