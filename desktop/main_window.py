@@ -11526,7 +11526,7 @@ class MainWindow(QMainWindow):
         pipe.record_failed.connect(
             lambda reason, source=pipe: self._on_pipeline_record_failed(
                 source, reason))
-        pipe.demod_failed.connect(lambda reason, source=pipe: self._on_pipeline_demod_failed(source, reason)); pipe.squelch_state.connect(lambda label, source=pipe: self._on_pipeline_squelch_state(source, label)); pipe.start()
+        getattr(pipe, "demod_failed", None) is not None and pipe.demod_failed.connect(lambda reason, source=pipe: self._on_pipeline_demod_failed(source, reason)); getattr(pipe, "squelch_state", None) is not None and pipe.squelch_state.connect(lambda label, source=pipe: self._on_pipeline_squelch_state(source, label)); pipe.start()
         self._pipeline = pipe
         # 首帧到来前给设备一段宽限，之后再按数据新鲜度判掉线（S8）
         self._health_grace_until = time.monotonic() + HEALTH_GRACE_S
@@ -11733,7 +11733,7 @@ class MainWindow(QMainWindow):
         就先降级可见（AC-06.7），但只到 10s 仍无 link_state 才硬兜底断开。
         年龄为 None（后端不报新鲜度）时不动手，交给 read_failed 那条路径。
         """
-        backend = self._active_sdr_backend
+        self._check_audio_stream_health(); backend = self._active_sdr_backend
         if backend is None or self._pipeline is None:
             return
         if not self._health_has_data:
@@ -18973,6 +18973,43 @@ class MainWindow(QMainWindow):
             return bool(is_enabled())
         except Exception:  # noqa: BLE001 - 菜单构建不许因启动项查询失败而崩
             return False
+
+    def _check_audio_stream_health(self) -> None:
+        """收听中声卡流悄然停止（拔耳机/驱动停流）：如实告知并切回静音解调。"""
+        player = getattr(self, "_audio_player", None)
+        if player is None or getattr(self, "_listen_state", "idle") != "listen":
+            return
+        try:
+            if not getattr(player, "available", False):
+                ok = False
+            else:
+                playing = getattr(player, "is_playing", None)
+                if playing is None:
+                    return
+                ok = bool(playing() if callable(playing) else playing)
+        except Exception:  # noqa: BLE001 - 健康检查不许拖垮 1Hz 心跳
+            return
+        if ok:
+            self._audio_stream_dead = False
+            return
+        if getattr(self, "_audio_stream_dead", False):
+            return
+        self._audio_stream_dead = True
+        try:
+            player.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            self._apply_listen_state("muted")
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            self.statusBar().showMessage(
+                "音频输出已中断（声卡流停止）：已切回不收听（解调继续、静音）。"
+                "下一步：检查耳机/输出设备是否被拔或声卡被占用，再重新选择「收听」。",
+                MSG_IMPORTANT)
+        except RuntimeError:
+            pass
 
     def _gnss_reconnect_status(self):
         """未连接时的状态栏文案与提示：重连中带次数/端点 + 上次失败原因。"""

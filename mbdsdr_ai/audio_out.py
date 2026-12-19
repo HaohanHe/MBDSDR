@@ -366,5 +366,13 @@ class AudioPlayer:
 
     @property
     def is_playing(self) -> bool:
-        """是否正在播放（流已启动且 sounddevice 可用）。"""
-        return self.available and self._stream is not None
+        """是否正在播放（流已启动、sounddevice 可用且流仍处于 active）。
+
+        声卡被拔/驱动停流时 PortAudio 会把流置为非 active，但对象仍在；
+        只看 ``_stream is not None`` 会把「无声可听」继续报成正在播放。
+        """
+        s = self._stream
+        if not self.available or s is None:
+            return False
+        active = getattr(s, "active", None)
+        return True if active is None else bool(active)
