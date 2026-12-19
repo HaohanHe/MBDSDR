@@ -573,6 +573,7 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
       unawaited(_refresh());
       unawaited(_refreshConditions());
       unawaited(_refreshPasses());
+      unawaited(_refreshProactive());
     }
   }
 
@@ -634,20 +635,35 @@ class _RemoteSkyPageState extends State<RemoteSkyPage>
         ],
       ),
       body: !_canRequest
-          ? EmptyState(
-              icon: Icons.cloud_outlined,
-              title: l10n.remoteSkyUnpaired,
-              message: l10n.remoteSkyUnpairedHint,
-              actionLabel: widget.onOpenSettings == null
-                  ? null
-                  : l10n.chatOpenSettings,
-              onAction: widget.onOpenSettings == null
-                  ? null
-                  : () {
-                      Navigator.of(context).maybePop();
-                      widget.onOpenSettings!();
-                    },
-            )
+          ? (_settings.deviceGatewayAuthorizationInvalid
+                ? EmptyState(
+                    icon: Icons.key_off_outlined,
+                    title: l10n.settingsGatewayAuthorizationExpired,
+                    message: l10n.remoteSkyAuthExpiredHint,
+                    actionLabel: widget.onOpenSettings == null
+                        ? null
+                        : l10n.chatOpenSettings,
+                    onAction: widget.onOpenSettings == null
+                        ? null
+                        : () {
+                            Navigator.of(context).maybePop();
+                            widget.onOpenSettings!();
+                          },
+                  )
+                : EmptyState(
+                    icon: Icons.cloud_outlined,
+                    title: l10n.remoteSkyUnpaired,
+                    message: l10n.remoteSkyUnpairedHint,
+                    actionLabel: widget.onOpenSettings == null
+                        ? null
+                        : l10n.chatOpenSettings,
+                    onAction: widget.onOpenSettings == null
+                        ? null
+                        : () {
+                            Navigator.of(context).maybePop();
+                            widget.onOpenSettings!();
+                          },
+                  ))
           : Column(
               children: <Widget>[
                 Padding(

@@ -12,6 +12,7 @@
   "remoteSkyTitle": "Remote sky",
   "remoteSkyUnpaired": "Desktop gateway is not paired",
   "remoteSkyUnpairedHint": "Pair in Settings → Multi-device gateway before viewing the desktop sky.",
+  "remoteSkyAuthExpiredHint": "The desktop gateway no longer accepts the current pairing credentials. Re-pair in Settings → Multi-device gateway, then try again.",
   "remoteSkyRefresh": "Refresh remote sky",
   "remoteSkyLoading": "Loading the desktop sky…",
   "remoteSkyError": "Remote sky failed",

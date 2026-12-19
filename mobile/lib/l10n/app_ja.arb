@@ -12,6 +12,7 @@
   "remoteSkyTitle": "リモート空",
   "remoteSkyUnpaired": "デスクトップゲートウェイが未ペアリングです",
   "remoteSkyUnpairedHint": "設定 → マルチデバイスゲートウェイでペアリングしてから、デスクトップの空を表示してください。",
+  "remoteSkyAuthExpiredHint": "デスクトップゲートウェイが現在のペアリング情報を認識しません。設定 → マルチデバイスゲートウェイで再ペアリングしてから再度お試しください。",
   "remoteSkyRefresh": "リモート空を更新",
   "remoteSkyLoading": "デスクトップの空を読み込み中…",
   "remoteSkyError": "リモート空の読み込みに失敗しました",

@@ -286,6 +286,61 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('鉴权失效显示重新配对空态而不是「尚未配对」，且不发请求', (
+    tester,
+  ) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    settings.invalidateDeviceGatewayAuthorization();
+    expect(settings.deviceGatewayAuthorizationInvalid, isTrue);
+    final _FakeClient client = _FakeClient(_sky);
+    int opened = 0;
+    await tester.pumpWidget(
+      _wrap(
+        RemoteSkyPage(client: client, onOpenSettings: () => opened++),
+        settings,
+        client,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('鉴权失效，请重新配对'), findsOneWidget);
+    expect(find.textContaining('重新配对后再查看'), findsOneWidget);
+    expect(find.text('尚未配对桌面网关'), findsNothing);
+    expect(client.skyCalls, 0);
+    await tester.tap(find.text('去设置'));
+    await tester.pump();
+    expect(opened, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('回到前台时同时刷新值守建议（只读）', (tester) async {
+    final SettingsService settings = SettingsService(
+      kv: _MemKv(),
+      secure: _MemSecure(),
+    );
+    await settings.load();
+    settings.controlHubHost = '127.0.0.1';
+    settings.deviceGatewayToken = 'tok-1';
+    final _FakeClient client = _FakeClient(_sky);
+    await tester.pumpWidget(
+      _wrap(RemoteSkyPage(client: client), settings, client),
+    );
+    await tester.pumpAndSettle();
+    final int before = client.proactiveCalls;
+    expect(before, greaterThan(0));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(client.proactiveCalls, greaterThan(before));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('paired page shows desktop proactive suggestions (readonly)', (
     tester,
   ) async {

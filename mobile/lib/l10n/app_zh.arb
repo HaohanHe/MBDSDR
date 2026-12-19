@@ -12,6 +12,7 @@
   "remoteSkyTitle": "远程天空",
   "remoteSkyUnpaired": "尚未配对桌面网关",
   "remoteSkyUnpairedHint": "请先到设置 → 多设备网关完成配对，再查看桌面当前天空。",
+  "remoteSkyAuthExpiredHint": "桌面网关已不认可当前配对凭据。请到设置 → 多设备网关重新配对后再查看。",
   "remoteSkyRefresh": "刷新远程天空",
   "remoteSkyLoading": "正在读取桌面天空…",
   "remoteSkyError": "远程天空读取失败",
