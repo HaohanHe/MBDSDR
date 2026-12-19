@@ -1561,6 +1561,8 @@
   "usbGnssConnectedWaitingFix": "USB GNSS 已连接 · 等待定位",
   "usbGnssConnectedNoData": "USB GNSS 已连接 · 串口开着但没数据",
   "usbGnssDataStalled": "USB GNSS 已连接 · 数据中断",
+  "usbGnssNoDataDetail": "串口已打开，但 5 秒内没有收到任何数据：换一个 USB 口，或确认这个模块确实输出 NMEA",
+  "usbGnssStallDetail": "已 10 秒没有收到 USB GNSS 数据：检查模块供电/USB 线是否松动，或重新插拔后再试",
   "usbGnssReadFailedReconnecting": "USB GNSS 读失败 · 重连中",
   "usbGnssReconnecting": "USB GNSS 重连中",
   "usbGnssStopping": "USB GNSS 正在释放串口",

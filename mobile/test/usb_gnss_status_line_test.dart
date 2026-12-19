@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbdsdr_mobile/gnss/usb_gnss_controller.dart';
 import 'package:mbdsdr_mobile/gnss/usb_serial_port.dart';
+import 'package:mbdsdr_mobile/l10n/gen/app_localizations.dart';
 import 'package:mbdsdr_mobile/widgets/usb_gnss_status_line.dart';
 
 void main() {
@@ -161,6 +162,44 @@ void main() {
     await tester.pump();
     expect(find.text('USB GNSS 已连接 · 数据中断'), findsNothing);
     expect(find.text('USB GNSS 已连接 · 等待定位'), findsOneWidget);
+    controller.dispose();
+    await port.dispose();
+  });
+
+  testWidgets('英文界面下数据中断详情为英文，不混入中文原因', (tester) async {
+    final port = FakeUsbSerialPort(
+      supportsUsbHost: true,
+      devices: const [
+        UsbDeviceInfo(
+          deviceId: 1,
+          productName: 'GNSS',
+          manufacturerName: '',
+          vidPid: '',
+          hasBulkIn: true,
+          serialCandidate: true,
+        ),
+      ],
+    );
+    final controller = UsbGnssController(port: port)..start();
+    await tester.pump();
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: UsbGnssStatusLine(controller: controller)),
+      ),
+    );
+    port.emit(Uint8List.fromList(utf8.encode('noise')));
+    await tester.pump();
+    expect(find.text('USB GNSS connected · waiting for a fix'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 11));
+    expect(find.text('USB GNSS connected · data stalled'), findsOneWidget);
+    await tester.tap(find.text('USB GNSS connected · data stalled'));
+    await tester.pump();
+    expect(find.textContaining('No USB GNSS data for 10 seconds'), findsOneWidget);
+    expect(find.textContaining('10 s 没有收到 USB GNSS 数据'), findsNothing);
     controller.dispose();
     await port.dispose();
   });

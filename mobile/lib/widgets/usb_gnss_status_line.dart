@@ -104,8 +104,10 @@ class _UsbGnssStatusLineState extends State<UsbGnssStatusLine> {
         };
         final details = <String>[
           if (source.error != null && source.error!.isNotEmpty) source.error!,
-          if (source.noDataReason != null) source.noDataReason!,
-          if (source.stallReason != null) source.stallReason!,
+          if (source.noDataReason != null)
+            l10n?.usbGnssNoDataDetail ?? source.noDataReason!,
+          if (source.stallReason != null)
+            l10n?.usbGnssStallDetail ?? source.stallReason!,
           if (source.session?.limitation != null) source.session!.limitation!,
         ].join('\n');
         // 错误详情不能只藏在 Tooltip 里（手机长按难发现）：点一下展开/收起。

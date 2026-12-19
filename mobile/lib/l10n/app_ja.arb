@@ -1154,6 +1154,8 @@
   "usbGnssConnectedWaitingFix": "USB GNSS 接続済み · 測位待ち",
   "usbGnssConnectedNoData": "USB GNSS 接続済み · ポートは開いているがデータなし",
   "usbGnssDataStalled": "USB GNSS 接続済み · データ停止",
+  "usbGnssNoDataDetail": "ポートは開いていますが 5 秒以内にデータが届きません：別の USB ポートを試すか、モジュールが NMEA を出力しているか確認してください",
+  "usbGnssStallDetail": "10 秒間 USB GNSS データを受信していません：モジュールの電源/USB ケーブルの緩みを確認し、再接続してください",
   "usbGnssReadFailedReconnecting": "USB GNSS 読み取り失敗 · 再接続中",
   "usbGnssReconnecting": "USB GNSS 再接続中",
   "usbGnssStopping": "USB GNSS シリアルポートを解放中",

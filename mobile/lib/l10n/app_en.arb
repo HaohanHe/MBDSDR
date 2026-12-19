@@ -1154,6 +1154,8 @@
   "usbGnssConnectedWaitingFix": "USB GNSS connected · waiting for a fix",
   "usbGnssConnectedNoData": "USB GNSS connected · port open but no data",
   "usbGnssDataStalled": "USB GNSS connected · data stalled",
+  "usbGnssNoDataDetail": "Port is open but no data arrived within 5 seconds: try another USB port, or confirm the module outputs NMEA",
+  "usbGnssStallDetail": "No USB GNSS data for 10 seconds: check module power/USB cable, or unplug and reconnect",
   "usbGnssReadFailedReconnecting": "USB GNSS read failed · reconnecting",
   "usbGnssReconnecting": "USB GNSS reconnecting",
   "usbGnssStopping": "USB GNSS releasing the serial port",
