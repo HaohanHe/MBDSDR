@@ -182,3 +182,45 @@ def test_redaction_keeps_location_type_and_step(tmp_path, monkeypatch):
     assert "sk-***" in blob, "替换标记丢了，看不出这里被脱敏"
     assert data["backups"]["total"] == 1, "脱敏把证据本身弄丢了"
     mbdsdr_config._set_error(None)
+
+
+def test_window_instances_surface_errors_and_drop_from_unwired():
+    """传入活动窗口后：拿得到的实例要读真实错误，并从未接线清单移除。"""
+    from types import SimpleNamespace as NS
+
+    window = NS(
+        settings=NS(last_error="设置保存失败（测试）"),
+        dock_layout=NS(store=NS(last_error=None)),
+        bookmark_panel=NS(_mgr=NS(last_error="书签读取失败（测试）")),
+        _freq_mgr=NS(load_error="频率库损坏已备份（测试）"),
+    )
+    errors = dd._collect_errors(window=window)
+    by_name = {i["name"]: i for i in errors["items"]}
+    assert by_name["desktop_settings"]["source"] == "window"
+    assert "设置保存失败" in by_name["desktop_settings"]["error"]
+    assert by_name["bookmarks"]["error"].startswith("书签读取失败")
+    assert by_name["frequency_manager"]["error"].startswith("频率库损坏")
+    assert "layout_store" not in by_name, "空错误不应冒充有错误"
+    unwired = {u["name"] for u in errors["unwired"]}
+    assert unwired == {"version_store"}
+    assert "version_store" in unwired, "窗口拿不到版本库时仍要如实标未接线"
+
+
+def test_window_partial_instances_keep_missing_ones_unwired():
+    """窗口只拿得到部分对象时，剩余对象仍逐项标未接线，不整体消失。"""
+    from types import SimpleNamespace as NS
+
+    errors = dd._collect_errors(window=NS(settings=NS(last_error=None)))
+    unwired = {u["name"] for u in errors["unwired"]}
+    assert "desktop_settings" not in unwired
+    assert {"layout_store", "bookmarks", "frequency_manager",
+            "version_store"} <= unwired
+
+
+def test_collect_diagnostics_accepts_window_without_breaking_no_arg():
+    from types import SimpleNamespace as NS
+
+    window = NS(settings=NS(last_error="设置错误（测试）"))
+    data = dd.collect_diagnostics(window=window)
+    assert data["errors"]["items"]
+    assert data["backups"]["total"] == 0

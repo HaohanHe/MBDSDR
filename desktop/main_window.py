@@ -16396,7 +16396,7 @@ class MainWindow(QMainWindow):
         """
         from diagnostics_panel import DiagnosticsPanel
         dlg = DiagnosticsPanel(
-            self, open_help=lambda: self._show_help_panel(2))
+            self, open_help=lambda: self._show_help_panel(2), window=self)
         dlg.exec()
 
     def _show_shortcuts_panel(self) -> None:

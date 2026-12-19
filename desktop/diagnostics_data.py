@@ -58,7 +58,7 @@ _MODULE_SOURCES = (
 #: 由实例弱引用注册的对象（``Agent.__init__`` 里登记）。
 _REGISTERED_NAMES = ("memory", "scheduler", "guardian", "workflow_engine")
 
-#: 目前只有活动窗口能拿到实例、取数层还取不到的对象（如实标出来）。
+#: 需要活动窗口实例才能拿到的对象（拿不到时如实标 unwired）。
 _UNWIRED = (
     ("desktop_settings", "desktop/settings.py::DesktopSettings.last_error"),
     ("layout_store", "desktop/layout_store.py::LayoutStore.last_error"),
@@ -66,6 +66,32 @@ _UNWIRED = (
     ("frequency_manager", "mbdsdr_ai/frequency_manager.py::FrequencyManager.load_error"),
     ("version_store", "mbdsdr_ai/version_store.py::VersionStore.last_error"),
 )
+
+
+def _window_version_store(window):
+    direct = getattr(window, "_version_store", None)
+    if direct is not None:
+        return direct
+    for holder_name in ("self_evolution", "evolution"):
+        holder = getattr(window, holder_name, None)
+        store = getattr(holder, "version_store", None) if holder is not None else None
+        if store is not None:
+            return store
+    return None
+
+
+#: 活动窗口 → 对象解析器 + 该对象的错误属性（只在 window 非 None 时读取）。
+_WINDOW_GETTERS = {
+    "desktop_settings": (lambda w: getattr(w, "settings", None), "last_error"),
+    "layout_store": (
+        lambda w: getattr(getattr(w, "dock_layout", None), "store", None),
+        "last_error"),
+    "bookmarks": (
+        lambda w: getattr(getattr(w, "bookmark_panel", None), "_mgr", None),
+        "last_error"),
+    "frequency_manager": (lambda w: getattr(w, "_freq_mgr", None), "load_error"),
+    "version_store": (_window_version_store, "last_error"),
+}
 
 
 def scan_directories() -> List[str]:
@@ -116,7 +142,7 @@ def _collect_log() -> Dict[str, Any]:
     }
 
 
-def _collect_errors() -> Dict[str, Any]:
+def _collect_errors(window=None) -> Dict[str, Any]:
     found = []
     for name, module_name, attr in _MODULE_SOURCES:
         try:
@@ -136,15 +162,40 @@ def _collect_errors() -> Dict[str, Any]:
         if value:
             found.append({"name": name, "error": str(value), "source": "registry"})
 
+    wired = set()
+    if window is not None:
+        for name, where in _UNWIRED:
+            getter, attr = _WINDOW_GETTERS[name]
+            try:
+                target = getter(window)
+            except Exception as exc:  # noqa: BLE001 - 取不到就继续诚实标 unwired
+                _log.debug("诊断从窗口取 %s 失败，保持未接线: %s", name, exc)
+                continue
+            if target is None:
+                continue
+            wired.add(name)
+            try:
+                value = getattr(target, attr, None)
+            except Exception as exc:  # noqa: BLE001 - 属性读取失败不拖垮整页
+                _log.debug("诊断读 %s.%s 失败: %s", name, attr, exc)
+                continue
+            if value:
+                found.append({"name": name, "error": str(value), "source": "window"})
+
     return {
         "items": found,
-        "unwired": [{"name": name, "source": where} for name, where in _UNWIRED],
+        "unwired": [
+            {"name": name, "source": where}
+            for name, where in _UNWIRED if name not in wired
+        ],
     }
 
 
-def collect_diagnostics() -> Dict[str, Any]:
-    """无参、只读：返回 ``{"backups", "log", "errors"}`` 三块完整结构。
+def collect_diagnostics(window=None) -> Dict[str, Any]:
+    """只读：返回 ``{"backups", "log", "errors"}`` 三块完整结构。
 
+    传入活动窗口时，能拿到的实例对象（设置/布局/书签/频率库/版本库）按
+    ``source="window"`` 读取最近一次错误；拿不到的仍如实列在 ``unwired``。
     任何一块取数失败都不抛异常——诊断页拿到空块也总比整页打不开有用。
     返回前在**数据层**统一脱敏：面板、日志、导出、截图都走同一份结构，
     不依赖调用方各自记得遮。
@@ -152,5 +203,5 @@ def collect_diagnostics() -> Dict[str, Any]:
     return redact_tree({
         "backups": _collect_backups(),
         "log": _collect_log(),
-        "errors": _collect_errors(),
+        "errors": _collect_errors(window),
     })

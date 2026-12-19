@@ -152,12 +152,15 @@ def _build_dialog_class():
         """只读诊断页（非模态）。本类不含写盘 / 删除 / 启动外部程序的路径。"""
 
         def __init__(self, parent=None,
-                     open_help: Optional[Callable[[], None]] = None):
+                     open_help: Optional[Callable[[], None]] = None,
+                     window=None):
             super().__init__(parent)
             self.setWindowTitle("诊断（只读）")
             self.resize(900, 640)
             self.setModal(False)
-            self._pages = build_pages(collect_diagnostics())
+            data = (collect_diagnostics() if window is None
+                    else collect_diagnostics(window=window))
+            self._pages = build_pages(data)
 
             root = QVBoxLayout(self)
             intro = QLabel("本页只读：不删除备份、不写配置、不创建目录、"
