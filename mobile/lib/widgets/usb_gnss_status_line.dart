@@ -52,21 +52,24 @@ class _UsbGnssStatusLineState extends State<UsbGnssStatusLine> {
             Icons.usb_off,
           ),
           UsbGnssStatus.connected => (
-            // 「已连接」有两种：在搜星（可能等几十秒）与口开着却一字节都没来
-            // （接错口/模块不输出 NMEA）。后者要动手，不能混成「等待定位」。
+            // 「已连接」有三种：刚上电在搜星（可能等几十秒）、口开着却一字节
+            // 都没来（接错口/模块不输出 NMEA）、以及会话中数据中断（线松动/
+            // 模块停推）。后两种要动手，不能混成「等待定位」。
             source.noDataReason != null
                 ? (l10n?.usbGnssConnectedNoData ??
                       'USB GNSS 已连接 · 串口开着但没数据')
-                : (fix.hasFix
-                      ? (l10n?.usbGnssFix ?? 'USB GNSS 已定位')
-                      : (l10n?.usbGnssConnectedWaitingFix ??
-                            'USB GNSS 已连接 · 等待定位')),
-            fix.hasFix
-                ? AppTokens.success
-                : (source.noDataReason != null
-                      ? AppTokens.warning
-                      : AppTokens.textSecondary),
-            fix.hasFix ? Icons.gps_fixed : Icons.gps_not_fixed,
+                : source.dataStalled
+                      ? (l10n?.usbGnssDataStalled ?? 'USB GNSS 已连接 · 数据中断')
+                      : (fix.hasFix
+                            ? (l10n?.usbGnssFix ?? 'USB GNSS 已定位')
+                            : (l10n?.usbGnssConnectedWaitingFix ??
+                                  'USB GNSS 已连接 · 等待定位')),
+            (source.noDataReason != null || source.dataStalled)
+                ? AppTokens.warning
+                : (fix.hasFix ? AppTokens.success : AppTokens.textSecondary),
+            (source.noDataReason != null || source.dataStalled)
+                ? Icons.gps_off
+                : (fix.hasFix ? Icons.gps_fixed : Icons.gps_not_fixed),
           ),
           UsbGnssStatus.readFailed => (
             l10n?.usbGnssReadFailedReconnecting ?? 'USB GNSS 读失败 · 重连中',
@@ -102,6 +105,7 @@ class _UsbGnssStatusLineState extends State<UsbGnssStatusLine> {
         final details = <String>[
           if (source.error != null && source.error!.isNotEmpty) source.error!,
           if (source.noDataReason != null) source.noDataReason!,
+          if (source.stallReason != null) source.stallReason!,
           if (source.session?.limitation != null) source.session!.limitation!,
         ].join('\n');
         // 错误详情不能只藏在 Tooltip 里（手机长按难发现）：点一下展开/收起。

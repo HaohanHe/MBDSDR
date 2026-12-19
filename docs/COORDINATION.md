@@ -5944,6 +5944,13 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `desktop/main_window.py` | 冲刺线/6fc90c2d（始终在线：登录后自动启动选项（autostart.py + 工具菜单勾选项 + 测试）） | 2026-12-19 21:02 | 本笔 |
 | `desktop/shortcuts.py` | 冲刺线/6fc90c2d（始终在线：登录后自动启动选项（autostart.py + 工具菜单勾选项 + 测试）） | 2026-12-19 21:02 | 本笔 |
 | `docs/shortcuts.md` | 冲刺线/6fc90c2d（始终在线：登录后自动启动选项（autostart.py + 工具菜单勾选项 + 测试）） | 2026-12-19 21:02 | 本笔 |
+| `mobile/lib/gnss/usb_gnss_controller.dart` | 冲刺线/6fc90c2d（GNSS 实时在线：USB GNSS 会话中数据中断 10 s 看门狗 + 状态行「数据中断」三语提示） | 2026-12-19 21:07 | 本笔 |
+| `mobile/lib/widgets/usb_gnss_status_line.dart` | 冲刺线/6fc90c2d（GNSS 实时在线：USB GNSS 会话中数据中断 10 s 看门狗 + 状态行「数据中断」三语提示） | 2026-12-19 21:07 | 本笔 |
+| `mobile/test/usb_gnss_controller_test.dart` | 冲刺线/6fc90c2d（GNSS 实时在线：USB GNSS 会话中数据中断 10 s 看门狗 + 状态行「数据中断」三语提示） | 2026-12-19 21:07 | 本笔 |
+| `mobile/test/usb_gnss_status_line_test.dart` | 冲刺线/6fc90c2d（GNSS 实时在线：USB GNSS 会话中数据中断 10 s 看门狗 + 状态行「数据中断」三语提示） | 2026-12-19 21:07 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（GNSS 实时在线：USB GNSS 会话中数据中断 10 s 看门狗 + 状态行「数据中断」三语提示） | 2026-12-19 21:07 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（GNSS 实时在线：USB GNSS 会话中数据中断 10 s 看门狗 + 状态行「数据中断」三语提示） | 2026-12-19 21:07 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（GNSS 实时在线：USB GNSS 会话中数据中断 10 s 看门狗 + 状态行「数据中断」三语提示） | 2026-12-19 21:07 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

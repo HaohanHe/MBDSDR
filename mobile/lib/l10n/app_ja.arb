@@ -1152,6 +1152,7 @@
   "usbGnssFix": "USB GNSS 測位済み",
   "usbGnssConnectedWaitingFix": "USB GNSS 接続済み · 測位待ち",
   "usbGnssConnectedNoData": "USB GNSS 接続済み · ポートは開いているがデータなし",
+  "usbGnssDataStalled": "USB GNSS 接続済み · データ停止",
   "usbGnssReadFailedReconnecting": "USB GNSS 読み取り失敗 · 再接続中",
   "usbGnssReconnecting": "USB GNSS 再接続中",
   "usbGnssStopping": "USB GNSS シリアルポートを解放中",

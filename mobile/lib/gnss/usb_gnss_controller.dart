@@ -62,7 +62,11 @@ class UsbGnssController extends ChangeNotifier {
   Timer? _reconnectTimer;
   Timer? _scanTimer;
   Timer? _silenceTimer;
+  Timer? _stallTimer;
   int _rxBytes = 0;
+  DateTime? _lastDataAt;
+  DateTime? _stalledSince;
+  String? _stallReason;
   String? _noDataReason;
   DateTime? _lastPublishedAt;
   bool _hasPublishedFix = false;
@@ -92,7 +96,16 @@ class UsbGnssController extends ChangeNotifier {
   /// 「连上了但没数据」与「在搜星」是两件事：前者要换口/确认模块输出 NMEA，
   /// 后者只能等。没有数据**不等于**没有硬件（与桌面 GNSS 同一条纪律）。
   String? get noDataReason => _noDataReason;
+
+  /// 会话中曾收到过数据，随后连续 10 s 没有新字节：链路开着但模块不再推送。
+  /// 非空后界面不得再显示成「等待定位」（那是刚上电搜星的正常状态）。
+  DateTime? get stalledSince => _stalledSince;
+  bool get dataStalled => _stalledSince != null;
+  String? get stallReason => _stallReason;
+  DateTime? get lastDataAt => _lastDataAt;
   Stream<Station> get stationStream => _stations.stream;
+
+  static const Duration _stallWindow = Duration(seconds: 10);
 
   static void _defaultCloseErrorHandler(Object error, StackTrace stackTrace) {
     debugPrint('USB GNSS close failed: $error\n$stackTrace');
@@ -211,6 +224,11 @@ class UsbGnssController extends ChangeNotifier {
     _noDataReason = null;
     _silenceTimer?.cancel();
     _silenceTimer = _timerFactory(const Duration(seconds: 5), _checkSilence);
+    _stallTimer?.cancel();
+    _stallTimer = null;
+    _lastDataAt = null;
+    _stalledSince = null;
+    _stallReason = null;
   }
 
   void _checkSilence() {
@@ -231,10 +249,16 @@ class UsbGnssController extends ChangeNotifier {
       return;
     }
     _rxBytes += chunk.bytes.length;
+    _lastDataAt = _clock();
+    final wasStalled = _stallReason != null;
     // 收到过任何字节就不再判「口开着没数据」：此刻即使没有 fix，也是在搜星。
     _silenceTimer?.cancel();
     _silenceTimer = null;
     _noDataReason = null;
+    // 数据恢复：撤销「会话中数据中断」，并重新计 10 s 静默窗口。
+    _stalledSince = null;
+    _stallReason = null;
+    if (wasStalled) notifyListeners();
     _line += ascii.decode(chunk.bytes, allowInvalid: true);
     var newline = _line.indexOf('\n');
     while (newline >= 0) {
@@ -261,6 +285,52 @@ class UsbGnssController extends ChangeNotifier {
       newline = _line.indexOf('\n');
     }
     if (_line.length > 4096) _line = '';
+    _armStallTimer();
+  }
+
+  /// 数据静默看门狗：有 fix 过期计时器在跑时由它统一负责（10 s 静默与
+  /// fix 过期同一时刻，避免重复通知/双计时器）；否则单独计时。
+  void _armStallTimer({Duration? after}) {
+    _stallTimer?.cancel();
+    _stallTimer = null;
+    if (!_running || _disposed || _active == null || _lastDataAt == null) {
+      return;
+    }
+    if (_staleTimer != null) return;
+    _stallTimer = _timerFactory(after ?? _stallWindow, _checkStall);
+  }
+
+  void _markStalled() {
+    if (_stalledSince != null) return;
+    _stalledSince = _clock();
+    _stallReason =
+        '已 ${_stallWindow.inSeconds} s 没有收到 USB GNSS 数据：'
+        '检查模块供电/USB 线是否松动，或重新插拔后再试';
+  }
+
+  void _checkStall() {
+    _stallTimer = null;
+    if (!_running || _disposed || _active == null || _lastDataAt == null) {
+      return;
+    }
+    if (_staleTimer != null) return;
+    _markStalled();
+    notifyListeners();
+  }
+
+  /// fix 刚过期时顺带判定数据是否也已静默（同一次 notify 里完成，不重复通知）。
+  void _noteSilenceAfterExpiry() {
+    final last = _lastDataAt;
+    if (last == null) return;
+    final silent = _clock().difference(last);
+    if (silent >= _stallWindow) {
+      _markStalled();
+      return;
+    }
+    final remaining = _stallWindow - silent;
+    _armStallTimer(
+      after: remaining > Duration.zero ? remaining : const Duration(milliseconds: 1),
+    );
   }
 
   void _onFailure(UsbSerialFailure failure) {
@@ -324,6 +394,8 @@ class UsbGnssController extends ChangeNotifier {
 
   void _scheduleFixExpiry() {
     _staleTimer?.cancel();
+    _stallTimer?.cancel();
+    _stallTimer = null;
     final last = _lastPublishedAt;
     if (!_hasPublishedFix || last == null) {
       _staleTimer = null;
@@ -344,6 +416,7 @@ class UsbGnssController extends ChangeNotifier {
       }
       _hasPublishedFix = false;
       _lastPublishedAt = null;
+      _noteSilenceAfterExpiry();
       notifyListeners();
     });
   }
@@ -359,6 +432,11 @@ class UsbGnssController extends ChangeNotifier {
     _silenceTimer?.cancel();
     _silenceTimer = null;
     _noDataReason = null;
+    _stallTimer?.cancel();
+    _stallTimer = null;
+    _lastDataAt = null;
+    _stalledSince = null;
+    _stallReason = null;
   }
 
   Future<void> stop() {
@@ -391,6 +469,8 @@ class UsbGnssController extends ChangeNotifier {
     _silenceTimer?.cancel();
     _silenceTimer = null;
     _noDataReason = null;
+    _stallTimer?.cancel();
+    _stallTimer = null;
 
     // Detach this run before invoking close so an immediate restart owns new
     // subscriptions. Cancellation is best-effort local cleanup; hardware-release
@@ -488,6 +568,7 @@ class UsbGnssController extends ChangeNotifier {
     _scanTimer?.cancel();
     _staleTimer?.cancel();
     _silenceTimer?.cancel();
+    _stallTimer?.cancel();
     _readSub?.cancel();
     _sessionSub?.cancel();
     _failureSub?.cancel();

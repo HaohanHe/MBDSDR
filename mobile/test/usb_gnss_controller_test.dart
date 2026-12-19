@@ -900,4 +900,70 @@ void main() {
       port.dispose();
     });
   });
+
+  test('会话中数据中断 10 s 报原因，恢复数据后撤销', () {
+    fakeAsync((async) {
+      final port = FakeUsbSerialPort(
+        devices: const [
+          UsbDeviceInfo(
+            deviceId: 1,
+            productName: 'USB GNSS',
+            manufacturerName: 'test',
+            vidPid: '1546:01A9',
+            hasBulkIn: true,
+            serialCandidate: true,
+          ),
+        ],
+      );
+      var now = DateTime.utc(2026, 11, 27, 12);
+      final controller = UsbGnssController(port: port, clock: () => now);
+      controller.start();
+      async.flushMicrotasks();
+      expect(controller.status, UsbGnssStatus.connected);
+      expect(controller.dataStalled, isFalse);
+
+      final sentence = utf8.encode(
+        _nmea(
+          'GNGGA,072545.00,1000.0000,N,02000.0000,E,1,09,0.9,150.0,M,0.0,M,,',
+        ),
+      );
+      port.emit(Uint8List.fromList(sentence));
+      async.flushMicrotasks();
+      expect(controller.fix.hasFix, isTrue);
+      expect(controller.lastDataAt, now);
+      expect(controller.dataStalled, isFalse);
+
+      // 9 s 没有新字节还不到 10 s 窗口，不提前判中断。
+      now = now.add(const Duration(seconds: 9));
+      async.elapse(const Duration(seconds: 9));
+      expect(controller.dataStalled, isFalse);
+      expect(controller.stallReason, isNull);
+
+      // 又来一包：重新计时（不是按首包固定 10 s）。
+      port.emit(Uint8List.fromList(sentence));
+      async.flushMicrotasks();
+      now = now.add(const Duration(seconds: 9));
+      async.elapse(const Duration(seconds: 9));
+      expect(controller.dataStalled, isFalse);
+      expect(controller.fix.hasFix, isTrue);
+
+      now = now.add(const Duration(seconds: 2));
+      async.elapse(const Duration(seconds: 2));
+      expect(controller.dataStalled, isTrue);
+      expect(controller.stalledSince, isNotNull);
+      expect(controller.stallReason, contains('10 s 没有收到 USB GNSS 数据'));
+      expect(controller.stallReason, contains('重新插拔'));
+
+      // 数据恢复：中断标记撤销，重新回到正常在线。
+      now = now.add(const Duration(seconds: 2));
+      async.elapse(const Duration(seconds: 2));
+      port.emit(Uint8List.fromList(utf8.encode('noise')));
+      async.flushMicrotasks();
+      expect(controller.dataStalled, isFalse);
+      expect(controller.stallReason, isNull);
+      expect(controller.noDataReason, isNull);
+      controller.dispose();
+      port.dispose();
+    });
+  });
 }

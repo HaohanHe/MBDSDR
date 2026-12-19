@@ -1559,6 +1559,7 @@
   "usbGnssFix": "USB GNSS 已定位",
   "usbGnssConnectedWaitingFix": "USB GNSS 已连接 · 等待定位",
   "usbGnssConnectedNoData": "USB GNSS 已连接 · 串口开着但没数据",
+  "usbGnssDataStalled": "USB GNSS 已连接 · 数据中断",
   "usbGnssReadFailedReconnecting": "USB GNSS 读失败 · 重连中",
   "usbGnssReconnecting": "USB GNSS 重连中",
   "usbGnssStopping": "USB GNSS 正在释放串口",

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -115,6 +117,50 @@ void main() {
     expect(find.text('USB GNSS 已连接 · 串口开着但没数据'), findsOneWidget);
     expect(find.text('USB GNSS 已连接 · 等待定位'), findsNothing);
     expect(find.textContaining('45.5'), findsNothing);
+    controller.dispose();
+    await port.dispose();
+  });
+
+  testWidgets('USB GNSS 会话中数据中断显示「数据中断」而不是「等待定位」', (tester) async {
+    final port = FakeUsbSerialPort(
+      supportsUsbHost: true,
+      devices: const [
+        UsbDeviceInfo(
+          deviceId: 1,
+          productName: 'GNSS',
+          manufacturerName: '',
+          vidPid: '',
+          hasBulkIn: true,
+          serialCandidate: true,
+        ),
+      ],
+    );
+    final controller = UsbGnssController(port: port)..start();
+    await tester.pump();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: UsbGnssStatusLine(controller: controller)),
+      ),
+    );
+    port.emit(Uint8List.fromList(utf8.encode('noise')));
+    await tester.pump();
+    expect(find.text('USB GNSS 已连接 · 等待定位'), findsOneWidget);
+
+    // 之后 10 s 一字节都没有：线松动/模块停推，必须明说数据中断。
+    await tester.pump(const Duration(seconds: 11));
+    expect(find.text('USB GNSS 已连接 · 数据中断'), findsOneWidget);
+    expect(find.text('USB GNSS 已连接 · 等待定位'), findsNothing);
+
+    // 点一下展开详情，能看到原因与下一步。
+    await tester.tap(find.text('USB GNSS 已连接 · 数据中断'));
+    await tester.pump();
+    expect(find.textContaining('10 s 没有收到 USB GNSS 数据'), findsOneWidget);
+
+    // 数据恢复后回到正常文案。
+    port.emit(Uint8List.fromList(utf8.encode('noise')));
+    await tester.pump();
+    expect(find.text('USB GNSS 已连接 · 数据中断'), findsNothing);
+    expect(find.text('USB GNSS 已连接 · 等待定位'), findsOneWidget);
     controller.dispose();
     await port.dispose();
   });

@@ -1152,6 +1152,7 @@
   "usbGnssFix": "USB GNSS has a fix",
   "usbGnssConnectedWaitingFix": "USB GNSS connected · waiting for a fix",
   "usbGnssConnectedNoData": "USB GNSS connected · port open but no data",
+  "usbGnssDataStalled": "USB GNSS connected · data stalled",
   "usbGnssReadFailedReconnecting": "USB GNSS read failed · reconnecting",
   "usbGnssReconnecting": "USB GNSS reconnecting",
   "usbGnssStopping": "USB GNSS releasing the serial port",
