@@ -16440,23 +16440,23 @@ class MainWindow(QMainWindow):
         self._command_palette_dialog = dlg
 
     def _show_about(self):
-        QMessageBox.about(
-            self, "关于 MBDSDR",
-            "<h3>MBDSDR - AI 定义无线电</h3>"
-            f"<p>版本 v{QApplication.applicationVersion()}</p>"
-            "<p>开源 MIT 许可的软件定义无线电平台（独立实现）</p>"
-            "<p>呼号：在「设置」中配置</p>"
-            "<p>对标 GNU Radio / SDR++ / SatDump 等开源项目能力，独立实现（未包含其源代码）</p>"
-            "<p>支持 MCP 工具调用，任意 AI IDE 可直接控制硬件</p>"
-            "<p>星象仪模式视图借鉴 Stellarium 设计理念</p>"
-            "<hr>"
-            "<p>深空数据来自 OpenNGC（CC BY-SA 4.0）；中文名来自 Wikidata（CC0）。"
-            "许可说明见 docs/dso-catalog.md。</p>"
-            "<p>OpenNGC: <a href=\"https://github.com/mattiaverga/OpenNGC\">"
-            "github.com/mattiaverga/OpenNGC</a><br>"
-            "CC BY-SA 4.0: <a href=\"https://creativecommons.org/licenses/by-sa/4.0/\">"
-            "creativecommons.org/licenses/by-sa/4.0/</a></p>"
-        )
+        try:
+            from desktop.about_dialog import AboutDialog
+        except ImportError:  # 裸导入 main_window 的桌面脚本上下文
+            from about_dialog import AboutDialog
+        # 关于对话框：图标可连点 9 下触发鸣谢彩蛋（BI4MIB/BG2MKF/BG2NPH）；
+        # 正文保留版本/MIT 许可/呼号设置提示/MCP 与星象仪说明；深空数据来自
+        # OpenNGC（CC BY-SA 4.0）、中文名来自 Wikidata（CC0，docs/dso-catalog.md）。
+        # 快捷键：F1（tools.about，见 shortcuts.py）；内容与原 QMessageBox 一致。
+        old = getattr(self, "_about_dialog", None)
+        if old is not None:
+            old.close()
+        dialog = AboutDialog(self)
+        dialog.finished.connect(
+            lambda _r, d=dialog: setattr(self, "_about_dialog", None)
+            if getattr(self, "_about_dialog", None) is d else None)
+        self._about_dialog = dialog
+        dialog.show()
 
     # ========================================================================
     # 星象仪模式视图

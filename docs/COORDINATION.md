@@ -5847,6 +5847,17 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `mobile/lib/models/task_template.dart` | 冲刺线/6fc90c2d（新增 localizedTaskTemplates(l10n)（保留 builtinTaskTemplates 中文兜底）） | 2026-12-19 09:23 | 本笔 |
 | `mobile/lib/widgets/task_templates_bar.dart` | 冲刺线/6fc90c2d（TaskTemplatesBar 有 l10n 时用本地化模板） | 2026-12-19 09:23 | 本笔 |
 | `mobile/test/task_template_test.dart` | 冲刺线/6fc90c2d（新增 en 模板本地化用例（6 passed）） | 2026-12-19 09:23 | 本笔 |
+| `.gitignore` | 冲刺线/6fc90c2d（放行 mobile/assets/branding/icon.png 随包图标入库） | 2026-12-19 09:34 | 本笔 |
+| `mobile/pubspec.yaml` | 冲刺线/6fc90c2d（声明 assets/branding/ 资产目录） | 2026-12-19 09:34 | 本笔 |
+| `mobile/assets/branding/icon.png` | 冲刺线/6fc90c2d（复制桌面同款几何 logo 供设置页「关于」展示） | 2026-12-19 09:34 | 本笔 |
+| `mobile/lib/l10n/app_zh.arb` | 冲刺线/6fc90c2d（新增 about* 5 键（关于/标语/版本/彩蛋标题/彩蛋正文）） | 2026-12-19 09:34 | 本笔 |
+| `mobile/lib/l10n/app_en.arb` | 冲刺线/6fc90c2d（同步 5 键英文） | 2026-12-19 09:34 | 本笔 |
+| `mobile/lib/l10n/app_ja.arb` | 冲刺线/6fc90c2d（同步 5 键日文） | 2026-12-19 09:34 | 本笔 |
+| `mobile/lib/pages/settings_page.dart` | 冲刺线/6fc90c2d（设置页新增「关于」分区（图标/名称/标语/版本）；图标点 9 下弹出鸣谢彩蛋 BI4MIB·BG2MKF·BG2NPH；搜索关键词含关于/版本/鸣谢） | 2026-12-19 09:34 | 本笔 |
+| `mobile/test/settings_about_easter_egg_test.dart` | 冲刺线/6fc90c2d（新增 2 项彩蛋/搜索测试） | 2026-12-19 09:34 | 本笔 |
+| `desktop/about_dialog.py` | 冲刺线/6fc90c2d（新增「关于 MBDSDR」对话框（保留原说明文字 + 图标点 9 下鸣谢彩蛋）） | 2026-12-19 09:34 | 本笔 |
+| `desktop/main_window.py` | 冲刺线/6fc90c2d（_show_about 改调 AboutDialog（块内 17 行等长替换，文件仍 18942 行）） | 2026-12-19 09:34 | 本笔 |
+| `tests/test_about_dialog.py` | 冲刺线/6fc90c2d（新增 3 项关于对话框测试（与主窗口/UI守卫 32 passed）） | 2026-12-19 09:34 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

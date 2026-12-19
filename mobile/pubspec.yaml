@@ -36,6 +36,7 @@ flutter:
   assets:
     - assets/sky/
     - assets/tle/
+    - assets/branding/
   # 官方 gen-l10n：pub get / run / test 时按 l10n.yaml 生成 AppLocalizations
   # 到 lib/l10n/gen/（生成进源码目录，非 synthetic package）。
   generate: true

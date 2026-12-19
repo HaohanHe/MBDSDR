@@ -21,6 +21,9 @@
 # 否则 App 打包出来是个空白天空。
 !mobile/assets/sky/*.bin
 
+# 移动端设置页「关于」随包图标（与桌面 desktop/assets/icon.png 同一几何 logo，不是截图）
+!mobile/assets/branding/icon.png
+
 # 沉浸天球贴图（等距柱状星空，随包分发的数据资产，不是截图）
 !spatial/app/src/main/assets/sky/*.png
 

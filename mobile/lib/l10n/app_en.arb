@@ -1429,5 +1429,10 @@
   "taskTplScanDraft": "Help me scan for signals: start at 144.000 MHz with a 0.500 MHz step, tune step by step with set_frequency and observe with get_status; list any frequencies with clearly strong signals. (Adjust the start frequency and step as needed.)",
   "taskTplMonitorTitle": "Monitor a target frequency",
   "taskTplMonitorHint": "Tune to a target frequency and check whether a signal is present",
-  "taskTplMonitorDraft": "Tune the receiver to 145.000 MHz with demodulation mode nfm; use set_frequency / set_mode to tune, confirm with get_status, then tell me whether a signal is currently present. (Frequency and mode can be changed.)"
+  "taskTplMonitorDraft": "Tune the receiver to 145.000 MHz with demodulation mode nfm; use set_frequency / set_mode to tune, confirm with get_status, then tell me whether a signal is currently present. (Frequency and mode can be changed.)",
+  "settingsSectionAbout": "About",
+  "aboutTagline": "AI-defined radio · MIT-licensed open source",
+  "aboutVersion": "Version {version}",
+  "aboutEggTitle": "73! A little easter egg from deep space",
+  "aboutEggBody": "Thanks for riding along and letting MBDSDR be heard:\n\nBI4MIB · BG2MKF · BG2NPH\n\n73! (ham radio for \"best regards\")"
 }

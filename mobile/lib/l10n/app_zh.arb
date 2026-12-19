@@ -2090,5 +2090,17 @@
   "taskTplScanDraft": "请帮我扫频找信号：从 144.000 MHz 开始，以 0.500 MHz 为步进，逐步用 set_frequency 调谐并用 get_status 观察；遇到明显强信号的频点，列出来告诉我。（起始频率、步进可按我的实际需要修改。）",
   "taskTplMonitorTitle": "监听目标频率",
   "taskTplMonitorHint": "调到指定频率并确认是否收到信号",
-  "taskTplMonitorDraft": "请把接收机调到 145.000 MHz，解调模式设为 nfm，用 set_frequency / set_mode 调谐后调用 get_status 确认，然后告诉我当前是否收到信号。（频率与模式可修改。）"
+  "taskTplMonitorDraft": "请把接收机调到 145.000 MHz，解调模式设为 nfm，用 set_frequency / set_mode 调谐后调用 get_status 确认，然后告诉我当前是否收到信号。（频率与模式可修改。）",
+  "settingsSectionAbout": "关于",
+  "aboutTagline": "AI 定义无线电 · 开源 MIT 许可",
+  "aboutVersion": "版本 {version}",
+  "@aboutVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "aboutEggTitle": "73！来自深空的小彩蛋",
+  "aboutEggBody": "感谢一路同行，让 MBDSDR 被听见：\n\nBI4MIB · BG2MKF · BG2NPH\n\n73！（业余无线电里的「致以最美好的祝愿」）"
 }

@@ -1429,5 +1429,10 @@
   "taskTplScanDraft": "信号をスキャンして探してください：144.000 MHz から 0.500 MHz ステップで、set_frequency で順にチューニングし get_status で観測します。明らかに強い信号の周波数を挙げてください。（開始周波数とステップは必要に応じて変更できます。）",
   "taskTplMonitorTitle": "目標周波数をモニター",
   "taskTplMonitorHint": "指定周波数に合わせて信号の有無を確認",
-  "taskTplMonitorDraft": "受信機を 145.000 MHz、復調モード nfm に合わせてください。set_frequency / set_mode でチューニングし get_status で確認したうえで、現在信号を受信できているか教えてください。（周波数とモードは変更できます。）"
+  "taskTplMonitorDraft": "受信機を 145.000 MHz、復調モード nfm に合わせてください。set_frequency / set_mode でチューニングし get_status で確認したうえで、現在信号を受信できているか教えてください。（周波数とモードは変更できます。）",
+  "settingsSectionAbout": "このアプリについて",
+  "aboutTagline": "AI が定義する無線 · MIT ライセンスのオープンソース",
+  "aboutVersion": "バージョン {version}",
+  "aboutEggTitle": "73！深宇宙からの小さなイースターエッグ",
+  "aboutEggBody": "いつもありがとうございます。MBDSDR を届けられることに感謝します：\n\nBI4MIB · BG2MKF · BG2NPH\n\n73！（アマチュア無線の「よきに計らえ」）"
 }

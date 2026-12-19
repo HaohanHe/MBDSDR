@@ -100,6 +100,8 @@ class _SettingsPageState extends State<SettingsPage> {
   final GlobalKey _aiSectionKey = GlobalKey();
   final GlobalKey _stationSectionKey = GlobalKey();
   final GlobalKey _gatewaySectionKey = GlobalKey();
+  final GlobalKey _aboutSectionKey = GlobalKey();
+  int _aboutLogoTaps = 0;
 
   /// 待滚目标集合：菜单可连续点选/切目标，只保留最后一次请求，避免互相打架。
   final Set<GlobalKey> _pendingJumps = <GlobalKey>{};
@@ -1447,6 +1449,7 @@ class _SettingsPageState extends State<SettingsPage> {
     'station',
     'language',
     'appearance',
+    'about',
   ];
 
   GlobalKey _sectionKeyFor(String id) => switch (id) {
@@ -1460,6 +1463,7 @@ class _SettingsPageState extends State<SettingsPage> {
     'agent' => _agentSectionKey,
     'station' => _stationSectionKey,
     'language' => _languageSectionKey,
+    'about' => _aboutSectionKey,
     _ => _appearanceSectionKey,
   };
 
@@ -1474,6 +1478,7 @@ class _SettingsPageState extends State<SettingsPage> {
     'agent' => l10n.settingsSectionAgent,
     'station' => l10n.settingsSectionStation,
     'language' => l10n.settingsSectionLanguage,
+    'about' => l10n.settingsSectionAbout,
     _ => l10n.settingsSectionAppearance,
   };
 
@@ -1692,6 +1697,18 @@ class _SettingsPageState extends State<SettingsPage> {
           'テーマ',
           'ダーク',
         ],
+        'about': <String>[
+          '关于',
+          'about',
+          '版本',
+          'version',
+          '鸣谢',
+          '致谢',
+          'credits',
+          'acknowledg',
+          'このアプリ',
+          'バージョン',
+        ],
       };
 
   bool _sectionMatches(String id, AppLocalizations l10n) {
@@ -1818,6 +1835,44 @@ class _SettingsPageState extends State<SettingsPage> {
             key: const ValueKey<String>('settings-search-clear-filters'),
             onPressed: _clearSearch,
             child: Text(l10n.skyPassesClearFilters),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _onAboutLogoTap() {
+    _aboutLogoTaps += 1;
+    if (_aboutLogoTaps < 9) {
+      AppHaptics.light();
+      return;
+    }
+    _aboutLogoTaps = 0;
+    AppHaptics.medium();
+    _showAboutEasterEgg();
+  }
+
+  Future<void> _showAboutEasterEgg() async {
+    final AppLocalizations l10n = AppLocalizations.of(context)!;
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        backgroundColor: AppTokens.bgBar,
+        title: Row(
+          children: <Widget>[
+            const Icon(Icons.auto_awesome, color: AppTokens.accent, size: 20),
+            const SizedBox(width: AppTokens.spacingS),
+            Expanded(
+              child: Text(l10n.aboutEggTitle, style: AppTokens.sectionTitle),
+            ),
+          ],
+        ),
+        content: Text(l10n.aboutEggBody, style: AppTokens.body),
+        actions: <Widget>[
+          TextButton(
+            key: const ValueKey<String>('about-egg-close'),
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(l10n.guideDismiss),
           ),
         ],
       ),
@@ -2700,6 +2755,61 @@ class _SettingsPageState extends State<SettingsPage> {
               children: <Widget>[
                 // 目前只有默认主题一种：用不可点的 Chip 陈述，不给假操作。
                 Chip(label: Text(l10n.settingsThemeDefault)),
+              ],
+            ),
+          ],
+        ),
+
+        // ---------------------------------------------------- 关于（图标隐藏彩蛋：点 9 下）
+        if (visibleIds.contains('about')) _section(
+          key: _aboutSectionKey,
+          title: l10n.settingsSectionAbout,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                GestureDetector(
+                  key: const ValueKey<String>('settings-about-icon'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _onAboutLogoTap,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+                    child: Image.asset(
+                      'assets/branding/icon.png',
+                      width: 56,
+                      height: 56,
+                      fit: BoxFit.cover,
+                      semanticLabel: 'MBDSDR',
+                      errorBuilder: (_, __, ___) => Container(
+                        width: 56,
+                        height: 56,
+                        color: AppTokens.card1,
+                        child: const Icon(
+                          Icons.radar,
+                          color: AppTokens.accent,
+                          size: 32,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppTokens.spacingM),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text('MBDSDR', style: AppTokens.sectionTitle),
+                      const SizedBox(height: 2),
+                      Text(l10n.aboutTagline, style: AppTokens.auxiliary),
+                      const SizedBox(height: 2),
+                      Text(
+                        l10n.aboutVersion('0.2.0'),
+                        style: AppTokens.auxiliary.copyWith(
+                          color: AppTokens.textAt(AppTokens.textAlphaTertiary),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ],
