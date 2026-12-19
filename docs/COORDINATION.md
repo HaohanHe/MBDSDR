@@ -5919,6 +5919,7 @@ python scripts/audit_unclaimed_changes.py --all  # 连有 claim 的也列出（�
 | `tests/test_audio_record_dialog.py` | 冲刺线/6fc90c2d（新增计时状态测试（5 passed）） | 2026-12-19 20:12 | 本笔 |
 | `desktop/rigctl_dialog.py` | 冲刺线/6fc90c2d（新增「读取模式」按钮：读取 rigctld 当前模式/通带回填下拉并显示状态） | 2026-12-19 20:16 | 本笔 |
 | `tests/test_rigctl_dialog.py` | 冲刺线/6fc90c2d（更新 FakeClient.get_mode + 读取模式断言（含 UI 守卫 10 passed）） | 2026-12-19 20:16 | 本笔 |
+| `desktop/device_gateway_dialog.py` | 冲刺线/6fc90c2d（网关启动失败弹窗去异常类名原文，详情留在状态 tooltip（行数不变）） | 2026-12-19 20:25 | 本笔 |
 
 > 上表各行均由 `claim` 台账推导：owner 原文与 `acquired_at` 直接取自台账，
 > 目的优先用台账里的 `claim_reason`，没有就如实写「未声明」，不补编。时间列只是

@@ -492,10 +492,10 @@ class DeviceGatewayDialog(QDialog):
             url = gw.start()
         except Exception as exc:  # noqa: BLE001 - 启动失败必须可见
             QMessageBox.warning(self, "网关没有启动",
-                                f"端口可能被占用或没有权限；换个端口或检查防火墙后重试。\n{type(exc).__name__}: {exc}")
+                                "端口可能被占用或没有权限；换个端口或检查防火墙后重试。\n详细错误已记录在状态提示中（悬停可查看）。")
             self.status.setText(
                 "启动失败：端口可能被占用或无权限；"
-                "换端口或检查防火墙后重试（详情见弹窗）")
+                "换端口或检查防火墙后重试（详情悬停状态查看）")
             self.status.setToolTip(f"启动失败详情：{type(exc).__name__}: {exc}")
             return
         self._gateway = gw
