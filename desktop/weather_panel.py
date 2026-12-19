@@ -346,7 +346,7 @@ class DecodeWorker(QObject):
         except Exception as e:  # noqa: BLE001 - 回退旧链前必须如实记录
             real = lp.RecordingImageResult(
                 stage="exception", stats={"chain": "lrpt_pipeline.real"},
-                error=f"真录链异常：{type(e).__name__}: {e}")
+                error=f"真录链异常：{_clean_exc(e)}")
         if real.success and real.rgb is not None:
             from PIL import Image
             h, w = real.rgb.shape[:2]

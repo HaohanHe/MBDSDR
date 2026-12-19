@@ -753,7 +753,7 @@ class NewSpacetimePanel(QWidget):
                 result = self._compute_refresh(inputs)
             except Exception as e:  # noqa: BLE001 - 必须带回 GUI 线程说明原因
                 logger.debug("过境刷新计算失败，带回错误结果: %s", e)
-                result = {"error": f"{type(e).__name__}: {e}"}
+                result = {"error": "过境计算失败（原因见诊断日志）"}
             self.refresh_finished.emit(result)
 
         self._refresh_thread = threading.Thread(

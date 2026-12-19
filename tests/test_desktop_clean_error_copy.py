@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT
+"""桌面面板失败文案守卫：用户可见错误不再直出异常类名/原文（原样只进日志）。"""
+from __future__ import annotations
+
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _src(rel: str) -> str:
+    return (_ROOT / "desktop" / rel).read_text(encoding="utf-8")
+
+
+def test_device_panel_enum_failure_is_humanized():
+    s = _src("device_panel.py")
+    assert 'f"{type(exc).__name__}: {exc}"' not in s
+    assert 'enum_err=f"{type(e).__name__}: {e}"' not in s
+    assert s.count("设备枚举出错（原因见诊断日志）") >= 2
+
+
+def test_spacetime_pass_refresh_error_is_humanized():
+    s = _src("new_spacetime_panel.py")
+    assert '{"error": f"{type(e).__name__}: {e}"}' not in s
+    assert '过境计算失败（原因见诊断日志）' in s
+
+
+def test_ai_panel_local_error_and_confirm_failure_humanized():
+    s = _src("ai_panel.py")
+    assert '"本地能力协商出错：%s: %s" % (type(e).__name__, e)' not in s
+    assert '"确认授权签发失败，本次未执行：%s: %s"' not in s
+    assert "确认授权签发失败（审计不可写或内核异常），本次未执行。" in s
+    assert "下一步：查看诊断日志后重试。" in s
+    assert '"本地能力协商出错：%s" % _clean_exc(e)' in s
+
+
+def test_pointing_preview_failure_is_humanized_and_logged():
+    s = _src("pointing_dialog.py")
+    assert 'self.failed.emit(f"{type(exc).__name__}: {exc}"' not in s
+    assert "预览帧获取或星点检测出错（原因见诊断日志）。" in s
+    assert "logger = logging.getLogger(__name__)" in s
+
+
+def test_weather_real_chain_error_uses_clean_exc():
+    s = _src("weather_panel.py")
+    assert '真录链异常：{type(e).__name__}' not in s
+    assert '真录链异常：{_clean_exc(e)}' in s

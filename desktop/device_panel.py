@@ -172,7 +172,7 @@ class _DeviceEnumTask(QRunnable):
             err = ""
         except Exception as exc:  # noqa: BLE001
             logger.debug("后台设备枚举失败，原因转交状态行: %s", exc)
-            devices, err = None, f"{type(exc).__name__}: {exc}"
+            devices, err = None, "设备枚举出错（原因见诊断日志）"
         try:
             self._signals.finished.emit(devices, err, self._token)
         except RuntimeError:
@@ -486,7 +486,7 @@ class DevicePanel(QWidget):
             devices = list(enumerate_all_sdr_devices())
         except Exception as e:  # noqa: BLE001 - 保留原因，不压成「没插设备」
             logger.debug("同步设备枚举失败，原因转交状态行: %s", e)
-            self._apply_devices([], enum_err=f"{type(e).__name__}: {e}")
+            self._apply_devices([], enum_err="设备枚举出错（原因见诊断日志）")
             return
         self._apply_devices(devices)
 

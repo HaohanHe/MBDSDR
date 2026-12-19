@@ -8,6 +8,9 @@
 from __future__ import annotations
 
 import logging
+
+logger = logging.getLogger(__name__)
+
 from datetime import datetime
 from typing import Callable, Optional
 
@@ -56,7 +59,9 @@ class _FramePreviewWorker(QObject):
                 "detect_reason": detected.reason,
             }, self._generation)
         except Exception as exc:
-            self.failed.emit(f"{type(exc).__name__}: {exc}", self._generation)
+            logger.warning("验证帧预览失败: %s: %s", type(exc).__name__, exc)
+            self.failed.emit("预览帧获取或星点检测出错（原因见诊断日志）。",
+                             self._generation)
 
 
 class PointingDialog(QDialog):

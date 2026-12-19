@@ -238,7 +238,7 @@ class LocalWorker(QObject):
             self.finished.emit({
                 "mode": "local", "status": "failed", "cards": [],
                 "culture": [], "tasks": [], "hooks": [], "suggestions": [],
-                "reply": "本地能力协商出错：%s: %s" % (type(e).__name__, e),
+                "reply": "本地能力协商出错：%s" % _clean_exc(e),
             })
 
 
@@ -1626,8 +1626,8 @@ class AIPanel(QWidget):
             token = issue_desktop_confirmation(tool_name, args)
         except Exception as e:  # noqa: BLE001 - 签发失败必须可见且不执行
             self._add_system_message(
-                "确认授权签发失败，本次未执行：%s: %s"
-                % (type(e).__name__, e))
+                "确认授权签发失败（审计不可写或内核异常），本次未执行。"
+                "下一步：查看诊断日志后重试。")
             return False
         payload = dict(args or {})
         payload["confirm_token"] = token
